@@ -597,7 +597,7 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
     checkLangSwitch('zh-TW', '外觀', '介面語言', '概覽', '接下來做什麼？', '描述任務或提出問題');
     checkLangSwitch('ko', 'Appearance', 'UI 언어', '개요', '다음은 무엇을 할까요?', '작업 설명이나 질문을 입력하세요');
     assert.equal(html.getAttribute('data-ag-cs-cjk'), '1');
-    checkLangSwitch('es', 'Appearance', 'Idioma de la interfaz', 'Resumen', '¿Qué hacemos ahora?', 'Describe una tarea o haz una pregunta');
+    checkLangSwitch('ru', 'Appearance', 'Язык интерфейса', 'Обзор', 'Что дальше?', 'Опишите задачу или задайте вопрос');
     assert.equal(html.hasAttribute('data-ag-cs-cjk'), false);
     checkLangSwitch('fr', 'Appearance', 'Langue de l’interface', 'Aperçu', 'Que faisons-nous ensuite ?', 'Décrivez une tâche ou posez une question');
     assert.equal(html.hasAttribute('data-ag-cs-cjk'), false);
@@ -614,7 +614,7 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
       [
         ['language', 'zh-TW'],
         ['language', 'ko'],
-        ['language', 'es'],
+        ['language', 'ru'],
         ['language', 'fr'],
         ['language', 'de'],
         ['language', 'en'],

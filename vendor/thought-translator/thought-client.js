@@ -109,7 +109,7 @@
     ko: '원문|원문 숨기기|기계 번역 대체|AI 미준비로 기계 번역 사용|재번역|번역 미완료|↻ 재시도|번역 중…|AI 다듬는 중…|출력 중…|정리 중…|프록시 또는 네트워크 연결 불가|요청 제한 대기 중|API 키 또는 인증 오류|번역 시간 초과|백그라운드 서비스 오프라인|프록시 오류 · 재시도|요청 제한 · 재시도|인증 실패 · 재시도|시간 초과 · 재시도|오프라인 · 재시도|번역 실패 · 재시도|앞부분 {0}k / 전체 {1}k자 번역 완료'.split(
       '|'
     ),
-    es: 'Original|Ocultar original|Respaldo MT|IA no disponible; traducción automática|Retraducir|Traducción incompleta|↻ Reintentar|Traduciendo…|Puliendo con IA…|Transmitiendo…|Finalizando…|Proxy o red inaccesible|Límite de tasa (en espera)|Error de clave API o autenticación|Tiempo de espera agotado|Servicio en segundo plano desconectado|Error de proxy · Reintentar|Límite · Reintentar|Error auth · Reintentar|Tiempo agotado · Reintentar|Sin conexión · Reintentar|Error · Reintentar|Primeros {0}k / {1}k caracteres traducidos'.split(
+    ru: 'Оригинал|Скрыть оригинал|Маш. перевод|ИИ недоступен; маш. перевод|Перевести заново|Перевод неполный|↻ Повтор|Перевод…|ИИ-обработка…|Поток…|Завершение…|Прокси или сеть недоступны|Лимит запросов (ожидание)|Ошибка API-ключа или авторизации|Превышено время ожидания перевода|Фоновая служба отключена|Ошибка прокси · Повтор|Лимит · Повтор|Ошибка авторизации · Повтор|Тайм-аут · Повтор|Офлайн · Повтор|Ошибка · Повтор|Переведены первые {0}k / {1}k симв.'.split(
       '|'
     ),
     fr: 'Original|Masquer l’original|Secours MT|IA indisponible ; traduction auto|Retraduire|Traduction incomplète|↻ Réessayer|Traduction…|Affinage IA…|Diffusion…|Finalisation…|Proxy ou réseau inaccessible|Limite atteinte (refroidissement)|Erreur de clé API ou d’authentification|Délai dépassé|Service d’arrière-plan hors ligne|Erreur proxy · Réessayer|Limite · Réessayer|Erreur auth · Réessayer|Délai · Réessayer|Hors ligne · Réessayer|Échec · Réessayer|Premiers {0}k / {1}k caractères traduits'.split(
@@ -355,7 +355,7 @@
     if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
     if (/^(ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
     if (/^(ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
-    if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
+    if (/^ru(?:\b|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
     if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
     if (/^en(?:\b|-)/.test(s) || s === 'english') return 'en';
@@ -647,6 +647,7 @@
       cjk: (str.match(/[\u4e00-\u9fa5]/g) || []).length,
       kana: (str.match(/[\u3040-\u30ff]/g) || []).length,
       han: (str.match(/[\uac00-\ud7af]/g) || []).length,
+      cyr: (str.match(/[\u0400-\u04ff]/g) || []).length,
     };
   }
 
@@ -661,7 +662,9 @@
       } else if (tl === 'ko') {
         if ((c.lw >= 6 && c.han < c.lw * 1.5) || (c.cjk >= 12 && c.han === 0) || c.kana >= 6) return true;
       } else if (tl === 'en') {
-        if (c.cjk + c.kana + c.han >= 4) return true;
+        if (c.cjk + c.kana + c.han + c.cyr >= 4) return true;
+      } else if (tl === 'ru') {
+        if ((c.lw >= 6 && c.cyr < c.lw * 1.5) || c.cjk + c.kana + c.han >= 4) return true;
       } else if ((c.lw >= 6 && c.cjk < c.lw * 1.5) || c.kana >= 6 || c.han >= 6) {
         return true;
       }
@@ -682,12 +685,12 @@
     if (!prose.trim()) return true;
 
     const c = countScripts(prose);
-    const totalAlpha = c.lc + c.cjk + c.kana + c.han;
+    const totalAlpha = c.lc + c.cjk + c.kana + c.han + c.cyr;
 
     if (tl === 'en') {
-      if (c.cjk + c.kana + c.han >= 4) return false;
+      if (c.cjk + c.kana + c.han + c.cyr >= 4) return false;
       if (totalAlpha < 4) return true;
-      return c.cjk + c.kana + c.han < 4;
+      return c.cjk + c.kana + c.han + c.cyr < 4;
     }
 
     if (totalAlpha < 10) return true;
@@ -702,7 +705,12 @@
       return c.han >= 8;
     }
 
-    if (tl === 'es' || tl === 'fr' || tl === 'de') return false;
+    if (tl === 'ru') {
+      if (c.lw >= 8 || c.cjk >= 4 || c.kana >= 4 || c.han >= 4 || hasForeignProseParagraph(prose, 'ru')) return false;
+      return c.cyr >= 8;
+    }
+
+    if (tl === 'fr' || tl === 'de') return false;
 
     if (c.lw >= 8 || c.kana >= 6 || c.han >= 6 || hasForeignProseParagraph(prose, tl)) {
       return false;
@@ -770,11 +778,12 @@
     const cjk = (prose.match(/[\u4e00-\u9fa5]/g) || []).length;
     const kana = (prose.match(/[\u3040-\u30ff]/g) || []).length;
     const han = (prose.match(/[\uac00-\ud7af]/g) || []).length;
-    if (tl === 'en') return cjk + kana + han >= 2;
+    const cyr = (prose.match(/[\u0400-\u04ff]/g) || []).length;
+    if (tl === 'en') return cjk + kana + han + cyr >= 2;
     if (tl === 'ja') return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || (cjk >= 4 && kana === 0);
     if (tl === 'ko') return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || cjk >= 4 || kana >= 3;
     if (tl === 'zh-CN' && cjk >= 2 && latinWords < 2 && kana === 0 && han === 0) return false;
-    return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || kana >= 3 || han >= 3 || ((tl === 'es' || tl === 'fr' || tl === 'de') && cjk >= 2);
+    return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || kana >= 3 || han >= 3 || ((tl === 'ru' || tl === 'fr' || tl === 'de') && cjk >= 2);
   }
 
   function protectToolSummaryTokens(text) {
@@ -806,10 +815,11 @@
     const cjk = (prose.match(/[\u4e00-\u9fa5]/g) || []).length;
     const kana = (prose.match(/[\u3040-\u30ff]/g) || []).length;
     const han = (prose.match(/[\uac00-\ud7af]/g) || []).length;
-    if (tl === 'en') return cjk + kana + han >= 2;
+    const cyr = (prose.match(/[\u0400-\u04ff]/g) || []).length;
+    if (tl === 'en') return cjk + kana + han + cyr >= 2;
     if (tl === 'ja') return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || (cjk >= 4 && kana === 0);
     if (tl === 'ko') return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || cjk >= 4 || kana >= 3;
-    return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || kana >= 3 || han >= 3 || ((tl === 'es' || tl === 'fr' || tl === 'de') && cjk >= 2);
+    return latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && TOOL_VERB_RE.test(prose)) || kana >= 3 || han >= 3 || ((tl === 'ru' || tl === 'fr' || tl === 'de') && cjk >= 2);
   }
 
   const getStore = () => W.localStorage || null;

@@ -1323,6 +1323,7 @@ const DIRS_TO_SYNC = [
 
 function shouldSkipSyncEntry(name) {
   if (name === "__pycache__" || name === ".DS_Store" || name === ".daemon.pid") return true;
+  if (/^\.ru-part-\d+\.json$/i.test(name)) return true;
   const lower = String(name || "").toLowerCase();
   if (lower.endsWith(".log") || lower.endsWith(".tmp")) return true;
   if (/\.tmp\.[a-z0-9._-]+$/i.test(name)) return true;

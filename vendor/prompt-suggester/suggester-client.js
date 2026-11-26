@@ -68,14 +68,14 @@
     ['data-ag-no-i18n', ''],
   ];
 
-  // 完整 8 语无障碍标签（去 yue，en/es/fr/de 严格 0 CJK）
+  // 完整 8 语无障碍标签（去 yue，en/ru/fr/de 严格 0 CJK）
   const ARIA_LABELS = {
     'zh-CN': { accept: '使用建议的提示词' },
     'zh-TW': { accept: '使用建議的提示詞' },
     en: { accept: 'Use suggested prompt' },
     ja: { accept: '提案されたプロンプトを使用' },
     ko: { accept: '추천 프롬프트 사용' },
-    es: { accept: 'Usar sugerencia de prompt' },
+    ru: { accept: 'Использовать предложенный промпт' },
     fr: { accept: 'Utiliser la suggestion de prompt' },
     de: { accept: 'Vorgeschlagenen Prompt verwenden' },
   };
@@ -110,7 +110,7 @@
     if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
     if (/^(ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
     if (/^(ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
-    if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
+    if (/^ru(?:\b|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
     if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
     if (/^en(?:\b|-)/.test(s) || s === 'english') return 'en';

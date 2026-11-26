@@ -39,7 +39,7 @@
     en: 'Fold|Expand|L|Outline| turns|Fold Steps|Folded ||All clean|Filter prompts...|No matching prompts|Chapter|Prompts',
     ja: '折りたたむ|展開|行|プロンプト目次||手順を畳む||件畳みました|完了|質問を絞り込む...|一致なし|章|',
     ko: '접기|펼치기|줄|질문 목차| 턴|단계 접기||개 접힘|완료|질문 검색...|일치 항목 없음|챕터|',
-    es: 'Contraer|Expandir|L|Esquema| turnos|Contraer pasos|Contraído ||Todo limpio|Filtrar preguntas...|Sin coincidencias|Capítulo|Preguntas',
+    ru: 'Свернуть|Развернуть| стр.|План| ходов|Свернуть шаги|Скрыто: ||Всё чисто|Фильтр...|Пусто|Глава|Запросы',
     fr: 'Replier|Déplier|L|Plan| tours|Replier étapes|Replié ||Tout est clair|Filtrer les requêtes...|Aucun résultat|Chapitre|Requêtes',
     de: 'Einklappen|Ausklappen|Z|Gliederung| Runden|Schritte einklappen|Eingeklappt ||Bereinigt|Prompts filtern...|Keine Treffer|Kapitel|Prompts',
   };
@@ -72,7 +72,7 @@
     if (/^zh/.test(l)) return 'zh-CN';
     if (/^(ja|jp)/.test(l) || l === 'japanese') return 'ja';
     if (/^(ko|kr)/.test(l) || l === 'korean') return 'ko';
-    if (/^es/.test(l) || l === 'spanish') return 'es';
+    if (/^ru/.test(l) || l === 'russian' || l === 'русский') return 'ru';
     if (/^fr/.test(l) || l === 'french') return 'fr';
     if (/^de/.test(l) || l === 'german') return 'de';
     return 'en';
@@ -360,8 +360,8 @@
     }
 
     const SIDEBAR_MORE_FB = {
-      sidebarMoreLabel: { 'zh-CN': '更多', 'zh-TW': '更多', en: 'More', ja: 'その他', ko: '더보기', es: 'Más', fr: 'Plus', de: 'Mehr' },
-      sidebarLessLabel: { 'zh-CN': '收起', 'zh-TW': '收起', en: 'Less', ja: '折りたたむ', ko: '접기', es: 'Menos', fr: 'Moins', de: 'Weniger' },
+      sidebarMoreLabel: { 'zh-CN': '更多', 'zh-TW': '更多', en: 'More', ja: 'その他', ko: '더보기', ru: 'Ещё', fr: 'Plus', de: 'Mehr' },
+      sidebarLessLabel: { 'zh-CN': '收起', 'zh-TW': '收起', en: 'Less', ja: '折りたたむ', ko: '접기', ru: 'Свернуть', fr: 'Moins', de: 'Weniger' },
     };
     function getUiText(key, fallback) {
       if (tFn) {

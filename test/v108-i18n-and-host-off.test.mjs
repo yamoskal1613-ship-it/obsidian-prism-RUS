@@ -18,7 +18,7 @@ const hostI18nRuntime = require(path.join(ROOT, 'vendor/host-i18n/host-i18n-runt
 const reversePatterns = require(path.join(ROOT, 'vendor/host-i18n/reverse-patterns.js'));
 const zhDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/zh-CN.json'), 'utf8'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function createMiniDom(htmlLang = 'en') {
@@ -336,7 +336,7 @@ test('Battle 2: 8-language contract, zero yue in UI/VALIDATORS, and smooth legac
   assert.equal(i18nCore.normalizeLanguage('zh-HK'), 'zh-TW');
   assert.equal(i18nCore.normalizeLanguage('zh-MO'), 'zh-TW');
   assert.equal(i18nCore.normalizeLanguage('ko-KR'), 'ko');
-  assert.equal(i18nCore.normalizeLanguage('es-MX'), 'es');
+  assert.equal(i18nCore.normalizeLanguage('ru-RU'), 'ru');
   assert.equal(i18nCore.normalizeLanguage('fr-CA'), 'fr');
   assert.equal(i18nCore.normalizeLanguage('de-AT'), 'de');
   assert.equal(i18nCore.normalizeLanguage('pt-BR', 'en'), 'en');
@@ -345,12 +345,12 @@ test('Battle 2: 8-language contract, zero yue in UI/VALIDATORS, and smooth legac
   for (const cjk of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjk), true, `${cjk} should be CJK`);
   }
-  for (const latin of ['en', 'es', 'fr', 'de']) {
-    assert.equal(i18nCore.isCjkLanguage(latin), false, `${latin} must NOT be CJK`);
+  for (const nonCjk of ['en', 'ru', 'fr', 'de']) {
+    assert.equal(i18nCore.isCjkLanguage(nonCjk), false, `${nonCjk} must NOT be CJK`);
   }
 });
 
-test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leakage in en/es/fr/de', () => {
+test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leakage in en/ru/fr/de', () => {
   assert.deepEqual(i18nLocales.LANG_IDS, SUPPORTED_8);
   const keys = Object.keys(i18nLocales.UI_TABLE);
   assert.ok(keys.length >= 270, `Expected >=270 UI_TABLE keys, got ${keys.length}`);
@@ -362,8 +362,8 @@ test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leaka
       assert.equal(typeof row[i], 'string', `UI_TABLE.${key}[${i}] must be string`);
       assert.ok(row[i].trim().length > 0, `UI_TABLE.${key}[${i}] must be non-empty`);
     }
-    // Pure EN / ES / FR / DE must never leak CJK characters
-    for (const [idx, code] of [[2, 'en'], [5, 'es'], [6, 'fr'], [7, 'de']]) {
+    // Pure EN / RU / FR / DE must never leak CJK characters
+    for (const [idx, code] of [[2, 'en'], [5, 'ru'], [6, 'fr'], [7, 'de']]) {
       assert.equal(
         CJK_RE.test(row[idx]),
         false,
@@ -372,7 +372,7 @@ test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leaka
     }
   }
 
-  for (const lang of ['en', 'es', 'fr', 'de']) {
+  for (const lang of ['en', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.equal(CJK_RE.test(ui.swarmSplitSub(68, 32)), false, `swarmSplitSub leaked CJK in ${lang}`);
     assert.equal(CJK_RE.test(ui.showMoreN(4)), false, `showMoreN leaked CJK in ${lang}`);
@@ -1150,7 +1150,8 @@ test('Channel 12 (homeStudio): deferred extraction, cold/route-switch mount, ide
 
   const ch1AutoExpr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' });
   const ch1AutoBytes = Buffer.byteLength(ch1AutoExpr, 'utf8');
-  assert.ok(ch1AutoBytes < 547_500, `Channel 1 auto must keep >= 2 KB headroom below 549.5 KB after Ch12 split, got ${ch1AutoBytes} B`);
+  // Cyrillic ru replacement shifts __agSP LZ77 base (253 -> 1106, +~3 KB); keep < 549,500 B gate
+  assert.ok(ch1AutoBytes < 549_500, `Channel 1 auto must stay < 549,500 B (after Ch12 split & Cyrillic ru replacement), got ${ch1AutoBytes} B`);
   const homeStudioPreparedBytes = Buffer.byteLength(
     cdp.prepareRuntimePart('home-studio-panel.js', fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8')),
     'utf8'
@@ -1385,4 +1386,51 @@ test('Channel 12 (homeStudio): deferred extraction, cold/route-switch mount, ide
     linuxEntries.some((e) => e.name === 'obsidian-prism-linux/native-plugin/home-studio-panel.js'),
     'Linux collectLinuxPortableEntries must bundle obsidian-prism-linux/native-plugin/home-studio-panel.js'
   );
+});
+
+test('Russian ("ru") hostLocalization: resolveHostI18nLocale, setMode("off") lossless English restore, and daemon _resolveStorageGuardLanguage("ru")', async () => {
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'ru' }), 'ru');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'auto' }, 'ru_RU.UTF-8'), 'ru');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'zh-CN' }), 'zh-CN');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'on', language: 'en' }), 'zh-CN');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'en' }), null);
+
+  const ruDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/ru.json'), 'utf8'));
+  const env = createMiniDom('ru');
+  const btn1 = env.doc.createElement('button');
+  btn1.textContent = 'Settings';
+  btn1.setAttribute('aria-label', 'Open Settings');
+  const btn2 = env.doc.createElement('button');
+  btn2.textContent = 'Save';
+  env.body.appendChild(btn1);
+  env.body.appendChild(btn2);
+
+  const inst = hostI18nRuntime.mountHostI18n({
+    root: env.win,
+    doc: env.doc,
+    mode: 'auto',
+    targetLocale: 'ru',
+    dict: ruDict,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(inst.getStatus().status, 'active');
+  assert.equal(inst.getStatus().targetLocale, 'ru');
+  assert.equal(btn1.textContent, ruDict.exact.Settings);
+  assert.equal(btn1.getAttribute('aria-label'), ruDict.exact['Open Settings']);
+  assert.equal(btn2.textContent, ruDict.exact.Save);
+
+  // Switching to setMode('off') must losslessly restore original English DOM via WeakMap snapshots
+  const offSt = inst.setMode('off');
+  assert.equal(offSt.mode, 'off');
+  assert.equal(offSt.status, 'off-enforced');
+  assert.equal(btn1.textContent, 'Settings');
+  assert.equal(btn1.getAttribute('aria-label'), 'Open Settings');
+  assert.equal(btn2.textContent, 'Save');
+  inst.destroy();
+
+  const { PrismDaemon } = await import('../sidecars/daemon/main.mjs');
+  const daemon = new PrismDaemon({ rootDir: ROOT, silent: true, enableStorageGuardTimer: false, enableAutoUpdateTimer: false });
+  daemon.cdp = cdp;
+  assert.equal(await daemon._resolveStorageGuardLanguage(null, { language: 'ru' }), 'ru');
+  assert.equal(await daemon._resolveStorageGuardLanguage(null, { language: 'auto' }, { systemLocale: 'ru_RU.UTF-8' }), 'ru');
 });

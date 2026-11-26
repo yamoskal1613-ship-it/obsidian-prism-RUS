@@ -1280,7 +1280,7 @@ test('OP-5.2 / HS-8.3 / UX-9 & <31,000B gate: light+warm alabaster alignment, ta
       ['en', 'Vial', /Main .* Swarm\/Sub\(3\)/, /Tool Output/],
       ['ja', '試験管', /メイン .* Swarm\/サブ\(3\)/, /ツール出力/],
       ['ko', '시험관', /메인 .* Swarm\/서브\(3\)/, /도구 출력/],
-      ['es', 'Tubo', /Principal .* Swarm\/Sub\(3\)/, /Salida/],
+      ['ru', 'Колба', /Осн\. .* Swarm\/Суб\(3\)/, /Вывод/],
       ['fr', 'Fiole', /Principal .* Swarm\/Sous\(3\)/, /Outils/],
       ['de', 'Gefäß', /Haupt .* Swarm\/Sub\(3\)/, /Ausgabe/],
     ]) {

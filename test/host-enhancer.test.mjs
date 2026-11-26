@@ -1073,7 +1073,7 @@ test('Host enhancer supports 8 languages + yue->zh-CN migration + live switch, a
     ['zh-TW', '摺疊 (52行)', '收起步驟'],
     ['ja', '折りたたむ (52行)', '手順を畳む'],
     ['ko', '접기 (52줄)', '단계 접기'],
-    ['es', 'Contraer (52L)', 'Contraer pasos'],
+    ['ru', 'Свернуть (52 стр.)', 'Свернуть шаги'],
     ['fr', 'Replier (52L)', 'Replier étapes'],
     ['de', 'Einklappen (52Z)', 'Schritte einklappen'],
     ['en', 'Fold (52L)', 'Fold Steps'],

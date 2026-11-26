@@ -812,6 +812,24 @@ test('v1.0.7-beta.4: ui-runtime switches host-i18n to off reverse-restore on off
     assert.ok(hiDescEn);
     assert.equal(hiDescEn.textContent, locales.getUiStrings('en').hostI18nOffExtHint);
     assert.equal(hiDescEn.getAttribute('data-ag-cs-hi-warn'), 'ext');
+
+    // Switching to auto + Russian keeps host localization enabled (calls setMode('auto') instead of destroy(), no ext warning)
+    const beforeAutoRuDestroy = hostI18nDestroyed;
+    const beforeAutoRuModesLen = hostI18nModes.length;
+    sandbox.__agPrism.saveSettingsBatch({ hostLocalization: 'auto', language: 'ru' });
+    sandbox.__agPrism.sync();
+    assert.equal(hostI18nDestroyed, beforeAutoRuDestroy, 'switching hostLocalization to auto + ru must NOT call destroy()');
+    assert.equal(hostI18nModes.slice(beforeAutoRuModesLen).at(-1), 'auto', 'switching hostLocalization to auto + ru must call setMode("auto")');
+    const secRu = doc.getElementById('ag-cs-settings-sec');
+    const toggleBtnRu = secRu?.querySelector('button[aria-expanded]');
+    if (toggleBtnRu && toggleBtnRu.getAttribute('aria-expanded') === 'false') {
+      toggleBtnRu.dispatchEvent({ type: 'click', target: toggleBtnRu });
+    }
+    sandbox.__agPrism.sync();
+    const hiDescRu = secRu?.querySelector('[data-ag-cs-row="hostLocalization"] [data-k="d"]');
+    assert.ok(hiDescRu);
+    assert.equal(hiDescRu.textContent, locales.getUiStrings('ru').setHostI18nDesc);
+    assert.equal(hiDescRu.getAttribute('data-ag-cs-hi-warn'), null);
   } finally {
     sandbox.__agPrism?.destroy?.();
   }

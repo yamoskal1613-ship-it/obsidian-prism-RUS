@@ -715,7 +715,7 @@ test('7. Dual-mode curated menu (plain vs selection), no banned commands, SVG ic
   ctl.destroy();
 });
 
-test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-CN migration including live refresh while open', () => {
+test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, ru, fr, de) + yue->zh-CN migration including live refresh while open', () => {
   const env = createMockEnv();
   const ctl = ctxMenuMod.createContextMenuController({ doc: env.doc, win: env.win, nav: env.nav, loc: env.loc, stepDelayMs: 0 });
 
@@ -727,7 +727,7 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ['en', 'en', 'Copy', 'Open side chat'],
     ['ja', 'ja', 'コピー', 'サイド会話を開く'],
     ['ko', 'ko', '복사', '사이드 채팅 열기'],
-    ['es', 'es', 'Copiar', 'Abrir chat lateral'],
+    ['ru', 'ru', 'Копировать', 'Открыть боковой чат'],
     ['fr', 'fr', 'Copier', 'Ouvrir le chat latéral'],
     ['de', 'de', 'Kopieren', 'Seitenchat öffnen'],
   ];

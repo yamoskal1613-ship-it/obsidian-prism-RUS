@@ -286,6 +286,7 @@ function collectNativePluginEntries(activeConfigFile) {
         name === '.DS_Store' ||
         name === '__pycache__' ||
         name === '.daemon.pid' ||
+        /^\.ru-part-\d+\.json$/i.test(name) ||
         name.endsWith('.log') ||
         name.endsWith('.tmp')
       ) {

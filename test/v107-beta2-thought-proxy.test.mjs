@@ -1430,7 +1430,7 @@ test('6) thought-settings-ui.js: custom proxy URL live validation, 8-locale sync
     ['en', 'Custom Proxy URL'],
     ['ja', 'カスタムプロキシ URL'],
     ['ko', '사용자 프록시 URL'],
-    ['es', 'URL de proxy personalizada'],
+    ['ru', 'Свой URL прокси'],
     ['fr', 'URL de proxy personnalisée'],
     ['de', 'Eigene Proxy-URL'],
   ]) {
@@ -2410,7 +2410,7 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
 
     // 8-locale label & description verification (+ yue->zh-CN migration)
     const seenDescs = new Set();
-    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
       curLang = loc;
       uiHandle.onLanguageChanged(loc);
       assert.ok(titlesDesc.textContent.length > 15, `titles desc must be non-empty for ${loc}`);
@@ -2654,7 +2654,7 @@ test('15) One-click Thought Diagnostics: all states, 5s bounded timeout, strict 
 
     // 8-locale live refresh on diagnose button & panel
     const diagBtnLabels = new Set();
-    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
       curLang = loc;
       uiHandle.onLanguageChanged(loc);
       diagBtnLabels.add(`${loc}:${diagBtn.textContent}:${bridgeItem.textContent}`);

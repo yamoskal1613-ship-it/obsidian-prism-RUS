@@ -51,16 +51,13 @@ const SELF_NARRATION_RE =
 const SIMP_ONLY_RE = /[这们个说请让给对发会时过还开关验证设档实际显处点线与为么仅没记认种现动页选闭体国语]/g;
 const TRAD_ONLY_RE = /[這們個說請讓給對發會時過還開關驗證設檔實際顯處點線與為麼僅沒記認種現動頁選閉體國語]/g;
 
-// 西/法/德拉丁语系特征字符与常用词，避免西/法/德对话被误判覆写为英文
+// 法/德拉丁语系特征字符与常用词，避免法/德对话被误判覆写为英文
 const DE_DIACRITIC_RE = /[äöüßÄÖÜ]/g;
 const DE_WORD_RE =
   /\b(?:der|die|das|und|oder|nicht|bitte|für|mit|von|den|dem|ein|eine|einen|ist|sind|wir|ich|kann|prüfe|prüfen|führe|ausführen|behebe|beheben|fehler|datei|änderungen|weiter)\b/gi;
 const FR_DIACRITIC_RE = /[çœæàâèêëîïôùûüÇŒÆÀÂÈÊËÎÏÔÙÛÜ]/g;
 const FR_WORD_RE =
   /\b(?:le|la|les|des|du|une|pour|avec|dans|sur|pas|est|sont|nous|vous|merci|vérifie|vérifier|exécute|exécuter|corrige|corriger|fichier|erreur|cette|ceci|continue|continuer)\b/gi;
-const ES_DIACRITIC_RE = /[¿¡ñÑáéíóúÁÉÍÓÚ]/g;
-const ES_WORD_RE =
-  /\b(?:el|la|los|las|del|una|para|por|con|sin|pero|que|qué|cómo|esto|esta|este|favor|ejecuta|ejecutar|revisa|revisar|corrige|corregir|archivo|pruebas|prueba|código|errores|continúa|continuar)\b/gi;
 
 // 过滤非对话专用模型（嵌入、语音、图像/视频生成、审核等），并优先排序低延迟轻量对话模型
 const NON_CHAT_MODEL_RE = new RegExp(
@@ -79,7 +76,7 @@ const NON_CHAT_MODEL_RE = new RegExp(
 );
 const FAST_CHAT_MODEL_RE = /(?:^|[-_/:.])(?:flash|mini|nano|haiku|deepseek-chat|turbo|lite)(?:$|[-_/:.\d])/i;
 
-// 将语言码统一规范为 8 语（zh-CN/zh-TW/en/ja/ko/es/fr/de），移除 yue，未知语言兜底 en
+// 将语言码统一规范为 8 语（zh-CN/zh-TW/en/ja/ko/ru/fr/de），移除 yue，未知语言兜底 en
 function normalizeSuggesterLang(raw, defaultLang = 'en') {
   const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
   if (!s || s === 'auto') return defaultLang;
@@ -88,7 +85,7 @@ function normalizeSuggesterLang(raw, defaultLang = 'en') {
   if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
   if (/^(ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
   if (/^(ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
-  if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
+  if (/^ru(?:\b|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
   if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
   if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
   if (/^en(?:\b|-)/.test(s) || s === 'english') return 'en';
@@ -237,6 +234,10 @@ export function detectConversationLang(turns = [], fallbackLang = 'en') {
     const hangul = (s.match(/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/g) || []).length;
     if (hangul >= 2) return 'ko';
 
+    // 2.5) 俄语西里尔字母检测
+    const cyrillic = (s.match(/[\u0400-\u04ff]/g) || []).length;
+    if (cyrillic >= 2) return 'ru';
+
     // 3) 汉字简繁检测（不返回 yue）
     const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
     if (cjk >= 2) {
@@ -248,23 +249,21 @@ export function detectConversationLang(turns = [], fallbackLang = 'en') {
       return 'zh-CN';
     }
 
-    // 4) 拉丁语系检测：识别西/法/德特征，并避免把 es/fr/de 兜底强行覆写为 en
+    // 4) 拉丁语系检测：识别法/德特征，并避免把 fr/de 兜底强行覆写为 en
     const latinWords = (s.match(/[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff]{2,}/g) || []).length;
     if (latinWords >= 2) {
       const deScore = (s.match(DE_DIACRITIC_RE) || []).length * 2 + (s.match(DE_WORD_RE) || []).length;
       const frScore = (s.match(FR_DIACRITIC_RE) || []).length * 2 + (s.match(FR_WORD_RE) || []).length;
-      const esScore = (s.match(ES_DIACRITIC_RE) || []).length * 2 + (s.match(ES_WORD_RE) || []).length;
       const scores = [
         ['de', deScore],
         ['fr', frScore],
-        ['es', esScore],
       ].sort((a, b) => b[1] - a[1]);
       if (scores[0][1] >= 2) {
         if (scores[0][1] > scores[1][1]) return scores[0][0];
         if (normFallback === scores[0][0] || normFallback === scores[1][0]) return normFallback;
         return scores[0][0];
       }
-      if (normFallback === 'es' || normFallback === 'fr' || normFallback === 'de') {
+      if (normFallback === 'fr' || normFallback === 'de') {
         return normFallback;
       }
       return 'en';
@@ -383,7 +382,7 @@ function buildSamplingInstruction(lang = 'en') {
     en: 'English',
     ja: 'Japanese (日本語)',
     ko: 'Korean (한국어)',
-    es: 'Spanish (Español)',
+    ru: 'Russian (Русский)',
     fr: 'French (Français)',
     de: 'German (Deutsch)',
   };

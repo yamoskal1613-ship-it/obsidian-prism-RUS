@@ -585,7 +585,7 @@ export function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList) {
     }
 
     for (const ent of fs.readdirSync(sDir, { withFileTypes: true })) {
-      if (ent.name === '__pycache__' || ent.name === '.DS_Store') continue;
+      if (ent.name === '__pycache__' || ent.name === '.DS_Store' || /^\.ru-part-\d+\.json$/i.test(ent.name)) continue;
       if (ent.isSymbolicLink()) continue;
       const childRel = path.join(sub, ent.name);
       const childSrc = path.join(sDir, ent.name);
@@ -2121,7 +2121,9 @@ export class PrismDaemon {
     this.omniExpr = '';
     this.sidebarExpr = '';
     this.hostI18nExpr = '';
+    this.hostI18nSig = '';
     this.swarmI18nExpr = '';
+    this.swarmI18nLocale = '';
     this.swarmI18nCodeHash = '';
     this.thoughtExpr = '';
     this.thoughtCodeHash = '';
@@ -3189,7 +3191,7 @@ export class PrismDaemon {
       if (s === 'en' || s.startsWith('en-')) return 'en';
       if (s === 'ja' || s.startsWith('ja-')) return 'ja';
       if (s === 'ko' || s.startsWith('ko-')) return 'ko';
-      if (s === 'es' || s.startsWith('es-')) return 'es';
+      if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский') return 'ru';
       if (s === 'fr' || s.startsWith('fr-')) return 'fr';
       if (s === 'de' || s.startsWith('de-')) return 'de';
       if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue') return 'zh-CN';
@@ -3317,7 +3319,7 @@ export class PrismDaemon {
       en: 'Close',
       ja: '閉じる',
       ko: '닫기',
-      es: 'Cerrar',
+      ru: 'Закрыть',
       fr: 'Fermer',
       de: 'Schließen',
     };
@@ -4291,11 +4293,14 @@ export class PrismDaemon {
       this.hostI18nExpr = cacheOpts
         ? this.cdp.buildHostI18nExpression(cfg, null, cacheOpts)
         : this.cdp.buildHostI18nExpression(cfg);
+      this.hostI18nSig = this._getHostI18nCfgSig(cfg);
     } else {
       this.hostI18nExpr = '';
+      this.hostI18nSig = '';
     }
     // Issue #18 层 B：Swarm 侧栏汉化延后按需构建（仅在检测到 Swarm Target 或已有 swarmSessions 时编译，保持原 9 通道冷/热盘缓存统计不回归）
     this.swarmI18nExpr = '';
+    this.swarmI18nLocale = '';
     this.swarmI18nCodeHash = '';
     this._buildThoughtExprForConfig(cfg, cacheOpts);
     this._buildInlineDiffExprForConfig(cfg, cacheOpts);
@@ -4448,16 +4453,22 @@ export class PrismDaemon {
     const cfg = cfgOverride || (typeof this.cdp?.readConfig === 'function' ? this.cdp.readConfig() : null);
     if (!this._isSwarmI18nEnabled(cfg) || typeof this.cdp?.buildSwarmI18nExpression !== 'function') {
       this.swarmI18nExpr = '';
+      this.swarmI18nLocale = '';
       this.swarmI18nCodeHash = '';
       return '';
     }
-    if (this.swarmI18nExpr) return this.swarmI18nExpr;
+    const wantLocale =
+      typeof this.cdp?.resolveHostI18nLocale === 'function'
+        ? this.cdp.resolveHostI18nLocale(cfg) || 'zh-CN'
+        : 'zh-CN';
+    if (this.swarmI18nExpr && this.swarmI18nLocale === wantLocale) return this.swarmI18nExpr;
     const chOpts = this._getChannelCacheOpts(true);
     const expr = chOpts
       ? this.cdp.buildSwarmI18nExpression(cfg, null, chOpts)
       : this.cdp.buildSwarmI18nExpression(cfg);
     if (chOpts && this.running) this._scheduleBundleCacheFlush();
     this.swarmI18nExpr = expr || '';
+    this.swarmI18nLocale = this.swarmI18nExpr ? wantLocale : '';
     const hm = this.swarmI18nExpr.match(/targetHash\s*=\s*"([^"]+)"/);
     this.swarmI18nCodeHash = hm ? hm[1] : '';
     return this.swarmI18nExpr;
@@ -4776,6 +4787,7 @@ export class PrismDaemon {
     const enabled = this._isSwarmI18nEnabled(cfg);
     if (!enabled) {
       this.swarmI18nExpr = '';
+      this.swarmI18nLocale = '';
       this.swarmI18nCodeHash = '';
       await this._detachAllSwarmSessions(true);
       for (const entry of this.sessions.values()) {
@@ -8273,10 +8285,12 @@ export class PrismDaemon {
           this.sidebarExpr = this._buildSidebarExprForCurrentClient(chOpts);
           if (chOpts) usedChCache = true;
         }
-        if (!this.hostI18nExpr && this._isHostI18nEnabled(curCfg) && typeof this.cdp.buildHostI18nExpression === 'function') {
+        const initHostI18nSig = this._getHostI18nCfgSig(curCfg);
+        if ((!this.hostI18nExpr || (this.hostI18nSig && this.hostI18nSig !== initHostI18nSig)) && this._isHostI18nEnabled(curCfg) && typeof this.cdp.buildHostI18nExpression === 'function') {
           this.hostI18nExpr = chOpts
             ? this.cdp.buildHostI18nExpression(curCfg, null, chOpts)
             : this.cdp.buildHostI18nExpression(curCfg);
+          this.hostI18nSig = initHostI18nSig;
           if (chOpts) usedChCache = true;
         }
         if (!this.thoughtExpr && this._isThoughtEnabled(curCfg) && typeof this.cdp.buildThoughtExpression === 'function') {
@@ -10053,6 +10067,14 @@ export class PrismDaemon {
       const hostI18nEnabled = this._isHostI18nEnabled(cfg);
       const expectedHostI18nMode = cfg?.hostLocalization === 'on' ? 'on' : cfg?.hostLocalization === 'off' ? 'off' : 'auto';
       const hostI18nSig = hostI18nEnabled ? this._getHostI18nCfgSig(cfg) : '';
+      if (hostI18nEnabled && (!this.hostI18nExpr || (this.hostI18nSig && this.hostI18nSig !== hostI18nSig)) && typeof this.cdp.buildHostI18nExpression === 'function') {
+        const chOptsHi = this._getChannelCacheOpts(true);
+        this.hostI18nExpr = chOptsHi
+          ? this.cdp.buildHostI18nExpression(cfg, null, chOptsHi)
+          : this.cdp.buildHostI18nExpression(cfg);
+        this.hostI18nSig = hostI18nSig;
+        if (chOptsHi && this.running) this._scheduleBundleCacheFlush();
+      }
       const hostI18nSkippedSameSig = Boolean(entry.hostI18nSkippedByLiveCfg && entry.lastHostI18nSig === hostI18nSig);
       const uncheckedIsoCtxs =
         expectedHostI18nMode === 'off' && !entry.isolatedHostI18nPaused
@@ -10065,7 +10087,7 @@ export class PrismDaemon {
       const needsHostI18nHeal =
         (hostI18nEnabled &&
           !hostI18nSkippedSameSig &&
-          (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode))) ||
+          (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (hostI18nSig && entry.lastHostI18nScriptSig !== hostI18nSig) || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode))) ||
         (expectedHostI18nMode === 'off' && uncheckedIsoCtxs.length > 0);
       const needsHostI18nCleanup =
         (!hostI18nEnabled && Boolean(probe.hasHostI18n || entry.hostI18nScriptId || entry.hostI18nMounted)) ||
@@ -10300,17 +10322,18 @@ export class PrismDaemon {
             isoHealRes = await this._syncIsolatedHostI18n(entry, true, { skipNoExt: true });
           }
           let evaluatedHostI18nHeal = false;
-          if (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
-            if (!this.hostI18nExpr && typeof this.cdp.buildHostI18nExpression === 'function') {
+          if (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (hostI18nSig && entry.lastHostI18nScriptSig !== hostI18nSig) || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
+            if ((!this.hostI18nExpr || (this.hostI18nSig && this.hostI18nSig !== hostI18nSig)) && typeof this.cdp.buildHostI18nExpression === 'function') {
               const chOpts = this._getChannelCacheOpts(true);
               this.hostI18nExpr = chOpts
                 ? this.cdp.buildHostI18nExpression(cfg, null, chOpts)
                 : this.cdp.buildHostI18nExpression(cfg);
+              this.hostI18nSig = hostI18nSig;
               if (chOpts && this.running) this._scheduleBundleCacheFlush();
             }
             if (this.hostI18nExpr) {
               const hiSig = this._getHostI18nCfgSig(cfg);
-              if (!entry.hostI18nScriptId || hostI18nHashMismatch) {
+              if (!entry.hostI18nScriptId || hostI18nHashMismatch || (hiSig && entry.lastHostI18nScriptSig !== hiSig)) {
                 if (entry.hostI18nScriptId) {
                   await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.hostI18nScriptId }).catch(() => {});
                   entry.hostI18nScriptId = null;
@@ -10323,7 +10346,7 @@ export class PrismDaemon {
                   entry.lastHostI18nScriptSig = hiSig;
                 }
               }
-              if (!probe.hasHostI18n || hostI18nHashMismatch || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
+              if (!probe.hasHostI18n || hostI18nHashMismatch || (hiSig && entry.lastHostI18nScriptSig !== hiSig) || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
                 const evalRes = await entry.session.evaluate(this.hostI18nExpr, false, 4500).catch(() => null);
                 if (evalRes?.skippedByLiveCfg) {
                   entry.hostI18nMounted = false;
@@ -10575,17 +10598,18 @@ export class PrismDaemon {
             isoHealRes2 = await this._syncIsolatedHostI18n(entry, true, { skipNoExt: true });
           }
           let evaluatedHostI18nHeal2 = false;
-          if (hostI18nEnabled && !hostI18nSkippedSameSig && (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode))) {
-            if (!this.hostI18nExpr && typeof this.cdp.buildHostI18nExpression === 'function') {
+          if (hostI18nEnabled && !hostI18nSkippedSameSig && (!probe.hasHostI18n || !entry.hostI18nScriptId || hostI18nHashMismatch || (hostI18nSig && entry.lastHostI18nScriptSig !== hostI18nSig) || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode))) {
+            if ((!this.hostI18nExpr || (this.hostI18nSig && this.hostI18nSig !== hostI18nSig)) && typeof this.cdp.buildHostI18nExpression === 'function') {
               const chOpts = this._getChannelCacheOpts(true);
               this.hostI18nExpr = chOpts
                 ? this.cdp.buildHostI18nExpression(cfg, null, chOpts)
                 : this.cdp.buildHostI18nExpression(cfg);
+              this.hostI18nSig = hostI18nSig;
               if (chOpts && this.running) this._scheduleBundleCacheFlush();
             }
             if (this.hostI18nExpr) {
               const hiSig = this._getHostI18nCfgSig(cfg);
-              if (!entry.hostI18nScriptId || hostI18nHashMismatch) {
+              if (!entry.hostI18nScriptId || hostI18nHashMismatch || (hiSig && entry.lastHostI18nScriptSig !== hiSig)) {
                 if (entry.hostI18nScriptId) {
                   await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry.hostI18nScriptId }).catch(() => {});
                   entry.hostI18nScriptId = null;
@@ -10598,7 +10622,7 @@ export class PrismDaemon {
                   entry.lastHostI18nScriptSig = hiSig;
                 }
               }
-              if (!probe.hasHostI18n || hostI18nHashMismatch || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
+              if (!probe.hasHostI18n || hostI18nHashMismatch || (hiSig && entry.lastHostI18nScriptSig !== hiSig) || (probe.hostI18nMode && probe.hostI18nMode !== expectedHostI18nMode)) {
                 const evalRes = await entry.session.evaluate(this.hostI18nExpr, false, 4500).catch(() => null);
                 if (evalRes?.skippedByLiveCfg) {
                   entry.hostI18nMounted = false;

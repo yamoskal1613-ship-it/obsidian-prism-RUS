@@ -25,6 +25,7 @@
 
   var hasOwn = Object.prototype.hasOwnProperty;
   var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
+  var RU_CHAR_RE = /[\u0400-\u04ff]/;
   var EN_ALPHA_RE = /[a-zA-Z]/;
 
   var IGNORED_TAGS = {
@@ -1120,7 +1121,7 @@
             var allValid = alts.length > 0;
             for (var aIdx = 0; aIdx < alts.length; aIdx++) {
               var alt = alts[aIdx];
-              if (!alt || !/^[A-Za-z0-9\u4e00-\u9fa5]/.test(alt)) {
+              if (!alt || !/^[A-Za-z0-9\u0400-\u04ff\u4e00-\u9fa5]/.test(alt)) {
                 allValid = false;
                 break;
               }
@@ -1228,6 +1229,8 @@
     var engOpts = engineOptions || {};
     var direction = engOpts.direction === 'reverse' ? 'reverse' : 'forward';
     var data = dictData || {};
+    var targetLocale = (engOpts.targetLocale === 'ru' || data.locale === 'ru') ? 'ru' : 'zh-CN';
+    var isRuTarget = targetLocale === 'ru';
     var exactDict = data.exact || {};
 
     var revModule = null;
@@ -1569,7 +1572,7 @@
         return cacheAndReturn(normalized, null);
       }
 
-      if (ZH_CHAR_RE.test(normalized) && !/[a-zA-Z]{2,}/.test(normalized)) {
+      if ((ZH_CHAR_RE.test(normalized) || (isRuTarget && RU_CHAR_RE.test(normalized))) && !/[a-zA-Z]{2,}/.test(normalized)) {
         return cacheAndReturn(normalized, null);
       }
 
@@ -1585,7 +1588,7 @@
           var base = punctuationMatch[1].trim();
           var punc = punctuationMatch[2];
           if (base in exactLookup) {
-            return cacheAndReturn(normalized, exactLookup[base] + (punc === ':' ? '：' : punc));
+            return cacheAndReturn(normalized, exactLookup[base] + (!isRuTarget && punc === ':' ? '：' : punc));
           }
         }
       }
@@ -1617,7 +1620,7 @@
           var part = sentences[sIdx];
           var trimmedPart = part.trim();
           if (!trimmedPart || /^[.!?。！？\s]+$/.test(part)) {
-            translatedParts.push(part.replace(/\.\s*/g, '。 '));
+            translatedParts.push(isRuTarget ? part : part.replace(/\.\s*/g, '。 '));
             continue;
           }
           var transPart =
@@ -1631,7 +1634,7 @@
             if (':：….？?!！'.indexOf(pLast) !== -1) {
               var pMatch = trimmedPart.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
               if (pMatch && pMatch[1].trim() in exactLookup) {
-                transPart = exactLookup[pMatch[1].trim()] + (pMatch[2] === ':' ? '：' : pMatch[2]);
+                transPart = exactLookup[pMatch[1].trim()] + (!isRuTarget && pMatch[2] === ':' ? '：' : pMatch[2]);
               }
             }
           }
@@ -1646,7 +1649,9 @@
         if (anyTranslated && allTranslated) {
           return cacheAndReturn(
             normalized,
-            translatedParts.join('').replace(/([。！？])[。！？.]*\s*/g, '$1 ').trim()
+            isRuTarget
+              ? translatedParts.join('').trim()
+              : translatedParts.join('').replace(/([。！？])[。！？.]*\s*/g, '$1 ').trim()
           );
         }
       }
@@ -1888,6 +1893,7 @@
       }
     } catch (e) {}
     var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
+    var targetLocale = (opts.targetLocale === 'ru' || (opts.dict && opts.dict.locale === 'ru')) ? 'ru' : 'zh-CN';
     var nowFn =
       typeof opts.nowFn === 'function'
         ? opts.nowFn
@@ -1953,6 +1959,7 @@
       }
     }
     var internalDictSeed = {
+      locale: targetLocale,
       exact: seedExact,
       patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [],
       rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [],
@@ -1974,6 +1981,7 @@
         if (!reverseEngine) {
           reverseEngine = createHostI18nEngine(internalDictSeed, {
             direction: 'reverse',
+            targetLocale: 'zh-CN',
             reversePatterns: customReversePatterns,
             reverseExactOverrides: customReverseOverrides,
             reverseCrossNodeRules: customReverseCrossRules,
@@ -1988,6 +1996,7 @@
         if (!forwardEngine) {
           forwardEngine = createHostI18nEngine(internalDictSeed, {
             direction: 'forward',
+            targetLocale: targetLocale,
             root: win,
           });
         }
@@ -2937,7 +2946,7 @@
         return;
       }
 
-      if (trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) {
+      if (targetLocale === 'zh-CN' && trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) {
         applyTextWrite(node, original, original.replace('.', '。'));
         return;
       }
@@ -2949,7 +2958,8 @@
         var trailingSpace = edges.trailing;
         if (!leadingSpace && node.previousSibling) {
           var prevText = (node.previousSibling.textContent || '').trim();
-          if (/[a-zA-Z0-9]$/.test(prevText) && /^[\u4e00-\u9fa5]/.test(translated)) {
+          var targetLeadRe = targetLocale === 'ru' ? /^[\u0400-\u04ff]/ : /^[\u4e00-\u9fa5]/;
+          if (/[a-zA-Z0-9]$/.test(prevText) && targetLeadRe.test(translated)) {
             leadingSpace = ' ';
           }
         }
@@ -3127,7 +3137,7 @@
             var alertChild = alertSpan.firstChild;
             while (alertChild) {
               if (alertChild.nodeType === 3 && alertChild.nodeValue && alertChild.nodeValue.trim() === 'Type') {
-                applyTextWrite(alertChild, alertChild.nodeValue, alertChild.nodeValue.replace('Type', '输入'));
+                applyTextWrite(alertChild, alertChild.nodeValue, alertChild.nodeValue.replace('Type', targetLocale === 'ru' ? 'Введите' : '输入'));
               }
               alertChild = alertChild.nextSibling;
             }
@@ -3165,15 +3175,21 @@
               scanCur = scanCur.nextSibling;
             }
             if (alsoNode && whenNode && !exemptNodes.has(alsoNode) && !exemptNodes.has(whenNode)) {
-              applyTextWrite(alsoNode, alsoNode.nodeValue, '在此项目中工作时，也包含');
-              var between = alsoNode.nextSibling;
-              while (between && between !== whenNode) {
-                if (between.nodeType === 3 && !(between.nodeValue || '').trim()) {
-                  applyTextWrite(between, between.nodeValue, '');
+              if (targetLocale === 'ru') {
+                var hasWsBetween = alsoNode.nextSibling && alsoNode.nextSibling.nodeType === 3 && !(alsoNode.nextSibling.nodeValue || '').trim();
+                applyTextWrite(alsoNode, alsoNode.nodeValue, hasWsBetween ? 'Также включает' : 'Также включает ');
+                applyTextWrite(whenNode, whenNode.nodeValue, ' при работе в этом проекте.');
+              } else {
+                applyTextWrite(alsoNode, alsoNode.nodeValue, '在此项目中工作时，也包含');
+                var between = alsoNode.nextSibling;
+                while (between && between !== whenNode) {
+                  if (between.nodeType === 3 && !(between.nodeValue || '').trim()) {
+                    applyTextWrite(between, between.nodeValue, '');
+                  }
+                  between = between.nextSibling;
                 }
-                between = between.nextSibling;
+                applyTextWrite(whenNode, whenNode.nodeValue, '。');
               }
-              applyTextWrite(whenNode, whenNode.nodeValue, '。');
             }
           }
         }
@@ -3994,6 +4010,7 @@
         return {
           active: state.active,
           mode: state.mode,
+          targetLocale: targetLocale,
           status: state.status,
           reason: state.reason,
           detectedProvider: state.detectedProvider,

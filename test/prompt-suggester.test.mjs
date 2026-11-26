@@ -793,9 +793,9 @@ test('parseSingleSuggestion cleans output and detectConversationLang supports 8 
   assert.equal(detectConversationLang([{ role: 'user', text: 'テストを実行してください' }]), 'ja');
   assert.equal(detectConversationLang([{ role: 'user', text: '단위 테스트를 실행해 주세요' }]), 'ko');
   assert.equal(
-    detectConversationLang([{ role: 'user', text: 'Ejecuta las pruebas unitarias ahora' }], 'es'),
-    'es',
-    'Spanish fallback must NOT be overwritten to en by latinWords >= 2'
+    detectConversationLang([{ role: 'user', text: 'Запусти модульные тесты сейчас' }], 'ru'),
+    'ru',
+    'Russian Cyrillic must be detected as ru'
   );
   assert.equal(
     detectConversationLang([{ role: 'user', text: 'Lance les tests unitaires maintenant' }], 'fr'),
@@ -1271,7 +1271,7 @@ test('Zero style leak: #ag-prism-model-dd-css is completely removed by UI destro
   assert.equal(fakeWin.__prismMountSuggesterUi, undefined);
 });
 
-test('8-language alignment (no yue, 0 CJK leak in en/es/fr/de) and .bundle-cache.json channels.suggester disk cache hit', async () => {
+test('8-language alignment (no yue, 0 CJK leak in en/ru/fr/de) and .bundle-cache.json channels.suggester disk cache hit', async () => {
   // Part A: 8 语词典与规范化校验
   const dom = createFakeSuggesterDom({ lang: 'en', withComposer: false });
   const { fakeDoc, fakeWin, sgSlot } = dom;
@@ -1299,9 +1299,9 @@ test('8-language alignment (no yue, 0 CJK leak in en/es/fr/de) and .bundle-cache
   fakeDoc.documentElement.setAttribute('data-ag-cs-lang', 'xx-ZZ');
   assert.equal(uiApi.resolveLang(fakeDoc, {}), 'en', 'Unknown language must fall back to en');
 
-  // 逐一验证全部 8 语渲染，其中 en/es/fr/de 严格 0 CJK 泄漏
-  const ALL_8_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-  const ZERO_CJK_LANGS = new Set(['en', 'es', 'fr', 'de']);
+  // 逐一验证全部 8 语渲染，其中 en/ru/fr/de 严格 0 CJK 泄漏
+  const ALL_8_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
+  const ZERO_CJK_LANGS = new Set(['en', 'ru', 'fr', 'de']);
   for (const lang of ALL_8_LANGS) {
     sgSlot.__agPrismSgUiHandle.updateLang(lang);
     const cardText = sgSlot.textContent;

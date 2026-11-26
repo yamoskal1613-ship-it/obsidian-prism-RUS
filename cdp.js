@@ -80,8 +80,8 @@ const DEFAULT_CONFIG = {
 };
 
 const VALIDATORS = {
-  language: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
-  lang: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
+  language: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'],
+  lang: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'],
   palette: ['host', 'obsidian', 'warm', 'claude'],
   lightPreset: ['crystal', 'alabaster'],
   darkAuraStyle: ['prism', 'neon'],
@@ -2987,7 +2987,7 @@ function detectSystemUiLocale(opts = null) {
 
 function buildRelaunchDialogCopy(lang = 'auto') {
   const rawLang = !lang || String(lang).trim().toLowerCase() === 'auto' ? detectSystemUiLocale() : lang;
-  const low = String(rawLang || 'en').toLowerCase();
+  const low = String(rawLang || 'en').trim().toLowerCase().replace(/_/g, '-');
   const isZh = low.startsWith('zh') || low === 'yue';
   if (isZh) {
     return {
@@ -2998,6 +2998,18 @@ function buildRelaunchDialogCopy(lang = 'auto') {
         '（若当前正在进行对话或有未保存内容，请选择“否 / 稍后”，下次通过快捷方式启动将自动生效。）',
       laterBtn: '稍后',
       relaunchBtn: '立即重开',
+    };
+  }
+  const isRu = low === 'ru' || low.startsWith('ru-') || low === 'russian' || low === 'русский';
+  if (isRu) {
+    return {
+      title: 'Obsidian Prism',
+      body:
+        'Antigravity запущен или обновлён без параметра --remote-debugging-port=0, поэтому Obsidian Prism не может подключиться.\n\n' +
+        'Перезапустить Antigravity сейчас, чтобы восстановить интерфейс Obsidian Prism?\n' +
+        '(Выберите «Позже», если выполняется задача; ярлыки уже обновлены для следующего запуска.)',
+      laterBtn: 'Позже',
+      relaunchBtn: 'Перезапустить',
     };
   }
   return {
@@ -7214,7 +7226,7 @@ const BUNDLE_CACHE_MAX_FILE_BYTES = 6 * 1024 * 1024;
 const BUNDLE_CACHE_MAX_EXPR_BYTES = 2 * 1024 * 1024;
 const BUNDLE_CACHE_MAX_BOOTCFG_BYTES = 64 * 1024;
 const CHANNEL_CACHE_MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
-const CHANNEL_CACHE_NAMES = ['omni', 'sidebar', 'hostI18n', 'swarmI18n', 'thought', 'inlineDiff', 'wallpaper', 'periodicPicker', 'settings', 'mascot', 'suggester', 'homeStudio'];
+const CHANNEL_CACHE_NAMES = ['omni', 'sidebar', 'hostI18n', 'hostI18n:ru', 'swarmI18n', 'swarmI18n:ru', 'thought', 'inlineDiff', 'wallpaper', 'periodicPicker', 'settings', 'mascot', 'suggester', 'homeStudio'];
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const CODE_HASH_RE = /^[0-9a-z]{1,16}$/;
 
@@ -8014,12 +8026,13 @@ function loadLocalesModuleFresh() {
 }
 
 function normalizeLangIdNode(rawLang, fallback = 'en') {
-  const raw = typeof rawLang === 'string' ? rawLang.trim().toLowerCase().replace(/_/g, '-') : '';
+  const raw0 = typeof rawLang === 'string' ? rawLang.trim().toLowerCase().replace(/_/g, '-') : '';
+  const raw = raw0.split(/[.@]/)[0];
   if (!raw || raw === 'auto') return fallback;
   if (raw === 'en' || raw.startsWith('en-') || raw === 'english') return 'en';
   if (raw === 'ja' || raw.startsWith('ja-') || raw === 'jp' || raw === 'japanese') return 'ja';
   if (raw === 'ko' || raw.startsWith('ko-') || raw === 'kr' || raw === 'korean') return 'ko';
-  if (raw === 'es' || raw.startsWith('es-') || raw === 'spanish') return 'es';
+  if (raw === 'ru' || raw.startsWith('ru-') || raw === 'russian' || raw === 'русский') return 'ru';
   if (raw === 'fr' || raw.startsWith('fr-') || raw === 'french') return 'fr';
   if (raw === 'de' || raw.startsWith('de-') || raw === 'german') return 'de';
   if (raw === 'yue' || raw.startsWith('yue-') || raw === 'zh-yue' || raw.includes('cantonese')) return 'zh-CN';
@@ -8071,80 +8084,81 @@ let _configRefreshTemplate = '';
 function getConfigRefreshTemplate() {
   if (_configRefreshTemplate) return _configRefreshTemplate;
   const rawTpl = `(() => {
-    const cfg = __AG_REF_CFG__;
-    const api = window.__agPrism || window.__agClaudeStyle;
+    const W = window, D = document, G = globalThis, E = D.documentElement, cfg = __AG_REF_CFG__;
+    const api = W.__agPrism || W.__agClaudeStyle;
     if (api && api.version === __AG_REF_VER__ && api.codeHash === __AG_REF_HASH__ && typeof api.refreshConfig === 'function') {
       const applied = api.refreshConfig(cfg);
       if (applied === false) return { refreshed: true, skippedStale: true, version: api.version };
-      const effectiveCfg = api.getState?.()?.cfg || cfg;
-      try { window.__agPrismTelemetry?.sync?.(effectiveCfg); } catch {}
-      try { window.__agPrismEffortSlider?.sync?.(effectiveCfg); } catch {}
-      try { window.__agPrismThought?.sync?.(effectiveCfg); } catch {}
-      try { window.__agPrismInlineDiff?.sync?.(effectiveCfg); } catch {}
-      if (effectiveCfg?.omniModule === 'off') { try { window.__agPrismOmni?.destroy?.(); } catch {} }
-      else { try { window.__agPrismOmni?.sync?.(effectiveCfg, window.__agPrismOmniServerMeta || null); } catch {} }
-      if (effectiveCfg?.sidebarStudio !== 'on') {
-        try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {}
-        try { window.__agPrismSidebar?.destroy?.(); } catch {}
-        try { delete window.__agPrismSidebar; } catch {}
+      const ec = api.getState?.()?.cfg || cfg;
+      try { W.__agPrismTelemetry?.sync?.(ec); } catch {}
+      try { W.__agPrismEffortSlider?.sync?.(ec); } catch {}
+      try { W.__agPrismThought?.sync?.(ec); } catch {}
+      try { W.__agPrismInlineDiff?.sync?.(ec); } catch {}
+      if (ec?.omniModule === 'off') { try { W.__agPrismOmni?.destroy?.(); } catch {} }
+      else { try { W.__agPrismOmni?.sync?.(ec, W.__agPrismOmniServerMeta || null); } catch {} }
+      if (ec?.sidebarStudio !== 'on') {
+        try { W.__agPrismSidebar?.sync?.(ec, W.__agPrismSidebarMeta || null); } catch {}
+        try { W.__agPrismSidebar?.destroy?.(); } catch {}
+        try { delete W.__agPrismSidebar; } catch {}
         try {
-          if (document.documentElement) {
-            ['data-ag-prism-mode','data-ag-prism-chat-kind','data-ag-prism-chat-telemetry','data-ag-cs-space','data-ag-cs-space-palette','data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a));
-          }
+          if (E) ['data-ag-prism-mode','data-ag-prism-chat-kind','data-ag-prism-chat-telemetry','data-ag-cs-space','data-ag-cs-space-palette','data-ag-cs-space-accent'].forEach((a) => E.removeAttribute(a));
         } catch {}
       } else {
-        try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {}
+        try { W.__agPrismSidebar?.sync?.(ec, W.__agPrismSidebarMeta || null); } catch {}
       }
       try {
-        const hiMode = effectiveCfg?.hostLocalization;
-        const hiLang = effectiveCfg?.language;
-        const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim();
-        if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off');
-        else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on');
-        else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^zh(?:$|-(?:cn|hans|sg)(?:-|$))/i.test(navL))) window.__agPrismHostI18n?.destroy?.();
-        else window.__agPrismHostI18n?.setMode?.('auto');
+        const h = W.__agPrismHostI18n;
+        if (h) {
+          const hm = ec?.hostLocalization;
+          if (hm === 'off') h.setMode?.('off');
+          else {
+            const hl = ec?.language || ec?.lang || 'auto';
+            const nl = typeof navigator !== 'undefined' ? (navigator.languages?.[0] || navigator.language || '') : '';
+            const tl = hl === 'ru' ? 'ru' : hl === 'zh-CN' ? 'zh-CN' : (!hl || hl === 'auto') ? (/^ru(?:$|[-_])/i.test(nl) ? 'ru' : /^zh(?:$|-(?:cn|hans|sg)(?:-|$))/i.test(nl) ? 'zh-CN' : '') : '';
+            const cl = h.getStatus?.()?.targetLocale;
+            if (hm === 'on') cl && cl !== (tl || 'zh-CN') ? h.destroy?.() : h.setMode?.('on');
+            else (!tl && (hl !== 'auto' || nl)) || (cl && tl && cl !== tl) ? h.destroy?.() : h.setMode?.('auto');
+          }
+        }
       } catch {}
-      if (effectiveCfg?.mascot === 'off' || effectiveCfg?.mascot === false) {
+      if (ec?.mascot === 'off' || ec?.mascot === false) {
         try {
-          try { window.__agDualMascotRig?.dispose?.(); } catch {}
-          try { (window.__agPrism || window.__agClaudeStyle)?.sync?.(); } catch {}
-          document.querySelectorAll?.('.ag-cs-crab, .ag-cs-dual-stage, .ag-cs-crab-stage, .ag-cs-mascot-stage, .ag-v2-mascot-stage, .ag-v2-habitat-prop').forEach((n) => {
+          try { W.__agDualMascotRig?.dispose?.(); } catch {}
+          try { (W.__agPrism || W.__agClaudeStyle)?.sync?.(); } catch {}
+          D.querySelectorAll?.('.ag-cs-crab,.ag-cs-dual-stage,.ag-cs-crab-stage,.ag-cs-mascot-stage,.ag-v2-mascot-stage,.ag-v2-habitat-prop').forEach((n) => {
             try { n.__agMascotApi?.dispose?.(); } catch {}
             n.remove?.();
           });
-          document.querySelectorAll?.('[data-ag-cs-crab-anchor]').forEach((n) => n.removeAttribute?.('data-ag-cs-crab-anchor'));
-          document.documentElement?.removeAttribute?.('data-ag-cs-has-crab');
-          document.documentElement?.removeAttribute?.('data-ag-cs-mascot-drag');
-          delete window.__agDualMascotRig;
-          delete globalThis.__agDualMascotRig;
-          delete window.__agPrismMascotArt;
-          delete globalThis.__agPrismMascotArt;
+          D.querySelectorAll?.('[data-ag-cs-crab-anchor]').forEach((n) => n.removeAttribute?.('data-ag-cs-crab-anchor'));
+          E?.removeAttribute?.('data-ag-cs-has-crab');
+          E?.removeAttribute?.('data-ag-cs-mascot-drag');
+          delete W.__agDualMascotRig;
+          delete G.__agDualMascotRig;
+          delete W.__agPrismMascotArt;
+          delete G.__agPrismMascotArt;
         } catch {}
       }
-      if (effectiveCfg?.homeLayout && effectiveCfg.homeLayout !== 'studio') {
+      if (ec?.homeLayout && ec.homeLayout !== 'studio') {
         try {
-          (window.__agPrism || window.__agClaudeStyle)?.detachHomeStudio?.();
-          document.getElementById?.('ag-prism-studio-v101-css')?.remove?.();
-          document.querySelectorAll?.('.ag-cs-home-panel-seat,.ag-cs-home-panel')?.forEach?.((n) => n.remove());
-          document.documentElement?.removeAttribute?.('data-ag-prism-scope');
-          for (const k of ['__agPrismHomeStudioPanel', '__agHomeStudioPanel']) { delete window[k]; delete globalThis[k]; }
+          (W.__agPrism || W.__agClaudeStyle)?.detachHomeStudio?.();
+          D.getElementById?.('ag-prism-studio-v101-css')?.remove?.();
+          D.querySelectorAll?.('.ag-cs-home-panel-seat,.ag-cs-home-panel')?.forEach?.((n) => n.remove());
+          E?.removeAttribute?.('data-ag-prism-scope');
+          for (const k of ['__agPrismHomeStudioPanel', '__agHomeStudioPanel']) { delete W[k]; delete G[k]; }
         } catch {}
       }
-      if (effectiveCfg?.periodicModelPicker === 'off' || effectiveCfg?.periodicModelPicker === false) {
+      if (ec?.periodicModelPicker === 'off' || ec?.periodicModelPicker === false) {
         try {
-          window.__agPrismPeriodicPicker?.destroy?.();
-          ['data-ag-prism-periodic-picker','data-ag-pp-open','data-ag-pp-holding'].forEach((a) => document.documentElement?.removeAttribute?.(a));
-          document.querySelectorAll?.('#ag-prism-periodic-picker-css,#ag-prism-periodic-picker-root,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
-          ['__agPrismPeriodicPicker','__agPrismPeriodicPickerFactory','__agPrismKeyboard3D','__agPrismPeriodicKeyboard3D','__agPrismOledScreen','__agPrismGrainAssets','__agPeriodicAudioFx','__agPeriodicModelCatalog','__agPeriodicHostBridge','__agPeriodicBentoUi','__agPeriodicPbrGrainAssets','__agPeriodicOledScreen','__agPeriodicKeyboard3D'].forEach((k) => { try { delete window[k]; } catch {} try { delete globalThis[k]; } catch {} });
+          W.__agPrismPeriodicPicker?.destroy?.();
+          ['data-ag-prism-periodic-picker','data-ag-pp-open','data-ag-pp-holding'].forEach((a) => E?.removeAttribute?.(a));
+          D.querySelectorAll?.('#ag-prism-periodic-picker-css,#ag-prism-periodic-picker-root,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
+          ['__agPrismPeriodicPicker','__agPrismPeriodicPickerFactory','__agPrismKeyboard3D','__agPrismPeriodicKeyboard3D','__agPrismOledScreen','__agPrismGrainAssets','__agPeriodicAudioFx','__agPeriodicModelCatalog','__agPeriodicHostBridge','__agPeriodicBentoUi','__agPeriodicPbrGrainAssets','__agPeriodicOledScreen','__agPeriodicKeyboard3D'].forEach((k) => { try { delete W[k]; } catch {} try { delete G[k]; } catch {} });
         } catch {}
       }
-      if (document.documentElement) {
-        if (effectiveCfg?.thoughtTranslate && effectiveCfg.thoughtTranslate !== 'off') {
-          document.documentElement.setAttribute('data-ag-prism-thought-view', effectiveCfg.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');
-        } else {
-          document.documentElement.removeAttribute('data-ag-prism-thought-view');
-        }
-        document.documentElement.setAttribute('data-ag-prism-sidebar-studio', effectiveCfg?.sidebarStudio === 'on' ? 'on' : 'off');
+      if (E) {
+        if (ec?.thoughtTranslate && ec.thoughtTranslate !== 'off') E.setAttribute('data-ag-prism-thought-view', ec.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');
+        else E.removeAttribute('data-ag-prism-thought-view');
+        E.setAttribute('data-ag-prism-sidebar-studio', ec?.sidebarStudio === 'on' ? 'on' : 'off');
       }
       return { refreshed: true, version: api.version };
     }
@@ -8849,7 +8863,9 @@ function resetBundleCacheStats() {
   try { _omniClientCache.cachedPaths?.clear?.(); } catch {}
   try { _sidebarClientCache.cachedPaths?.clear?.(); } catch {}
   try { _hostI18nCache.cachedPaths?.clear?.(); } catch {}
+  try { _hostI18nRuCache.cachedPaths?.clear?.(); } catch {}
   try { _swarmI18nCache.cachedPaths?.clear?.(); } catch {}
+  try { _swarmI18nRuCache.cachedPaths?.clear?.(); } catch {}
   try { _thoughtAssetsCache.cachedPaths?.clear?.(); } catch {}
   try { _inlineDiffClientCache.cachedPaths?.clear?.(); } catch {}
   try { _wallpaperAssetsCache.cachedPaths?.clear?.(); } catch {}
@@ -8911,7 +8927,7 @@ function isValidChannelCacheEntry(channelName, entry) {
     if (computeHash(entry.minCode) !== entry.codeHash) return false;
     return sha256Text(`${entry.codeHash}\0${entry.minCode}`) === entry.payloadSha256;
   }
-  if (channelName === 'hostI18n' || channelName === 'swarmI18n') {
+  if (channelName === 'hostI18n' || channelName === 'hostI18n:ru' || channelName === 'swarmI18n' || channelName === 'swarmI18n:ru') {
     if (!hasOwn('minRuntime') || typeof entry.minRuntime !== 'string' || entry.minRuntime.length === 0) return false;
     if (!hasOwn('dictRaw') || typeof entry.dictRaw !== 'string' || entry.dictRaw.length === 0) return false;
     const totalBytes = Buffer.byteLength(entry.minRuntime, 'utf8') + Buffer.byteLength(entry.dictRaw, 'utf8');
@@ -9225,7 +9241,9 @@ function markChannelCachedOnPath(cachePath, chMap) {
     omni: _omniClientCache,
     sidebar: _sidebarClientCache,
     hostI18n: _hostI18nCache,
+    'hostI18n:ru': _hostI18nRuCache,
     swarmI18n: _swarmI18nCache,
+    'swarmI18n:ru': _swarmI18nRuCache,
     thought: _thoughtAssetsCache,
     inlineDiff: _inlineDiffClientCache,
     wallpaper: _wallpaperAssetsCache,
@@ -9925,6 +9943,19 @@ function buildSidebarStudioExpression(serverMeta = null, customClientSource = nu
 }
 
 let _hostI18nCache = { sig: '', sourceHash: '', minRuntime: '', dictRaw: '', codeHash: '', cachedPaths: new Set() };
+let _hostI18nRuCache = { sig: '', sourceHash: '', minRuntime: '', dictRaw: '', codeHash: '', cachedPaths: new Set() };
+
+function resolveHostI18nLocale(config = null, hostLocaleHint = null) {
+  const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+  const mode = cfg.hostLocalization || 'auto';
+  const rawLang = cfg.language || cfg.lang || 'auto';
+  const isAutoLang = String(rawLang).trim().toLowerCase() === 'auto';
+  const effLang = isAutoLang ? resolveSystemLangNode(hostLocaleHint) : normalizeLangIdNode(rawLang, 'en');
+  if (effLang === 'ru') return 'ru';
+  if (effLang === 'zh-CN') return 'zh-CN';
+  if (mode === 'on' || mode === 'off') return 'zh-CN';
+  return null;
+}
 
 function shouldEnableHostI18n(config, hostLocaleHint = null) {
   const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
@@ -9932,29 +9963,24 @@ function shouldEnableHostI18n(config, hostLocaleHint = null) {
   // off 模式挂载第四通道进入反向英文还原（温和压制外部运行时 DOM 汉化，零 app.asar 修改）
   if (mode === 'off') return true;
   if (mode === 'on') return true;
-  const lang = cfg.language || cfg.lang || 'auto';
-  if (lang === 'zh-CN') return true;
-  if (lang === 'auto') {
-    const sysLocale = hostLocaleHint || detectSystemUiLocale();
-    const stripped = String(sysLocale || '').trim().split(/[.@]/)[0];
-    const norm = stripped.toLowerCase().replace(/_/g, '-');
-    return norm === 'zh' || /^zh-(?:cn|hans|sg)(?:-|$)/.test(norm);
-  }
-  return false;
+  return resolveHostI18nLocale(cfg, hostLocaleHint) !== null;
 }
 
-function readCompiledHostI18nAssets(opts = null) {
+function readCompiledHostI18nAssets(opts = null, targetLocale = 'zh-CN') {
+  const loc = targetLocale === 'ru' ? 'ru' : 'zh-CN';
   const rtPath = path.join(__dirname, 'vendor', 'host-i18n', 'host-i18n-runtime.js');
   const revPath = path.join(__dirname, 'vendor', 'host-i18n', 'reverse-patterns.js');
-  const dictPath = path.join(__dirname, 'vendor', 'host-i18n', 'zh-CN.json');
+  const dictRel = `vendor/host-i18n/${loc}.json`;
+  const dictPath = path.join(__dirname, 'vendor', 'host-i18n', `${loc}.json`);
   if (!fs.existsSync(rtPath) || !fs.existsSync(dictPath)) {
     return { minRuntime: '', dictRaw: '', codeHash: '' };
   }
   const hasRev = fs.existsSync(revPath);
-  const sig = `${getFileSig(rtPath)}|${hasRev ? getFileSig(revPath) : 'norev'}|${getFileSig(dictPath)}`;
+  const sig = `${loc}|${getFileSig(rtPath)}|${hasRev ? getFileSig(revPath) : 'norev'}|${getFileSig(dictPath)}`;
   const cachePath = resolveBundleCachePathOption(opts);
-  if (!cachePath && _hostI18nCache.sig === sig && _hostI18nCache.codeHash) {
-    return _hostI18nCache;
+  const memCache = loc === 'ru' ? _hostI18nRuCache : _hostI18nCache;
+  if (!cachePath && memCache.sig === sig && memCache.codeHash) {
+    return memCache;
   }
   const rtBuf = fs.readFileSync(rtPath);
   const revBuf = hasRev ? fs.readFileSync(revPath) : null;
@@ -9962,13 +9988,17 @@ function readCompiledHostI18nAssets(opts = null) {
   const fileEntries = [];
   if (revBuf) fileEntries.push({ rel: 'vendor/host-i18n/reverse-patterns.js', content: revBuf });
   fileEntries.push({ rel: 'vendor/host-i18n/host-i18n-runtime.js', content: rtBuf });
-  fileEntries.push({ rel: 'vendor/host-i18n/zh-CN.json', content: dictBuf });
+  fileEntries.push({ rel: dictRel, content: dictBuf });
   return resolveChannelAssetsWithDiskCache({
-    channelName: 'hostI18n',
-    memCache: _hostI18nCache,
-    setMemCache: (v) => { _hostI18nCache = v; },
+    channelName: loc === 'ru' ? 'hostI18n:ru' : 'hostI18n',
+    memCache,
+    setMemCache: (v) => {
+      if (loc === 'ru') _hostI18nRuCache = v;
+      else _hostI18nCache = v;
+    },
     sig,
     fileEntries,
+    extraTag: loc,
     opts,
     compileFn: () => {
       const minRev = revBuf ? minifySingleSource(revBuf.toString('utf8')) : '';
@@ -10116,7 +10146,7 @@ const ISOLATED_HOST_I18N_RESUME_EXPRESSION = `(() => {
   }
 })()`;
 
-// 第四通道独立注入（Host UI 简体中文按需本地化 + off 态反向英文还原）：绝不打入静态主包，支持 4 层自动礼让、3 层温和压制与 100% 无损卸载
+// 第四通道独立注入（Host UI 简体中文 / 俄语按需本地化 + off 态反向英文还原）：绝不打入静态主包，支持 4 层自动礼让、3 层温和压制与 100% 无损卸载
 function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = null) {
   let resolvedLocaleHint = hostLocaleHint;
   let resolvedOpts = opts;
@@ -10128,12 +10158,15 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
   if (!shouldEnableHostI18n(cfg, resolvedLocaleHint)) {
     return '';
   }
-  const { minRuntime, dictRaw, codeHash } = readCompiledHostI18nAssets(resolvedOpts);
+  const mode = cfg.hostLocalization === 'on' ? 'on' : cfg.hostLocalization === 'off' ? 'off' : 'auto';
+  const targetLocale = resolveHostI18nLocale(cfg, resolvedLocaleHint);
+  const assetLocale = mode === 'off' ? 'zh-CN' : (targetLocale || 'zh-CN');
+  const { minRuntime, dictRaw, codeHash } = readCompiledHostI18nAssets(resolvedOpts, assetLocale);
   if (!minRuntime || !dictRaw) {
     return '';
   }
-  const mode = cfg.hostLocalization === 'on' ? 'on' : cfg.hostLocalization === 'off' ? 'off' : 'auto';
   const modeJson = serializeJsonForEval(mode);
+  const localeJson = serializeJsonForEval(assetLocale);
   const hashJson = serializeJsonForEval(codeHash);
 
   return `(() => {
@@ -10200,6 +10233,7 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
     } catch {}
 
     let targetMode = ${modeJson};
+    const targetLocale = ${localeJson};
     try {
       const liveCfg = window.__agPrism?.getState?.()?.cfg;
       if (liveCfg && typeof liveCfg === 'object') {
@@ -10207,10 +10241,18 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
           targetMode = 'off';
         } else if (liveCfg.hostLocalization === 'on') {
           targetMode = 'on';
+          const liveLangOn = liveCfg.language || liveCfg.lang || '';
+          if ((liveLangOn === 'ru' || liveLangOn === 'zh-CN') && liveLangOn !== targetLocale) {
+            return { ok: true, status: 'off', skippedByLiveCfg: true };
+          }
         } else {
           targetMode = 'auto';
           const liveLang = liveCfg.language || liveCfg.lang || '';
-          if (liveLang && liveLang !== 'zh-CN' && liveLang !== 'auto') {
+          if (liveLang && liveLang !== 'zh-CN' && liveLang !== 'ru' && liveLang !== 'auto') {
+            try { window.__agPrismHostI18n?.destroy?.(); document.documentElement?.removeAttribute?.('data-ag-prism-host-i18n'); } catch {}
+            return { ok: true, status: 'off', skippedByLiveCfg: true };
+          }
+          if ((liveLang === 'zh-CN' || liveLang === 'ru') && liveLang !== targetLocale) {
             try { window.__agPrismHostI18n?.destroy?.(); document.documentElement?.removeAttribute?.('data-ag-prism-host-i18n'); } catch {}
             return { ok: true, status: 'off', skippedByLiveCfg: true };
           }
@@ -10222,7 +10264,8 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
               .split(/[.@]/)[0]
               .toLowerCase()
               .replace(/_/g, '-');
-            if (navLang && navLang !== 'zh' && !/^zh-(?:cn|hans|sg)(?:-|$)/.test(navLang)) {
+            const navTarget = (navLang === 'ru' || navLang.startsWith('ru-')) ? 'ru' : (navLang === 'zh' || /^zh-(?:cn|hans|sg)(?:-|$)/.test(navLang)) ? 'zh-CN' : '';
+            if (navLang && (!navTarget || navTarget !== targetLocale)) {
               try { window.__agPrismHostI18n?.destroy?.(); document.documentElement?.removeAttribute?.('data-ag-prism-host-i18n'); } catch {}
               return { ok: true, status: 'off', skippedByLiveCfg: true };
             }
@@ -10242,6 +10285,7 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
         const isHealthyForTarget =
           st &&
           st.mode === targetMode &&
+          (!st.targetLocale || st.targetLocale === targetLocale) &&
           (targetMode === 'off'
             ? st.status === 'off-enforced' || st.status === 'off-blocked'
             : st.status === 'active' || st.status === 'yielded');
@@ -10265,6 +10309,7 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
         root: window,
         doc: document,
         mode: targetMode,
+        targetLocale,
         dict: ${dictRaw},
       });
       if (inst && typeof inst === 'object') {
@@ -10284,38 +10329,46 @@ function buildHostI18nExpression(config = null, hostLocaleHint = null, opts = nu
 }
 
 let _swarmI18nCache = { sig: '', sourceHash: '', minRuntime: '', dictRaw: '', codeHash: '', cachedPaths: new Set() };
+let _swarmI18nRuCache = { sig: '', sourceHash: '', minRuntime: '', dictRaw: '', codeHash: '', cachedPaths: new Set() };
 
 function shouldEnableSwarmI18n(config, hostLocaleHint = null) {
   const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
   const mode = cfg.hostLocalization || 'auto';
-  // 原生 Swarm 面板本身为英文：off 模式或非简体中文 auto 模式严格 0 附着 / 立即卸载还原英文
+  // 原生 Swarm 面板本身为英文：off 模式或非本地化目标语言 auto 模式严格 0 附着 / 立即卸载还原英文
   if (mode === 'off') return false;
   return shouldEnableHostI18n(cfg, hostLocaleHint);
 }
 
-function readCompiledSwarmI18nAssets(opts = null) {
+function readCompiledSwarmI18nAssets(opts = null, targetLocale = 'zh-CN') {
+  const loc = targetLocale === 'ru' ? 'ru' : 'zh-CN';
   const rtPath = path.join(__dirname, 'vendor', 'host-i18n', 'swarm-i18n-runtime.js');
-  const dictPath = path.join(__dirname, 'vendor', 'host-i18n', 'swarm-zh-CN.json');
+  const dictRel = `vendor/host-i18n/swarm-${loc}.json`;
+  const dictPath = path.join(__dirname, 'vendor', 'host-i18n', `swarm-${loc}.json`);
   if (!fs.existsSync(rtPath) || !fs.existsSync(dictPath)) {
     return { minRuntime: '', dictRaw: '', codeHash: '' };
   }
-  const sig = `${getFileSig(rtPath)}|${getFileSig(dictPath)}`;
+  const sig = `${loc}|${getFileSig(rtPath)}|${getFileSig(dictPath)}`;
   const cachePath = resolveBundleCachePathOption(opts);
-  if (!cachePath && _swarmI18nCache.sig === sig && _swarmI18nCache.codeHash) {
-    return _swarmI18nCache;
+  const memCache = loc === 'ru' ? _swarmI18nRuCache : _swarmI18nCache;
+  if (!cachePath && memCache.sig === sig && memCache.codeHash) {
+    return memCache;
   }
   const rtBuf = fs.readFileSync(rtPath);
   const dictBuf = fs.readFileSync(dictPath);
   const fileEntries = [
     { rel: 'vendor/host-i18n/swarm-i18n-runtime.js', content: rtBuf },
-    { rel: 'vendor/host-i18n/swarm-zh-CN.json', content: dictBuf },
+    { rel: dictRel, content: dictBuf },
   ];
   return resolveChannelAssetsWithDiskCache({
-    channelName: 'swarmI18n',
-    memCache: _swarmI18nCache,
-    setMemCache: (v) => { _swarmI18nCache = v; },
+    channelName: loc === 'ru' ? 'swarmI18n:ru' : 'swarmI18n',
+    memCache,
+    setMemCache: (v) => {
+      if (loc === 'ru') _swarmI18nRuCache = v;
+      else _swarmI18nCache = v;
+    },
     sig,
     fileEntries,
+    extraTag: loc,
     opts,
     compileFn: () => {
       const minRuntime = minifySingleSource(rtBuf.toString('utf8'));
@@ -10350,7 +10403,7 @@ const SWARM_I18N_REMOVE_EXPRESSION = `(() => {
   return { ok: true, status: 'off' };
 })()`;
 
-// Issue #18 层 B：Swarm 独立侧栏 Webview (plugin://swarm--swarm_board-*) 按需纯 CDP 汉化表达式
+// Issue #18 层 B：Swarm 独立侧栏 Webview (plugin://swarm--swarm_board-*) 按需纯 CDP 汉化/本地化表达式
 // 零 app.asar 修改、0 B Channel 1 增量、支持按需磁盘缓存与 100% 无损英文还原
 function buildSwarmI18nExpression(config = null, hostLocaleHint = null, opts = null) {
   let resolvedLocaleHint = hostLocaleHint;
@@ -10363,11 +10416,13 @@ function buildSwarmI18nExpression(config = null, hostLocaleHint = null, opts = n
   if (!shouldEnableSwarmI18n(cfg, resolvedLocaleHint)) {
     return '';
   }
-  const { minRuntime, dictRaw, codeHash } = readCompiledSwarmI18nAssets(resolvedOpts);
+  const targetLocale = resolveHostI18nLocale(cfg, resolvedLocaleHint) || 'zh-CN';
+  const { minRuntime, dictRaw, codeHash } = readCompiledSwarmI18nAssets(resolvedOpts, targetLocale);
   if (!minRuntime || !dictRaw) {
     return '';
   }
   const hashJson = serializeJsonForEval(codeHash);
+  const localeJson = serializeJsonForEval(targetLocale);
 
   return `(() => {
     try {
@@ -10388,11 +10443,12 @@ function buildSwarmI18nExpression(config = null, hostLocaleHint = null, opts = n
     }
 
     const targetHash = ${hashJson};
+    const targetLocale = ${localeJson};
     const mountOrReuse = () => {
       const existing = window.__agPrismSwarmI18n;
       if (existing && existing.__prismCodeHash === targetHash && typeof existing.getStatus === 'function') {
         const st = existing.getStatus();
-        if (st && (st.status === 'active' || st.status === 'yielded')) {
+        if (st && (!st.targetLocale || st.targetLocale === targetLocale) && (st.status === 'active' || st.status === 'yielded')) {
           if (st.status === 'active' && typeof existing.scan === 'function') {
             try { existing.scan(); } catch {}
           }
@@ -10409,6 +10465,7 @@ function buildSwarmI18nExpression(config = null, hostLocaleHint = null, opts = n
       const inst = factory.mountSwarmI18n({
         root: window,
         doc: document,
+        targetLocale,
         dict: ${dictRaw},
       });
       if (inst && typeof inst === 'object') {
@@ -12634,6 +12691,7 @@ module.exports = {
   flushPendingBundleCache,
   buildOmniClientExpression,
   buildSidebarStudioExpression,
+  resolveHostI18nLocale,
   shouldEnableHostI18n,
   readWindowsPreferredUiLanguage,
   detectSystemUiLocale,

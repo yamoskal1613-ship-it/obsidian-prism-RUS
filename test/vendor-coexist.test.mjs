@@ -351,8 +351,8 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
   }
 });
 
-test('i18n-locales.js covers all 8 languages (zh-CN, zh-TW, en, ja, ko, es, fr, de) + legacy yue fallback with Obsidian Prism brand, fold hints, coexistence & About keys', () => {
-  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+test('i18n-locales.js covers all 8 languages (zh-CN, zh-TW, en, ja, ko, ru, fr, de) + legacy yue fallback with Obsidian Prism brand, fold hints, coexistence & About keys', () => {
+  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
   const requiredKeys = [
     'sectionTitle',
     'sectionSubtitle',
@@ -2561,7 +2561,7 @@ test('host-i18n runtime skips ag-pp- class prefix and #ag-prism-periodic-picker-
   }
 });
 
-test('Battle 5: usage-core.js full 8-locale coverage (ko/es/fr/de zero zh-CN fallback, yue->zh-CN, unknown->en)', () => {
+test('Battle 5: usage-core.js full 8-locale coverage (ko/ru/fr/de zero zh-CN fallback, yue->zh-CN, unknown->en)', () => {
   const usageCore = require(path.join(ROOT_DIR, 'usage-core.js'));
   assert.equal(usageCore.resolveLang(true), 'zh-CN');
   assert.equal(usageCore.resolveLang(false), 'en');
@@ -2572,7 +2572,7 @@ test('Battle 5: usage-core.js full 8-locale coverage (ko/es/fr/de zero zh-CN fal
   assert.equal(usageCore.resolveLang('yue-HK'), 'zh-CN');
   assert.equal(usageCore.resolveLang('zh-HK'), 'zh-TW');
   assert.equal(usageCore.resolveLang('ko-KR'), 'ko');
-  assert.equal(usageCore.resolveLang('es-ES'), 'es');
+  assert.equal(usageCore.resolveLang('ru-RU'), 'ru');
   assert.equal(usageCore.resolveLang('fr-FR'), 'fr');
   assert.equal(usageCore.resolveLang('de-DE'), 'de');
 
@@ -2587,7 +2587,7 @@ test('Battle 5: usage-core.js full 8-locale coverage (ko/es/fr/de zero zh-CN fal
   const nowMs = Date.UTC(2026, 10, 14, 12, 0, 0);
   const grp = { id: 'custom-pool', windows: { '5h': { available: true, remaining: 0.45, resetAt: new Date(nowMs + 2 * 3600 * 1000).toISOString() } } };
 
-  for (const lang of ['en', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['en', 'ko', 'ru', 'fr', 'de']) {
     const rAll = usageCore.homeRangeLabel('all', lang);
     const r30 = usageCore.homeRangeLabel('30d', lang);
     const hr = usageCore.formatHomeHour(14, lang);
@@ -2606,7 +2606,7 @@ test('Battle 5: usage-core.js full 8-locale coverage (ko/es/fr/de zero zh-CN fal
   assert.equal(usageCore.homeRangeLabel('all', 'ko'), '전체');
   assert.equal(usageCore.homeRangeLabel('30d', 'fr'), '30j');
   assert.equal(usageCore.homeRangeLabel('7d', 'de'), '7T');
-  assert.equal(usageCore.homeRangeLabel('all', 'es'), 'Todo');
+  assert.equal(usageCore.homeRangeLabel('all', 'ru'), 'Все');
   assert.match(usageCore.aggregateUsageRollup(recs, 'all', 0, 'ko', now).funBook, /토큰/);
 });
 
@@ -2770,7 +2770,7 @@ test('Smoked Obsidian Wave 1: style.css hygiene (0 :has, ASCII, LF, no BOM, home
   assert.ok(css.includes('.ag-cs-home-chart-svg{') && css.includes('.ag-cs-home-chart-peak{'));
   assert.ok(css.includes('--ag-cs-menu-bg:rgba(13,14,18,.94);') && css.includes('--ag-cs-menu-bg-l:rgba(252,253,254,.96);'));
 
-  for (const lang of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: lang }, { bundleCachePath: '' });
     const bytes = Buffer.byteLength(expr, 'utf8');
     assert.ok(bytes < 549500, `Channel 1 (${lang}) must be strictly < 549,500 B, got ${bytes}`);

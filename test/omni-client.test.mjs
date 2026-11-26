@@ -1351,7 +1351,7 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
     en: 'Sandbox Isolated',
     ja: 'サンドボックス隔離',
     ko: '샌드박스 격리',
-    es: 'Aislado en sandbox',
+    ru: 'Изолировано в песочнице',
     fr: 'Isolé en sandbox',
     de: 'Sandbox-isoliert',
   };
@@ -1359,7 +1359,7 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
     document.documentElement.setAttribute('data-ag-cs-lang', lang);
     client.sync({ omniModule: 'on' });
     assert.equal(badge.textContent, expectedBadge, `Badge text mismatch for ${lang}`);
-    if (['en', 'ko', 'es', 'fr', 'de'].includes(lang)) {
+    if (['en', 'ko', 'ru', 'fr', 'de'].includes(lang)) {
       assert.equal(cjkRe.test(badge.textContent), false, `${lang} badge must contain 0 CJK chars`);
       assert.equal(cjkRe.test(switcher.children[0].textContent), false, `${lang} preview btn must contain 0 CJK chars`);
       assert.equal(cjkRe.test(switcher.children[1].textContent), false, `${lang} source btn must contain 0 CJK chars`);

@@ -2195,26 +2195,26 @@ const STORAGE_WB_I18N = {
     none: '없음',
     hint: '무손실 원칙: 삭제 없이 이동만 수행하며 배치별 복원을 지원합니다. 스크립트 실행 전 Antigravity를 종료하세요.',
   },
-  es: {
-    summary: 'Detalles de almacenamiento y archivo sin pérdida',
-    archiveOldMain: 'Incluir chats >14 d',
-    restoreBtn: 'Script de restauración',
-    refreshBtn: 'Actualizar',
-    restoreReadyTpl: 'Script de restauración listo ({0}): {1} (cierra Antigravity primero)',
-    oldMainReadyTpl: 'Script de chats >14 d listo ({0} elem. / {1}): {2} (cierra Antigravity primero)',
-    breakdown: 'Desglose',
-    main: 'Principales',
-    subagent: 'Subagentes',
+  ru: {
+    summary: 'Детали хранилища и архивация без потерь',
+    archiveOldMain: 'Включить основные >14 д.',
+    restoreBtn: 'Офлайн-скрипт восстановления',
+    refreshBtn: 'Обновить',
+    restoreReadyTpl: 'Скрипт восстановления готов ({0}): {1} (сначала закройте Antigravity)',
+    oldMainReadyTpl: 'Скрипт архива >14 д. готов ({0} шт. / {1}): {2} (сначала закройте Antigravity)',
+    breakdown: 'Состав',
+    main: 'Основные',
+    subagent: 'Субагенты',
     wal: 'WAL',
-    unknown: 'Sin indexar',
-    lsMem: 'RAM en segundo plano',
-    archivable: 'Archivable',
-    archSub: 'Subagentes finalizados',
-    archOld: 'Chats principales >14 d (conserva 20 recientes)',
-    topTitle: 'Top 5 conversaciones por tamaño (solo lectura)',
-    batchTitle: 'Lotes de archivo sin pérdida',
-    none: 'Ninguno',
-    hint: 'Política sin pérdida: solo mover con manifest.json y restauración por lote; cierra Antigravity antes de ejecutar scripts.',
+    unknown: 'Без индекса',
+    lsMem: 'Память фона',
+    archivable: 'К архивации',
+    archSub: 'Завершённые субагенты',
+    archOld: 'Старые основные >14 д. (сохраняются последние 20)',
+    topTitle: 'Топ-5 самых крупных диалогов (чтение)',
+    batchTitle: 'Пакеты архивации без потерь',
+    none: 'Нет',
+    hint: 'Политика без потерь: только перемещение с manifest.json и восстановление по пакетам; закройте Antigravity перед запуском скриптов.',
   },
   fr: {
     summary: 'Détails de stockage et archivage sans perte',
@@ -2260,7 +2260,7 @@ const STORAGE_WB_I18N = {
   },
 };
 
-export const WORKBENCH_SUPPORTED_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']);
+export const WORKBENCH_SUPPORTED_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']);
 
 export function normalizeWorkbenchLang(lang = 'en') {
   const s = String(lang || '').trim().toLowerCase().replace(/_/g, '-');
@@ -2269,7 +2269,7 @@ export function normalizeWorkbenchLang(lang = 'en') {
   if (s === 'zh' || s === 'zh-cn' || s === 'zh-sg' || s.startsWith('zh-hans') || s === 'yue' || s.startsWith('yue-') || s === 'zh-yue') return 'zh-CN';
   if (s === 'ja' || s.startsWith('ja-')) return 'ja';
   if (s === 'ko' || s.startsWith('ko-')) return 'ko';
-  if (s === 'es' || s.startsWith('es-')) return 'es';
+  if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский') return 'ru';
   if (s === 'fr' || s.startsWith('fr-')) return 'fr';
   if (s === 'de' || s.startsWith('de-')) return 'de';
   return 'en';

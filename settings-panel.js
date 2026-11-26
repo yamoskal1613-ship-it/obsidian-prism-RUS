@@ -162,7 +162,7 @@
     homeRipple: S_T,
     convRipple: mkSp(['off', 'subtle', 'medium', 'full'], 'off', { on: 'medium', true: 'medium', false: 'off' }),
     logoInk: mkSp(['accent', 'foreground']),
-    language: mkSp(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'], 'zh-CN', { yue: 'zh-CN', 'zh-HK': 'zh-TW', 'zh-MO': 'zh-TW' }),
+    language: mkSp(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'], 'zh-CN', { yue: 'zh-CN', 'zh-HK': 'zh-TW', 'zh-MO': 'zh-TW' }),
     hostLocalization: S_AUTO,
     composerRestyle: S_T,
     placeholderStyle: mkSp(['studio', 'host']),
@@ -1560,8 +1560,8 @@
           ? 'ja'
           : /^ko\b/.test(low)
             ? 'ko'
-            : /^es\b/.test(low)
-              ? 'es'
+            : /^ru\b/.test(low)
+              ? 'ru'
               : /^fr\b/.test(low)
                 ? 'fr'
                 : /^de\b/.test(low)
@@ -1766,19 +1766,19 @@
       restoreScriptBtn: '오프라인 복원 스크립트',
       restoreScriptReadyTpl: '복원 스크립트 준비됨 ({0}). Antigravity 종료 후 실행: {1}',
     }),
-    es: O.freeze({
-      summary: 'Detalles de almacenamiento y archivo sin pérdida',
-      oldMainBtn: 'Incluir chats >14 d',
+    ru: O.freeze({
+      summary: 'Детали хранилища и архивация без потерь',
+      oldMainBtn: 'Вкл. чаты >14 дн.',
       oldMainConfirmDesc:
-        'Genera un script sin conexión independiente (archive-old-main, sin sobrescribir el script predeterminado de subagentes) para mover subagentes finalizados y chats principales de más de 14 días fuera de los 20 más recientes (solo mover, sin borrar y restaurable por lote). Cierra Antigravity antes de ejecutarlo.',
-      oldMainConfirmBtn: 'Confirmar script (>14 d)',
-      oldMainReadyTpl: 'Script para chats >14 d listo ({0} elem. / {1}). Cierra Antigravity y ejecuta: {2}',
-      refreshBtn: 'Actualizar',
-      loading: 'Escaneando detalles de almacenamiento…',
-      batchSelectLabel: 'Lote a restaurar:',
-      restoreSelectedDescTpl: 'Cerrará Antigravity de forma segura, restaurará el lote seleccionado ({0}) sin pérdidas y reiniciará.',
-      restoreScriptBtn: 'Script de restauración',
-      restoreScriptReadyTpl: 'Script de restauración listo ({0}). Cierra Antigravity y ejecuta: {1}',
+        'Создаст отдельный офлайн-скрипт (archive-old-main, не заменяя скрипт субагентов), который перенесёт завершённых субагентов и основные чаты старше 14 дней вне последних 20 (только перенос, без удаления, можно восстановить по пакетам). Закройте Antigravity перед запуском.',
+      oldMainConfirmBtn: 'Создать скрипт (>14 дн.)',
+      oldMainReadyTpl: 'Скрипт архивации (>14 дн.) готов ({0} шт. / {1}). Закройте Antigravity и выполните: {2}',
+      refreshBtn: 'Обновить',
+      loading: 'Сканирование хранилища…',
+      batchSelectLabel: 'Пакет архива:',
+      restoreSelectedDescTpl: 'Аккуратно закроет Antigravity, восстановит пакет ({0}) без потерь и перезапустит.',
+      restoreScriptBtn: 'Офлайн-восстановление',
+      restoreScriptReadyTpl: 'Скрипт восстановления готов ({0}). Закройте Antigravity и выполните: {1}',
     }),
     fr: O.freeze({
       summary: 'Détails de stockage et archivage sans perte',
@@ -1816,7 +1816,7 @@
     if (s === 'zh' || s === 'zh-cn' || s === 'zh-sg' || s.startsWith('zh-hans') || s === 'yue' || s.startsWith('yue-')) return STORAGE_WB_UI['zh-CN'];
     if (s === 'ja' || s.startsWith('ja-')) return STORAGE_WB_UI.ja;
     if (s === 'ko' || s.startsWith('ko-')) return STORAGE_WB_UI.ko;
-    if (s === 'es' || s.startsWith('es-')) return STORAGE_WB_UI.es;
+    if (s === 'ru' || s.startsWith('ru-')) return STORAGE_WB_UI.ru;
     if (s === 'fr' || s.startsWith('fr-')) return STORAGE_WB_UI.fr;
     if (s === 'de' || s.startsWith('de-')) return STORAGE_WB_UI.de;
     return STORAGE_WB_UI.en;
@@ -2176,7 +2176,7 @@
       const hiDescEl = hiRow ? qs(hiRow, '[data-k="d"]') : null;
       if (hiDescEl) {
         const hiModeNow = effVal('hostLocalization', l);
-        const hiDisabledNow = hiModeNow === 'off' || (hiModeNow === 'auto' && l !== 'zh-CN');
+        const hiDisabledNow = hiModeNow === 'off' || (hiModeNow === 'auto' && l !== 'zh-CN' && l !== 'ru');
         let extZhActive = false;
         if (hiDisabledNow) {
           try {
@@ -2473,7 +2473,7 @@
               { id: 'en', label: 'English' },
               { id: 'ja', label: '日本語' },
               { id: 'ko', label: '한국어' },
-              { id: 'es', label: 'Español' },
+              { id: 'ru', label: 'Русский' },
               { id: 'fr', label: 'Français' },
               { id: 'de', label: 'Deutsch' },
             ]

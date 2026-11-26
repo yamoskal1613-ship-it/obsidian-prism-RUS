@@ -245,7 +245,7 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
       ['en', 'English'],
       ['ja', '日本語'],
       ['ko', '한국어'],
-      ['es', 'Español'],
+      ['ru', 'Русский'],
       ['fr', 'Français'],
       ['de', 'Deutsch'],
     ]
@@ -262,7 +262,15 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
   assert.equal(i18nCore.normalizeLanguage('en-US'), 'en');
   assert.equal(i18nCore.normalizeLanguage('ja-JP'), 'ja');
   assert.equal(i18nCore.normalizeLanguage('ko-KR'), 'ko');
-  assert.equal(i18nCore.normalizeLanguage('es-ES'), 'es');
+  assert.equal(i18nCore.normalizeLanguage('ru'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('ru-RU'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('russian'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('русский'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('es', 'en'), 'en');
+  assert.equal(i18nCore.SUPPORTED_LANG_IDS.length, 8);
+  assert.equal(i18nCore.intlLocale('ru'), 'ru-RU');
+  assert.equal(i18nCore.htmlLangAttr('ru'), 'ru');
+  assert.equal(i18nLocales.getUiStrings('ru').showMoreN(5), 'Показать ещё 5');
   assert.equal(i18nCore.normalizeLanguage('fr-FR'), 'fr');
   assert.equal(i18nCore.normalizeLanguage('de-DE'), 'de');
   assert.equal(i18nCore.normalizeLanguage(true), 'zh-CN');
@@ -270,11 +278,11 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
   for (const cjkLang of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjkLang), true, `isCjkLanguage(${cjkLang}) must be true`);
   }
-  for (const latinLang of ['en', 'es', 'fr', 'de']) {
-    assert.equal(i18nCore.isCjkLanguage(latinLang), false, `isCjkLanguage(${latinLang}) must be false`);
+  for (const nonCjkLang of ['en', 'ru', 'fr', 'de']) {
+    assert.equal(i18nCore.isCjkLanguage(nonCjkLang), false, `isCjkLanguage(${nonCjkLang}) must be false`);
   }
 
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.setLanguageTitle);
     assert.ok(ui.setLanguageDesc);
@@ -393,7 +401,7 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
     'permAutoDesc',
     'permTurboDesc',
   ];
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const k of requiredNewKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} for language ${lang}`);
@@ -401,6 +409,10 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
     for (const removedKey of removedPermKeys) {
       assert.equal(ui[removedKey], undefined, `Obsolete ${removedKey} must be removed for language ${lang}`);
     }
+  }
+  for (const [k, arr] of Object.entries(i18nLocales.UI_TABLE)) {
+    assert.equal(Array.isArray(arr) && arr.length, 8, `UI_TABLE.${k} must have 8 entries`);
+    assert.ok(typeof arr[5] === 'string' && arr[5].trim().length > 0, `UI_TABLE.${k}[5] (ru) must be non-empty`);
   }
 });
 
@@ -423,7 +435,7 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(PRISM_SETTINGS_SCHEMA.effortMemory.default, 'on');
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.periodicModelPicker.allowed, ['on', 'off']);
   assert.equal(PRISM_SETTINGS_SCHEMA.periodicModelPicker.default, 'on');
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(typeof ui.setPeriodicPickerTitle === 'string' && ui.setPeriodicPickerTitle.trim().length > 0, `Missing setPeriodicPickerTitle for ${lang}`);
     assert.ok(typeof ui.setPeriodicPickerDesc === 'string' && ui.setPeriodicPickerDesc.trim().length > 0, `Missing setPeriodicPickerDesc for ${lang}`);
@@ -522,7 +534,7 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(boolAlias.settings.sidebarNavFold, 'on');
   assert.equal(boolAlias.settings.linkTarget, 'builtin');
   assert.equal(boolAlias.settings.mascot, 'crab');
-  assert.ok(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'].includes(boolAlias.settings.language));
+  assert.ok(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'].includes(boolAlias.settings.language));
 
   assert.equal(i18nLocales.getUiStrings('zh-CN').presetUltra, '完整光效');
   assert.equal(i18nLocales.getUiStrings('en').presetUltra, 'Full Visuals');
@@ -541,7 +553,7 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(defaultPatch.sidebarNavFold, 'off');
   assert.equal(defaultPatch.scrollBottomMotion, 'smooth');
 
-  // convRipple & darkAura/darkAuraStyle 8-language i18n coverage (0 CJK in en/es/fr/de, 0 runtime slice leak)
+  // convRipple & darkAura/darkAuraStyle 8-language i18n coverage (0 CJK in en/ru/fr/de, 0 runtime slice leak)
   const CJK_RE_CR = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/;
   const runtimeKeySetCr = new Set(i18nLocales.RUNTIME_UI_KEYS);
   const convI18nKeys = [
@@ -552,11 +564,11 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   for (const ck of convI18nKeys) {
     assert.equal(runtimeKeySetCr.has(ck), false, `${ck} must NOT be in RUNTIME_UI_KEYS`);
   }
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const ck of convI18nKeys) {
       assert.ok(typeof ui[ck] === 'string' && ui[ck].trim().length > 0, `Missing ${ck} for ${lang}`);
-      if (['en', 'es', 'fr', 'de'].includes(lang)) {
+      if (['en', 'ru', 'fr', 'de'].includes(lang)) {
         assert.equal(CJK_RE_CR.test(ui[ck]), false, `CJK leak in ${ck} (${lang})`);
       }
     }
@@ -603,7 +615,7 @@ test('UX-1 / OP-5 / UX-4 / UX-9 regressions: async thought config export, tech->
   assert.equal(importedLegacy.thought.stylePreset, 'technical');
 
   // 3. 8-language lightPreset context hints, optFontSfmono, and swarmSplitSub
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.lightPresetHintDark && ui.lightPresetHintDark.length > 4);
     assert.ok(ui.lightPresetHintWarm && ui.lightPresetHintWarm.length > 4);
@@ -622,7 +634,7 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
   assert.equal(exCfg.language, 'auto');
   assert.equal(exCfg.lang, 'auto');
 
-  // PR #41 & PR #49: 6 new runtime UI keys present in i18n-locales (8-lang, 0 CJK in en/es/fr/de) AND in Channel 1 __uiSlice
+  // PR #41 & PR #49: 6 new runtime UI keys present in i18n-locales (8-lang, 0 CJK in en/ru/fr/de) AND in Channel 1 __uiSlice
   const homeKeys = [
     'homeScopeAll',
     'homeScopeActive',
@@ -632,13 +644,13 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     'homeLocalScopeNote',
   ];
   const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     const slice = i18nLocales.getRuntimeUiSlice(lang);
     for (const k of homeKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} in UI_TABLE for ${lang}`);
       assert.equal(slice.strings[k], ui[k], `Missing ${k} in getRuntimeUiSlice(${lang})`);
-      if (lang === 'en' || lang === 'es' || lang === 'fr' || lang === 'de') {
+      if (lang === 'en' || lang === 'ru' || lang === 'fr' || lang === 'de') {
         assert.equal(CJK_RE.test(ui[k]), false, `CJK leak in ${k} (${lang}): ${ui[k]}`);
       }
     }

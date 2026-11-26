@@ -1143,3 +1143,101 @@ test('Battle 5: detectExternalSwarmI18n yields to Antigravity-Hans, 3169657175, 
   envLangEn.doc.documentElement.setAttribute('lang', 'en');
   assert.equal(swarmRuntime.detectExternalSwarmI18n(envLangEn.win, envLangEn.doc), null);
 });
+
+test('swarm-board-i18n 6: Russian ("ru") swarm-ru.json hygiene, disk cache separation, runtime translation without false-yield, lossless restore, and daemon hot-switch', async () => {
+  const ruSwarmPath = path.join(ROOT, 'vendor', 'host-i18n', 'swarm-ru.json');
+  const ruBuf = fs.readFileSync(ruSwarmPath);
+  assert.equal(ruBuf[0] === 0xef && ruBuf[1] === 0xbb && ruBuf[2] === 0xbf, false, 'swarm-ru.json must have no UTF-8 BOM');
+  const ruRaw = ruBuf.toString('utf8');
+  assert.equal(ruRaw.includes('\r\n'), false, 'swarm-ru.json must use LF');
+  assert.equal(ruRaw.includes('\n  '), false, 'swarm-ru.json must be compact JSON');
+  const ruSwarmDict = JSON.parse(ruRaw);
+  assert.equal(ruSwarmDict.locale, 'ru');
+  assert.ok(Object.keys(ruSwarmDict.exact).length >= 130);
+  for (const listName of ['patterns', 'optionPatterns']) {
+    for (const item of ruSwarmDict[listName]) {
+      assert.ok(item.regex.startsWith('^') && item.regex.endsWith('$'));
+      assert.doesNotThrow(() => new RegExp(item.regex));
+    }
+  }
+
+  // Gate matrix & disk cache separation ('swarmI18n' vs 'swarmI18n:ru')
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'ru' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'auto' }, 'ru_RU.UTF-8'), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'off', language: 'ru' }), false);
+
+  const tmpDir = makeTempDir('ag-swarm-ru-cache-');
+  const cachePath = path.join(tmpDir, '.bundle-cache.json');
+  try {
+    cdp.resetBundleCacheStats();
+    const zhExpr = cdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' }, null, { cachePath });
+    const ruExpr = cdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: 'ru' }, null, { cachePath });
+    assert.ok(zhExpr.length > 1000);
+    assert.ok(ruExpr.length > 1000);
+    assert.notEqual(zhExpr, ruExpr);
+
+    const cachedRoot = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    assert.ok(cachedRoot.channels.swarmI18n);
+    assert.ok(cachedRoot.channels['swarmI18n:ru']);
+
+    const cdpPath = require.resolve(path.join(ROOT, 'cdp.js'));
+    const prevMod = require.cache[cdpPath];
+    delete require.cache[cdpPath];
+    try {
+      const freshCdp = require(cdpPath);
+      freshCdp.resetBundleCacheStats();
+      assert.equal(freshCdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' }, null, { cachePath }), zhExpr);
+      assert.equal(freshCdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: 'ru' }, null, { cachePath }), ruExpr);
+      const st = freshCdp.getBundleCacheStats();
+      assert.equal(st.channelHitsByName.swarmI18n, 1);
+      assert.equal(st.channelHitsByName['swarmI18n:ru'], 1);
+      assert.equal(st.channelCompileRuns, 0);
+    } finally {
+      if (prevMod) require.cache[cdpPath] = prevMod;
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Runtime mount with targetLocale: 'ru', no false-yield on Cyrillic or html[lang="ru"], lossless restore
+  const env = createSwarmTestDom();
+  const { win, doc, makeEl } = env;
+  doc.documentElement.setAttribute('lang', 'ru');
+  const liveLabel = makeEl('span', { id: 'live-label', text: 'Live' });
+  const tabs = makeEl('nav', { attrs: { 'data-testid': 'swarm-tabs', 'aria-label': 'Swarm views' } });
+  const tabFeed = makeEl('button', { id: 'tabbtn-feed', text: 'Board' });
+  const tabMembers = makeEl('button', { id: 'tabbtn-members', text: 'Members' });
+  tabs.append(tabFeed, tabMembers);
+  const rmetaP = makeEl('p', { className: 'o2-rmeta', text: '2 of 5 tasks done' });
+  doc.body.append(liveLabel, tabs, rmetaP);
+
+  const inst = swarmRuntime.mountSwarmI18n({ root: win, doc, targetLocale: 'ru', dict: ruSwarmDict });
+  assert.equal(inst.status, 'active');
+  assert.equal(inst.getStatus().targetLocale, 'ru');
+  assert.equal(liveLabel.textContent, ruSwarmDict.exact.Live);
+  assert.equal(tabFeed.textContent, ruSwarmDict.exact.Board);
+  assert.equal(tabMembers.textContent, ruSwarmDict.exact.Members);
+  assert.equal(rmetaP.textContent, 'Выполнено задач: 2 из 5');
+
+  // Re-scan after Russian text applied must remain active (zero false-yield!)
+  inst.scan();
+  assert.equal(inst.status, 'active');
+
+  // Lossless destroy() restores 100% English
+  inst.destroy();
+  assert.equal(liveLabel.textContent, 'Live');
+  assert.equal(tabFeed.textContent, 'Board');
+  assert.equal(tabMembers.textContent, 'Members');
+  assert.equal(rmetaP.textContent, '2 of 5 tasks done');
+
+  // Daemon _ensureSwarmI18nExpr switches cleanly between zh-CN and ru
+  const daemon = new PrismDaemon({ rootDir: ROOT, silent: true });
+  const exprZh = daemon._ensureSwarmI18nExpr({ hostLocalization: 'auto', language: 'zh-CN' });
+  const hashZh = daemon.swarmI18nCodeHash;
+  const exprRu = daemon._ensureSwarmI18nExpr({ hostLocalization: 'auto', language: 'ru' });
+  const hashRu = daemon.swarmI18nCodeHash;
+  assert.ok(exprZh && exprRu);
+  assert.notEqual(exprZh, exprRu);
+  assert.notEqual(hashZh, hashRu);
+  assert.equal(daemon._ensureSwarmI18nExpr({ hostLocalization: 'auto', language: 'en' }), '');
+});

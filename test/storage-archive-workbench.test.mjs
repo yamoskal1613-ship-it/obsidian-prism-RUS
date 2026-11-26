@@ -17,8 +17,8 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-const NON_CJK_4 = ['en', 'es', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
+const NON_CJK_4 = ['en', 'ru', 'fr', 'de'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
@@ -313,6 +313,7 @@ test('conversation-archive: topConsumers Top-5 sort, strong secret redaction (gh
     assert.deepEqual(arch.WORKBENCH_SUPPORTED_LANGS, SUPPORTED_8);
     assert.equal(arch.WORKBENCH_SUPPORTED_LANGS.includes('yue'), false);
     assert.equal(arch.normalizeWorkbenchLang('yue'), 'zh-CN');
+    assert.equal(arch.normalizeWorkbenchLang('ru-RU'), 'ru');
     assert.equal(arch.normalizeWorkbenchLang('pt-BR'), 'en');
     assert.equal(arch.normalizeWorkbenchLang('unknown-xx'), 'en');
 

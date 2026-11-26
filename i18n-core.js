@@ -8,7 +8,7 @@
     { id: 'en', label: 'English', htmlLang: 'en', intl: 'en-US' },
     { id: 'ja', label: '日本語', htmlLang: 'ja', intl: 'ja-JP' },
     { id: 'ko', label: '한국어', htmlLang: 'ko', intl: 'ko-KR' },
-    { id: 'es', label: 'Español', htmlLang: 'es', intl: 'es-ES' },
+    { id: 'ru', label: 'Русский', htmlLang: 'ru', intl: 'ru-RU' },
     { id: 'fr', label: 'Français', htmlLang: 'fr', intl: 'fr-FR' },
     { id: 'de', label: 'Deutsch', htmlLang: 'de', intl: 'de-DE' },
   ]);
@@ -30,8 +30,8 @@
     if (clean === 'en' || clean.startsWith('en-') || clean === 'english') return 'en';
     if (clean === 'ja' || clean.startsWith('ja-') || clean === 'jp' || clean === 'japanese') return 'ja';
     if (clean === 'ko' || clean.startsWith('ko-') || clean === 'kr' || clean === 'korean') return 'ko';
-    if (clean === 'es' || clean.startsWith('es-') || clean === 'spanish' || clean === 'español' || clean === 'espanol') {
-      return 'es';
+    if (clean === 'ru' || clean.startsWith('ru-') || clean === 'russian' || clean === 'русский') {
+      return 'ru';
     }
     if (clean === 'fr' || clean.startsWith('fr-') || clean === 'french' || clean === 'français' || clean === 'francais') {
       return 'fr';

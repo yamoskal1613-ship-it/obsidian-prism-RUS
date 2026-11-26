@@ -4270,11 +4270,11 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
     en: { all: 'All', active: 'Current', kA: 'Active', kH: 'Archived' },
     ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: 'アーカイブ' },
     ko: { all: '보관 포함', active: '현재만', kA: '현재', kH: '보관' },
-    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Archiv.' },
+    ru: { all: 'Все', active: 'Текущие', kA: 'Актив.', kH: 'Архив' },
     fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Archiv.' },
     de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Archiv.' },
   };
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de']);
+  const NON_CJK = new Set(['en', 'ru', 'fr', 'de']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const prevWin = globalThis.window;
@@ -4410,11 +4410,11 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
     en: ['Local only', 'Counts saved local sessions only (excludes cloud)'],
     ja: ['ローカルのみ', 'ローカル保存済みセッションのみ集計（クラウド除く）'],
     ko: ['로컬만', '로컬 저장 세션만 집계 (클라우드 제외)'],
-    es: ['Solo local', 'Solo sesiones locales guardadas (sin nube)'],
+    ru: ['Локально', 'Только локальные сессии (без облака)'],
     fr: ['Local', 'Sessions locales enregistrées uniquement (hors cloud)'],
     de: ['Nur lokal', 'Nur lokal gespeicherte Sitzungen (ohne Cloud)'],
   };
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de']);
+  const NON_CJK = new Set(['en', 'ru', 'fr', 'de']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const sec = 1763400900;

@@ -148,26 +148,26 @@
         radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '처리 속도'],
         radarVerts: ['AA', 'Term', '과학', 'SWE', '속도'],
       },
-      es: {
-        detailsOpen: 'Detalles ▾', detailsClose: 'Ocultar ▴',
-        teleOff: 'Telemetría apagada', teleOffTitle: 'Telemetría desconectada', teleDisabledTitle: 'Telemetría desactivada',
-        teleOffSub: 'Solo métricas reales · Datos sintéticos desactivados',
-        badgeDisabled: 'APAGADA', badgeOffline: 'OFFLINE', badgeTight: 'JUSTO', badgeOptimal: 'ÓPTIMO',
-        kv: 'KV ', free: 'Libre ', specBtn: 'Espec.',
-        flipToSpec: 'Volver a especificaciones MOD-01', flipToTele: 'Cambiar a telemetría MOD-02 512K',
-        metaKicker: 'METADATOS DEL MODELO', metaModel: 'MODELO', metaEffort: 'ESFUERZO', metaDefault: 'Predet.', metaId: 'TAG / ID',
-        metaNote: 'Fuera de benchmarks 2026Q4 · Mostrando metadatos reales',
-        ttHead: 'Benchmarks 2026Q4 y niveles de esfuerzo',
-        infoAria: 'Explicación de métricas y niveles de razonamiento',
-        ttLines: ['AA v5: Índice de inteligencia Artificial Analysis (0-100)', 'TermBench: Precisión autónoma en terminal y CLI (%)', 'HLE-D / GPQA-D: Ciencia de frontera y razonamiento (%)', 'SWE-Pro / AutoBench: Ingeniería de software real (%)', 'Esfuerzo: Low Rápido · Med Equil. · High Prof. · XHigh Máx'],
-        locked: 'Bloqueado', hoverTag: 'Vista previa', activeTag: 'Activo',
-        orchTopo: 'Topología de doble núcleo', planner: 'PLANIF.', runner: 'EJECUTOR',
-        inFlowDock: 'Dock integrado', stage3d: 'Escena 3D',
-        dockReturn: 'Volver al dock bajo el editor (F)', stageExpand: 'Expandir escena 3D y órbita libre (F)',
-        unmute: 'Activar sonido', mute: 'Silenciar', closeDock: 'Contraer dock (Esc / Enter)',
-        auxPrev: 'Página anterior', auxNext: 'Página siguiente', pagePre: 'Página ', pageSuf: '',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocidad'],
-        radarVerts: ['AA', 'Term', 'Cienc.', 'SWE', 'Vel.'],
+      ru: {
+        detailsOpen: 'Детали ▾', detailsClose: 'Скрыть ▴',
+        teleOff: 'Телеметрия выкл.', teleOffTitle: 'Телеметрия офлайн', teleDisabledTitle: 'Телеметрия отключена',
+        teleOffSub: 'Только реальные метрики · Синтетика отключена',
+        badgeDisabled: 'ВЫКЛ.', badgeOffline: 'ОФЛАЙН', badgeTight: 'МАЛО', badgeOptimal: 'НОРМА',
+        kv: 'KV ', free: 'Своб. ', specBtn: 'Спец.',
+        flipToSpec: 'К спецификациям MOD-01', flipToTele: 'К телеметрии MOD-02 512K',
+        metaKicker: 'МЕТАДАННЫЕ МОДЕЛИ', metaModel: 'МОДЕЛЬ', metaEffort: 'УСИЛИЕ', metaDefault: 'По умолч.', metaId: 'ТЕГ / ID',
+        metaNote: 'Нет в бенчмарках 2026Q4 · Метаданные хоста',
+        ttHead: 'Бенчмарки 2026Q4 и уровни усилий',
+        infoAria: 'Описание метрик и уровней рассуждений',
+        ttLines: ['AA v5: индекс интеллекта Artificial Analysis (0-100)', 'TermBench: автономные задачи в терминале и CLI (%)', 'HLE-D / GPQA-D: передовая наука и глубокий вывод (%)', 'SWE-Pro / AutoBench: реальная разработка ПО (%)', 'Усилие: Low Быстро · Med Баланс · High Глубоко · XHigh Макс.'],
+        locked: 'Блок.', hoverTag: 'Превью', activeTag: 'Активна',
+        orchTopo: 'Топология двух ядер', planner: 'ПЛАНИР.', runner: 'ИСПОЛН.',
+        inFlowDock: 'Встроенный док', stage3d: '3D-сцена',
+        dockReturn: 'Вернуться в док под полем ввода (F)', stageExpand: 'Развернуть 3D-сцену со свободным обзором (F)',
+        unmute: 'Включить звук', mute: 'Без звука', closeDock: 'Свернуть док (Esc / Enter)',
+        auxPrev: 'Предыдущая страница', auxNext: 'Следующая страница', pagePre: 'Стр. ', pageSuf: '',
+        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Скорость'],
+        radarVerts: ['AA', 'Term', 'Наука', 'SWE', 'Скор.'],
       },
       fr: {
         detailsOpen: 'Détails ▾', detailsClose: 'Masquer ▴',
@@ -221,7 +221,7 @@
       if (/^zh(?:$|-)/.test(s)) return 'zh-CN';
       if (/^(ja|jp)(?:$|-)/.test(s) || s === 'japanese') return 'ja';
       if (/^(ko|kr)(?:$|-)/.test(s) || s === 'korean') return 'ko';
-      if (/^es(?:$|-)/.test(s) || s === 'spanish') return 'es';
+      if (/^ru(?:$|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
       if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
       if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
       if (/^en(?:$|-)/.test(s) || s === 'english') return 'en';

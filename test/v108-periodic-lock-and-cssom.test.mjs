@@ -553,7 +553,7 @@ test('style.css: zero -webkit-mask:var(--_m0) / background:var(--_x0), 6 CSSOM-s
   assert.equal(/:has\(/.test(css), false, 'style.css must have 0 :has()');
   assert.equal(/[^\x00-\x7F]/.test(css), false, 'style.css must be 100% ASCII');
 
-  const langs = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+  const langs = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
   for (const lang of langs) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: lang }, { bundleCachePath: '' });
     const bytes = Buffer.byteLength(expr, 'utf8');

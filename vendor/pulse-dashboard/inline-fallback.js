@@ -43,7 +43,7 @@
     en: 'Cache|Throughput|TTFT|Latest Rate|Context Window|Active Model|used|free| sub',
     ja: 'キャッシュ|スループット|初回応答|最新速度|コンテキスト|現在のモデル|使用|残り| サブ',
     ko: '캐시|처리 속도|첫 토큰 지연|최근 속도|컨텍스트 창|현재 모델|사용|여유| 서브',
-    es: 'Caché|Rendimiento|TTFT|Velocidad rec.|Ventana de ctx|Modelo activo|usado|libre| sub',
+    ru: 'Кэш|Скорость|TTFT|Посл. скор.|Окно конт.|Модель|исп.|своб.| саб',
     fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous',
     de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub',
   };
@@ -60,7 +60,7 @@
     if (/^zh/.test(s)) return 'zh-CN';
     if (/^(ja|jp)/.test(s) || s === 'japanese') return 'ja';
     if (/^(ko|kr)/.test(s) || s === 'korean') return 'ko';
-    if (/^es/.test(s) || s === 'spanish') return 'es';
+    if (/^ru/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr/.test(s) || s === 'french') return 'fr';
     if (/^de/.test(s) || s === 'german') return 'de';
     return 'en';
