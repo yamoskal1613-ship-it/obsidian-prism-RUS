@@ -1898,7 +1898,7 @@
     if (isFn(syncChrome)) syncChrome(doc, runGuardedMut);
     const lang = getLang();
     const ui = uiText(lang);
-    const targetTitles = ['Appearance', '外观', '外觀', '外観', '외관', '모양', 'Apariencia', 'Apparence', 'Darstellung', 'Erscheinungsbild'];
+    const targetTitles = ['Appearance', '外观', '外觀', '外観', '외관', '모양', 'Внешний вид', 'Оформление', 'Apariencia', 'Apparence', 'Darstellung', 'Erscheinungsbild'];
     let panel = null;
     for (const h2 of doc.querySelectorAll('[role="dialog"] h2')) {
       if (targetTitles.includes((h2.textContent || '').trim())) {

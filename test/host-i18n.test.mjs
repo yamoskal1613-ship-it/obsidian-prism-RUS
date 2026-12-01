@@ -2990,3 +2990,61 @@ test('Russian ("ru") Host UI i18n: ru.json hygiene, resolveHostI18nLocale, auto/
   vm.runInNewContext(refEnExpr, sandbox);
   assert.equal(vmBtn.textContent, 'Settings');
 });
+
+test('settings-panel mounts into Russian-localized Appearance dialog ("Внешний вид" / "Оформление") and syncs dialog chrome', () => {
+  const ruDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'ru.json'), 'utf8'));
+  const hostEnhancer = require(path.join(ROOT, 'host-workbench-enhancer.js'));
+
+  for (const headingText of [ruDict.exact.Appearance || 'Внешний вид', 'Оформление']) {
+    const env = createTestEnv();
+    const dialog = env.makeEl('div', { attrs: { role: 'dialog' } });
+    const shell = env.makeEl('div', { className: 'flex' });
+    const navCol = env.makeEl('div', { className: 'w-48' });
+    const btnGen = env.makeEl('button', { text: ruDict.exact.General || 'Общие' });
+    const btnApp = env.makeEl('button', { text: headingText });
+    const btnClose = env.makeEl('button', { text: '×', attrs: { 'aria-label': ruDict.exact.Close || 'Закрыть' } });
+    navCol.append(btnGen, btnApp, btnClose);
+
+    const panel = env.makeEl('div', { className: 'p-6' });
+    const h2 = env.makeEl('h2', { text: headingText });
+    const anchor = env.makeEl('div', { className: 'space-y-2' });
+    panel.append(h2, anchor);
+    shell.append(navCol, panel);
+    dialog.append(shell);
+    env.doc.body.append(dialog);
+
+    const origDoc = globalThis.document;
+    const origEnh = globalThis.__agPrismHostEnhancer;
+    globalThis.document = env.doc;
+    globalThis.__agPrismHostEnhancer = hostEnhancer;
+    try {
+      settingsPanel.mountOrSyncSettingsSection({
+        version: cdp.PLUGIN_VERSION,
+        getLang: () => 'ru',
+        uiText: (l) => i18nLocales.getUiStrings(l),
+        isZh: () => false,
+        i18nCore,
+        formatSettingsSummary: () => 'Obsidian · Кристалл · Стандарт',
+        resolveSettingRowActiveValue: (k) => (k === 'language' ? 'ru' : undefined),
+        isSettingButtonMatch: (k, vJson, cur) => vJson === JSON.stringify(cur),
+        saveSetting: () => {},
+        saveSettingsBatch: () => {},
+        getThoughtTranslateMode: () => 'off',
+        handledGroupClicks: new WeakSet(),
+        runSettingsGroupGlide: () => {},
+        runGuardedMut: (fn) => fn(),
+      });
+    } finally {
+      globalThis.document = origDoc;
+      if (origEnh === undefined) delete globalThis.__agPrismHostEnhancer;
+      else globalThis.__agPrismHostEnhancer = origEnh;
+    }
+
+    const sec = env.doc.getElementById('ag-cs-settings-sec');
+    assert.ok(sec, `settings-panel must mount when h2 is "${headingText}"`);
+    assert.equal(dialog.getAttribute('data-ag-cs-settings-dlg'), '1');
+    assert.equal(navCol.getAttribute('data-ag-cs-settings-nav'), '1');
+    assert.equal(btnApp.getAttribute('data-ag-cs-nav-active'), '1');
+    assert.equal(btnClose.getAttribute('data-ag-cs-nav-active'), null);
+  }
+});
