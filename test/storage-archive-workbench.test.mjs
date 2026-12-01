@@ -17,12 +17,12 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
-const NON_CJK_4 = ['en', 'ru', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+const NON_CJK_4 = ['en', 'ru', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 function writeSizedFile(filePath, bytes, mtimeMs) {
@@ -1556,6 +1556,328 @@ test('Windows AV-clean archive runtime: pure Node detached spawn (node.exe & ELE
         assert.equal(re.test(txt), false, `${rel} must not contain forbidden pattern ${re}`);
       }
     }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-platform and archive/restore propagate watcherRequired with 9-locale copy', async () => {
+  const { isWindowsHostSidecarJobObject, scheduleOfflineArchiveTask, handleStorageAction } = await import(
+    '../src/daemon/storage-guard-actions.mjs'
+  );
+  const { handleRestoreArchiveAction } = await import('../src/daemon/storage-guard-coordinator.mjs');
+  const storageMsgs = require(path.join(ROOT, 'src/utils/service-messages-storage.cjs'));
+
+  // Cross-platform Windows execPath basename recognition (works on POSIX & Windows)
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+      execArgv: [],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'D:\\Apps\\agy.exe',
+      execArgv: [],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      execArgv: ['--import=file:///C:/Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js'],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      execArgv: [],
+    }),
+    false
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'linux',
+      execPath: '/opt/Antigravity/antigravity',
+      execArgv: ['--import=sidecar_sdk/register_loader.js'],
+    }),
+    false
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'darwin',
+      execPath: '/Applications/Antigravity.app/Contents/MacOS/Antigravity',
+      execArgv: ['--import=sidecar_sdk/register_loader.js'],
+    }),
+    false
+  );
+
+  const tmpRoot = makeTempDir('prism-win32-watcher-required-');
+  const convDir = path.join(tmpRoot, 'conversations');
+  const archiveDir = path.join(tmpRoot, 'conversations_archive');
+  const batchDir = path.join(archiveDir, 'batch-2026-11-29T00-00-00-abcd1234');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(batchDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(batchDir, 'manifest.json'),
+    JSON.stringify({ schema: 1, batchName: 'batch-2026-11-29T00-00-00-abcd1234', moved: [] }),
+    'utf8'
+  );
+
+  try {
+    let spawnCalled = 0;
+    const fakeArch = {
+      ...arch,
+      spawnDetachedArchiveTask: () => {
+        spawnCalled += 1;
+        return { spawned: true, method: 'detached-spawn' };
+      },
+    };
+    for (const loc of ['en', 'zh-CN', 'tr']) {
+      const res = scheduleOfflineArchiveTask(
+        { rootDir: ROOT },
+        fakeArch,
+        { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true, lang: loc },
+        { platform: 'win32', watcherAlive: false, inHostJobObject: true }
+      );
+      assert.equal(res.spawned, false);
+      assert.equal(res.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+      assert.equal(res.method, 'watcher-required');
+      assert.equal(res.watcherRequired, true);
+      assert.equal(res.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', loc));
+    }
+    assert.equal(spawnCalled, 0, 'Must not spawn doomed worker inside non-breakaway Windows Job Object');
+
+    const resWatcher = scheduleOfflineArchiveTask(
+      { rootDir: ROOT },
+      fakeArch,
+      { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true },
+      { platform: 'win32', watcherAlive: true, inHostJobObject: true }
+    );
+    assert.equal(resWatcher.spawned, true);
+    assert.equal(resWatcher.method, 'watcher-handoff');
+    arch.clearPendingArchiveTask(archiveDir);
+    arch.clearActiveArchiveTask(archiveDir);
+
+    // Coordinator & action propagation of watcherRequired
+    const fakeUpd = {
+      rootDir: ROOT,
+      getCdp: () => ({ readConfig: () => ({ language: 'tr' }) }),
+      getBrowserPort: () => 0,
+      getOverridePort: () => 0,
+      getPortFile: () => '',
+      invalidateStorageHealthCache: () => {},
+      telemetry: { flushUsageDiskCache: () => {} },
+      _storageGuardStateFile: path.join(tmpRoot, 'sg-state.json'),
+    };
+    const restoreRes = await handleRestoreArchiveAction(
+      fakeUpd,
+      { confirm: true, batchName: 'latest', lang: 'tr' },
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        platform: 'win32',
+        watcherAlive: false,
+        execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+        execArgv: [],
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+      }
+    );
+    assert.equal(restoreRes.ok, false);
+    assert.equal(restoreRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(restoreRes.watcherRequired, true);
+    assert.equal(restoreRes.method, 'watcher-required');
+    assert.equal(restoreRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'tr'));
+
+    const archiveActionRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        skipUsageSnapshot: true,
+        summaries: new Map(),
+        lsMemoryMb: 0,
+        platform: 'win32',
+        watcherAlive: false,
+        execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+        execArgv: [],
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+      },
+      { confirm: true, lang: 'zh-CN' }
+    );
+    assert.equal(archiveActionRes.ok, false);
+    assert.equal(archiveActionRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(archiveActionRes.watcherRequired, true);
+    assert.equal(archiveActionRes.method, 'watcher-required');
+    assert.equal(archiveActionRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'zh-CN'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('N4 archive lock prevents Windows PID-reuse permanent deadlock via TTL and process image verification', async () => {
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-n4-lock-'));
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const archiveDir = path.join(tmpRoot, 'archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    // 1) isArchiveOwnerProcessAlive verifies Windows image name (node/antigravity/agy vs NVIDIA Overlay.exe)
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'node.exe',
+      }),
+      true
+    );
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'Antigravity.exe',
+      }),
+      true
+    );
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'NVIDIA Overlay.exe',
+      }),
+      false
+    );
+
+    // 2) inspectActiveArchiveTask cleans up .archive-task-active.json when Windows PID was reused by NVIDIA Overlay.exe
+    const activePath = path.join(archiveDir, '.archive-task-active.json');
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    assert.equal(fs.existsSync(activePath), true);
+    const reusedRes = arch.inspectActiveArchiveTask(archiveDir, {
+      platform: 'win32',
+      isPidAliveFn: () => true,
+      queryImageNameFn: () => 'NVIDIA Overlay.exe',
+    });
+    assert.equal(reusedRes.active, false);
+    assert.equal(reusedRes.reason, 'pid_dead_or_reused');
+    assert.equal(reusedRes.cleaned, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    // 3) inspectActiveArchiveTask expires .archive-task-active.json past TTL (even if node.exe PID is alive)
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const rawActive = JSON.parse(fs.readFileSync(activePath, 'utf8'));
+    rawActive.startedAt = new Date(Date.now() - arch.ARCHIVE_LOCK_TTL_MS - 5000).toISOString();
+    fs.writeFileSync(activePath, JSON.stringify(rawActive), 'utf8');
+    const expiredRes = arch.inspectActiveArchiveTask(archiveDir, {
+      platform: 'win32',
+      isPidAliveFn: () => true,
+      queryImageNameFn: () => 'node.exe',
+    });
+    assert.equal(expiredRes.active, false);
+    assert.equal(expiredRes.reason, 'ttl_expired');
+    assert.equal(expiredRes.cleaned, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    // 4) Stale .archive.lock held by a reused Windows PID is automatically cleared so archiveConversations does not deadlock
+    const subId = '11111111-2222-4333-8444-555555555555';
+    const subDbPath = path.join(convDir, `${subId}.db`);
+    fs.writeFileSync(subDbPath, 'sqlite-mock', 'utf8');
+    const oldDate = new Date(Date.now() - 5 * 3600 * 1000);
+    fs.utimesSync(subDbPath, oldDate, oldDate);
+    arch.saveCatalogIndex(archiveDir, {
+      [subId]: {
+        stepCount: 1,
+        lastModifiedTime: oldDate.toISOString(),
+        subagent: true,
+        parentId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      },
+    });
+    const dotLockPath = path.join(archiveDir, '.archive.lock');
+    fs.writeFileSync(dotLockPath, JSON.stringify({ pid: 9876, startedAt: new Date().toISOString() }), 'utf8');
+    const archiveRes = arch.archiveConversations({
+      convDir,
+      archiveDir,
+      mode: 'subagents',
+      subagentMaxAgeHours: 2,
+      checkRunning: () => false,
+      lockOpts: {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'NVIDIA Overlay.exe',
+      },
+    });
+    assert.equal(archiveRes.ok, true);
+    assert.equal(archiveRes.movedCount, 1);
+    assert.equal(fs.existsSync(dotLockPath), false);
+
+    // 5) handleStorageAction clears PID-reused .archive-task-active.json instead of returning ARCHIVE_IN_PROGRESS,
+    //    while still blocking genuinely live node.exe archive task
+    const fakeUpd = {
+      rootDir: ROOT,
+      _storageGuardStateFile: path.join(tmpRoot, 'guard.json'),
+      _archiveActionInFlight: false,
+      _archiveScheduledAt: 0,
+      getCdp: () => ({ readConfig: () => ({}) }),
+      getSessions: () => new Map(),
+      telemetry: {
+        getWarmReaderSummaries: () => ({}),
+        getDiscoveredSubagents: () => new Map(),
+        getStoreSessions: () => new Map(),
+        flushUsageDiskCache: () => {},
+      },
+      invalidateStorageHealthCache: () => {},
+    };
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const unblockedRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        skipUsageSnapshot: true,
+        summaries: new Map(),
+        lsMemoryMb: 0,
+        activeLockCheckOpts: {
+          platform: 'win32',
+          isPidAliveFn: () => true,
+          queryImageNameFn: () => 'NVIDIA Overlay.exe',
+        },
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+        spawnHook: () => ({ spawned: true, method: 'mock-spawn' }),
+      },
+      { confirm: true, lang: 'en' }
+    );
+    assert.equal(unblockedRes.ok, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const blockedRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        activeLockCheckOpts: {
+          platform: 'win32',
+          isPidAliveFn: () => true,
+          queryImageNameFn: () => 'node.exe',
+        },
+      },
+      { confirm: true, lang: 'en' }
+    );
+    assert.equal(blockedRes.ok, false);
+    assert.equal(blockedRes.code, 'ARCHIVE_IN_PROGRESS');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

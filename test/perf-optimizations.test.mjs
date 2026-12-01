@@ -157,13 +157,18 @@ test('perf guard 3: conv-aura O(1) indicator cache immediately exits running whe
   assert.equal(api.isConvRunning(), false, 'In-place data-testid mutation must invalidate O(1) indicator cache immediately');
   assert.equal(qsaCalls, 2);
 
-  // Restore stop-button then hide via CSS class (checkVisibility -> false) -> must exit running!
+  // Restore stop-button then hide via zero-reflow attrs (aria-hidden / data-ag-offscreen) -> exits without checkVisibility!
   btnTestId = 'stop-button';
   now += 250;
   assert.equal(api.isConvRunning(), true);
   btnVisible = false;
   now += 250;
-  assert.equal(api.isConvRunning(), false, 'CSS-hidden indicator must invalidate O(1) indicator cache immediately');
+  assert.equal(api.isConvRunning(), true, 'Hot path must skip synchronous checkVisibility() reflow by default');
+  assert.equal(api.isConvRunning({ syncVis: true }), false, 'Explicit syncVis check must honor CSS-hidden checkVisibility()');
+  btnVisible = true;
+  stopBtn.hidden = true;
+  now += 250;
+  assert.equal(api.isConvRunning(), false, 'Zero-reflow hidden attribute must invalidate O(1) indicator cache immediately');
 });
 
 test('perf guard 4: host-workbench-enhancer pruneUnsubs clears WeakSet so detached-then-reattached navRail rebinds cleanly', () => {
@@ -313,8 +318,9 @@ test('perf guard 7: style.css & omni-client have zero :has(), unscoped ::highlig
   assert.equal(css.includes('*:nth-last-child('), false, 'autoscroll-viewport must not use backward positional *:nth-last-child');
 
   const omniSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'omni-viewer', 'omni-client.js'), 'utf8');
-  assert.ok(omniSrc.includes("':root::highlight(ag-omni-url)"), 'omni-client ::highlight rules must anchor to :root');
-  assert.ok(omniSrc.includes("':root::highlight(ag-omni-path)"), 'omni-client ::highlight rules must anchor to :root');
+  assert.ok(omniSrc.includes(':root::highlight(ag-omni-url)'), 'omni-client ::highlight rules must anchor to :root');
+  assert.ok(omniSrc.includes(':root::highlight(ag-omni-path)'), 'omni-client ::highlight rules must anchor to :root');
+  assert.equal(/(?:^|['"`\s])::highlight\(/m.test(omniSrc), false, 'omni-client must have zero unscoped ::highlight() rules');
 });
 
 test('perf guard 8: stream-choreography slices bulk syncWorkedForAutoUnfold clicks per frame and cancels on session swap', () => {
@@ -464,8 +470,15 @@ test('perf guard 11: style.css enables offscreen content-visibility, sidebar con
 
   // Verify flattenMainStyleSheet logic in ui-runtime.js expands nested & and :is(...) idempotently
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  const fnMatch = uiSrc.match(/function flattenMainStyleSheet\(\)[\s\S]*?\n  \}/);
-  assert.ok(fnMatch, 'flattenMainStyleSheet must exist in ui-runtime.js');
+  const fnStart = uiSrc.indexOf('function flattenMainStyleSheet()');
+  assert.ok(fnStart >= 0, 'flattenMainStyleSheet must exist in ui-runtime.js');
+  let fnDepth = 0, fnEnd = -1;
+  for (let i = uiSrc.indexOf('{', fnStart); i < uiSrc.length; i++) {
+    if (uiSrc[i] === '{') fnDepth++;
+    else if (uiSrc[i] === '}' && --fnDepth === 0) { fnEnd = i + 1; break; }
+  }
+  const fnMatch = fnEnd > fnStart ? [uiSrc.slice(fnStart, fnEnd)] : null;
+  assert.ok(fnMatch, 'flattenMainStyleSheet must have balanced braces in ui-runtime.js');
   const attrs = new Map([['data-ag-cs-css-hash', 'h1']]);
   const fakeStyle = {
     textContent: 'orig',
@@ -607,12 +620,14 @@ test('perf guard 12: prism-rim-canvas skips canvas resize when inactive and stre
 
 test('perf guard 13: thought-client skips checkVisibility on unchanged translated/streaming panels & upstream-client filters streaming/sidebar mutations', () => {
   const thSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/thought-client.js'), 'utf8');
-  // Verify scanNow checks cache hit & streaming pending BEFORE calling isHiddenByAncestor
-  const scanIdx = thSrc.indexOf('function scanNow()');
-  const scanSlice = thSrc.slice(scanIdx, scanIdx + 1600);
+  // Verify scanNow / runScanSlice checks cache hit & streaming pending BEFORE calling isHiddenByAncestor
+  const scanNowIdx = thSrc.indexOf('function scanNow()');
+  assert.ok(scanNowIdx > 0 && thSrc.slice(scanNowIdx, scanNowIdx + 1200).includes('runScanSlice('), 'scanNow must delegate collect/process to runScanSlice');
+  const scanIdx = thSrc.indexOf('function runScanSlice(');
+  const scanSlice = thSrc.slice(scanIdx, scanIdx + 2000);
   const idxReady = scanSlice.indexOf("ga(panel, A_RDY) === '1'");
   const idxHidden = scanSlice.indexOf('isHiddenByAncestor(btn, panel)');
-  assert.ok(idxReady > 0 && idxHidden > 0 && idxReady < idxHidden, 'scanNow must short-circuit translated unchanged panels BEFORE isHiddenByAncestor (checkVisibility)');
+  assert.ok(idxReady > 0 && idxHidden > 0 && idxReady < idxHidden, 'runScanSlice must short-circuit translated unchanged panels BEFORE isHiddenByAncestor (checkVisibility)');
 
   // Verify upstream-client Antigravity MutationObserver ignores autoscroll-viewport & non-selector characterData
   const upSrc = fs.readFileSync(path.join(ROOT, 'vendor/effort-slider/upstream-client.js'), 'utf8');
@@ -661,8 +676,15 @@ test('perf guard 13: thought-client skips checkVisibility on unchanged translate
 
 test('perf guard 14: flattenMainStyleSheet preserves :not(:is(...)), prefix &, and minifyCss keeps quoted strings/URLs/IDs intact', () => {
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  const fnMatch = uiSrc.match(/function flattenMainStyleSheet\(\)[\s\S]*?\n  \}/);
-  assert.ok(fnMatch, 'flattenMainStyleSheet must exist in ui-runtime.js');
+  const fnStart = uiSrc.indexOf('function flattenMainStyleSheet()');
+  assert.ok(fnStart >= 0, 'flattenMainStyleSheet must exist in ui-runtime.js');
+  let fnDepth = 0, fnEnd = -1;
+  for (let i = uiSrc.indexOf('{', fnStart); i < uiSrc.length; i++) {
+    if (uiSrc[i] === '{') fnDepth++;
+    else if (uiSrc[i] === '}' && --fnDepth === 0) { fnEnd = i + 1; break; }
+  }
+  const fnMatch = fnEnd > fnStart ? [uiSrc.slice(fnStart, fnEnd)] : null;
+  assert.ok(fnMatch, 'flattenMainStyleSheet must have balanced braces in ui-runtime.js');
   const attrs = new Map([['data-ag-cs-css-hash', 'h2']]);
   const fakeStyle = {
     textContent: 'orig',
@@ -693,9 +715,9 @@ test('perf guard 14: flattenMainStyleSheet preserves :not(:is(...)), prefix &, a
   assert.ok(fakeStyle.textContent.includes('html[x] .card:not(:is(.a,.b)){display: block;}'), 'must never expand :is() inside :not()');
   assert.ok(fakeStyle.textContent.includes('html[x] .card [data-x=":is(p,q)"]{color: blue;}'), 'must never expand :is() inside quoted attribute values');
 
-  const cdpSrc = fs.readFileSync(path.join(ROOT, 'cdp.js'), 'utf8');
-  const minMatch = cdpSrc.match(/function minifyCss\(css\)[\s\S]*?\n\}/);
-  assert.ok(minMatch, 'minifyCss must exist in cdp.js');
+  const cssPackSrc = fs.readFileSync(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'), 'utf8');
+  const minMatch = cssPackSrc.match(/function minifyCss\(css\)[\s\S]*?\n\}/);
+  assert.ok(minMatch, 'minifyCss must exist in src/compiler/css-pack.cjs');
   const sbCss = { Set };
   vm.runInNewContext(`${minMatch[0]}; globalThis.minifyCss = minifyCss;`, sbCss);
   const sample = '#aabbcc-box { content: "v: 0.5 #aabbcc !important"; background: url(/files/0.5.png); color: red !important; }';
@@ -760,15 +782,17 @@ test('perf guard 15: conv-aura prime+sync(true) avoids post-write checkVisibilit
     runGuardedMut: (fn) => fn(),
   });
   ctl.prime();
-  assert.equal(checkVisCalls, 1, 'prime() measures visibility once before DOM writes');
+  assert.equal(checkVisCalls, 0, 'prime() must avoid forced-reflow checkVisibility() on hot path');
   ctl.sync(true);
-  assert.equal(checkVisCalls, 1, 'sync(true) must reuse primed cache without redundant checkVisibility reflow');
+  assert.equal(checkVisCalls, 0, 'sync(true) must reuse primed WeakMap cache with 0 checkVisibility reflow');
   tNow += 300;
   ctl.advancePhase(tNow, true);
-  assert.equal(checkVisCalls, 1, 'drawNow anim loop must skip synchronous checkVisibility within 2000ms while indicator matches');
+  assert.equal(checkVisCalls, 0, 'drawNow anim loop must stay zero-reflow (0 checkVisibility)');
   tNow += 2100;
   ctl.advancePhase(tNow, true);
-  assert.equal(checkVisCalls, 2, 'drawNow anim loop performs full checkVisibility safety check after 2000ms');
+  assert.equal(checkVisCalls, 0, 'drawNow anim loop stays zero-reflow after 2000ms without forced checkVisibility');
+  assert.equal(sbAura.__agPrismConvAura.isConvRunning({ syncVis: true }, convHost), true);
+  assert.equal(checkVisCalls, 1, 'Explicit { syncVis: true } still performs synchronous checkVisibility() on demand');
 
   // 2) stream-choreography convEntrySeq cancels stale frame2Fn when fn() synchronously calls cancelDeferredHydration
   const scSrc = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
@@ -988,7 +1012,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   const bgWorkSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/background-worker.mjs'), 'utf8');
   const usageSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/usage.mjs'), 'utf8');
   const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/translator-service.mjs'), 'utf8');
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/daemon/main.mjs'), 'utf8');
+  const telemetrySrc = fs.readFileSync(path.join(ROOT, 'src/daemon/telemetry-service.mjs'), 'utf8');
 
   assert.ok(readerSrc.includes('budgetBytes=4*1024*1024') && readerSrc.includes('summaryAt>=6000') && readerSrc.includes('trajectoryVerbosity:2'), 'trajectory-reader must use 4 MiB budget, 6s summary TTL, and compact trajectoryVerbosity:2');
   assert.ok(storeSrc.includes('updatedAt < 4500') && storeSrc.includes('this.sessions.size > 32'), 'store must use 4.5s hot TTL and 32-session cap');
@@ -997,7 +1021,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   assert.ok(bgWorkSrc.includes('++revisions>1') && bgWorkSrc.includes('sleep(8000)') && bgWorkSrc.includes('trajectoryVerbosity:2'), 'background-worker must cap active-session restarts to 1 with 8s backoff and verbosity 2');
   assert.ok(usageSrc.includes('maxOldGenerationSizeMb:32') && usageSrc.includes('livePollMs=3000') && usageSrc.includes('maxCandidates=10'), 'usage worker V8 cap must be 32 MB, live poll 3s, and maxCandidates 10');
   assert.ok(thoughtSrc.includes('opts.maxCacheEntries || 400'), 'thought-translator in-memory cache default must be capped at 400');
-  assert.equal((mainSrc.match(/includeMessages:\s*false/g) || []).length >= 2, true, 'main.mjs generator metadata calls must pass includeMessages:false');
+  assert.equal((telemetrySrc.match(/includeMessages:\s*false/g) || []).length >= 2, true, 'telemetry-service.mjs generator metadata calls must pass includeMessages:false');
 
   // 2b) TrajectoryJson zero-allocation discard fast-path preserves strict JSON validation
   const { TrajectoryJson } = await import('../vendor/pulse-dashboard/sidecars/panel/trajectory-json.mjs');
@@ -1210,18 +1234,29 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
     'Hidden status spinner dots must clear native animation'
   );
   assert.ok(css.includes('iframe[src^="plugin://"]{contain:strict;'), 'plugin:// sidecar iframes must have contain:strict');
-  assert.ok(
-    css.includes('pre:not([data-ag-cs-rich-pre="1"]),pre>div:is(.border,.bg-muted)>div:nth-child(2),.agy-md-table.md-table-frame,table:not(.md-table-el)){contain:layout style;}'),
+  assert.match(
+    css,
+    /pre:not\(\[data-ag-cs-rich-pre="1"\]\),pre>div:is\(\.border,\.bg-muted\)>div:nth-child\(2\),\.agy-md-table\.md-table-frame,table:not\(\.md-table-el\)\)\{contain:layout style;?\}/,
     'Read-only code bodies and Markdown tables must have safe contain:layout style without contain:paint'
   );
-  const blurRuleMatch = css.match(/html\[data-ag-cs-style\](?:\[data-ag-cs-win-blur="1"\]|:is\(\[data-ag-cs-win-blur="1"\],\[data-ag-pp-open="1"\]\))\{[^\n]+\}/);
-  assert.ok(blurRuleMatch, 'style.css must define window-blur animation pause rule');
+  const blurRuleMatch = css.match(/html\[data-ag-cs-style\]\[data-ag-cs-blur-p="1"\]\{[^\n]+\}/);
+  assert.ok(blurRuleMatch, 'style.css must define performance/eco-decoupled data-ag-cs-blur-p="1" animation pause rule');
+  assert.equal(
+    css.includes('data-ag-cs-win-blur'),
+    false,
+    'style.css must not match raw data-ag-cs-win-blur directly so default mode blur causes 0 full-tree style recalc'
+  );
+  const uiSrcPre = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  assert.ok(
+    uiSrcPre.includes("tA(h, 'data-ag-cs-blur-p', normPerfMode(cfg.performanceMode) === 'performance' && (ha(h, BLUR_ATTR) || ha(h, 'data-ag-pp-open')))"),
+    'ui-runtime.js must gate data-ag-cs-blur-p strictly to performance/eco modes for window-blur & pp-open so default mode stays alive'
+  );
   assert.ok(
     blurRuleMatch[0].includes('animation-play-state:paused !important;') &&
       blurRuleMatch[0].includes('[data-testid="status-loading-spinner"]::before') &&
       blurRuleMatch[0].includes('.shimmer-text-mask') &&
       blurRuleMatch[0].includes('.shimmer-text-content'),
-    'Window-blur rule must pause spinner, dot, and shimmer animations'
+    'Performance/eco window-blur rule must pause spinner, dot, and shimmer animations'
   );
   assert.equal(/:is\([^)]*::(?:before|after)/.test(blurRuleMatch[0]), false, 'Pseudo-elements must never be placed inside :is()');
 
@@ -1615,19 +1650,18 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   const uiMainFactory = require(path.join(ROOT, 'ui-runtime.js'));
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
 
-  // 1) CSS & REMOVE_EXPRESSION hygiene: 0 :has(), 0 non-ASCII, stepped animations, blur/off backdrop-filter:none, fold-body contain:layout style, Issue #8 scrollbar fix
+  // 1) CSS & REMOVE_EXPRESSION hygiene: 0 :has(), 0 non-ASCII, smooth GPU animations, perf/off backdrop-filter:none, fold-body contain:layout style, Issue #8 scrollbar fix
   assert.equal((css.match(/:has\(/g) || []).length, 0, 'style.css must contain zero :has() selectors');
   assert.equal(/[^\x00-\x7F]/.test(css), false, 'style.css must contain zero non-ASCII characters');
-  assert.ok(css.includes('ag-cs-spark-orbit 2.4s steps(36) infinite'), 'PR #6: spark orbit must use discrete steps(36)');
-  assert.ok(css.includes('ag-cs-orbit-spin 2.4s steps(36) infinite'), 'PR #6: spinner orbit must use discrete steps(36)');
-  assert.ok(css.includes('ag-cs-comet-tip 1.1s steps(18) infinite'), 'PR #6: streaming comet tip must use discrete steps(18)');
+  assert.ok(css.includes('ag-cs-spark-orbit 2.4s ease-in-out infinite'), 'W7: spark orbit must use smooth ease-in-out');
+  assert.ok(css.includes('ag-cs-orbit-spin 2.4s linear infinite'), 'W7: spinner orbit must use smooth linear');
+  assert.ok(css.includes('ag-cs-comet-tip 1.1s ease-in-out infinite'), 'W7: streaming comet tip must use smooth ease-in-out');
   assert.ok(
-    css.includes('html[data-ag-cs-style]:is([data-ag-cs-win-blur="1"],[data-ag-cs-motion="off"])') &&
-      css.includes('backdrop-filter:none !important;'),
-    'Issue #2: win-blur & motion=off must disable backdrop-filter on transient overlays'
+    /html\[data-ag-cs-style\]:not\(#_\):is\(\[data-ag-cs-perf-mode="performance"\],\[data-ag-cs-motion="off"\][^\n]*backdrop-filter:none\s*!important/.test(css),
+    'W7: performance & motion=off must disable backdrop-filter on overlays without transient scroll/stream flicker'
   );
   assert.ok(
-    css.includes('& .ag-cs-settings-fold-body{display:none;') && css.includes('contain:layout style;}'),
+    css.includes('& .ag-cs-settings-fold-body{display:none;') && /contain:layout style;?\}/.test(css),
     'Issue #3: .ag-cs-settings-fold-body must use display:none + contain:layout style instead of max-height transition'
   );
   assert.ok(
@@ -2149,4 +2183,240 @@ test('perf guard 22: home-ripple-host coalesces burst ResizeObserver ticks via r
   assert.ok(fnSlice.includes("ga(btn, 'data-tooltip-id')"), 'bSig must include data-tooltip-id');
   assert.ok(fnSlice.includes("ga(btn, 'role')"), 'bSig must include role');
   assert.ok(fnSlice.includes('rawSvgCls'), 'bSig must include original <svg> className to prevent stale copy->check->copy hits');
+});
+
+test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, and 0.4x/0.5x antialias:false glow scaling', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'conv-aura.js'), 'utf8');
+  let now = 2000;
+  let checkVisCalls = 0;
+  let docQsa = 0;
+  let scopeAQsa = 0;
+  let scopeBQsa = 0;
+
+  let stopHidden = false;
+  let stopAriaHidden = null;
+  let stopOffscreen = null;
+  let stopSyncVisible = false;
+  let skippedByBus = false;
+
+  const stopBtn = {
+    nodeType: 1,
+    isConnected: true,
+    get hidden() { return stopHidden; },
+    style: {},
+    getAttribute: (k) => (k === 'aria-hidden' ? stopAriaHidden : k === 'data-ag-offscreen' ? stopOffscreen : null),
+    matches: (sel) => sel.includes('stop-button'),
+    closest: (sel) => (sel.includes('conversation-view') ? scopeA : null),
+    checkVisibility: () => { checkVisCalls++; return stopSyncVisible; },
+  };
+  const decCard = {
+    nodeType: 1,
+    isConnected: true,
+    hidden: false,
+    style: {},
+    getAttribute: () => null,
+    matches: (sel) => sel.includes('interaction-takeover-card'),
+    closest: (sel) => (sel.includes('conversation-view') ? scopeB : null),
+    checkVisibility: () => { checkVisCalls++; return true; },
+  };
+
+  const scopeA = {
+    nodeType: 1,
+    isConnected: true,
+    clientWidth: 1600,
+    clientHeight: 1000,
+    parentElement: null,
+    firstChild: null,
+    insertBefore() {},
+    contains: (n) => n === stopBtn,
+    matches: (s) => s.includes('conversation-view'),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      scopeAQsa++;
+      return sel.includes('stop-button') ? [stopBtn] : [];
+    },
+  };
+  const scopeB = {
+    nodeType: 1,
+    isConnected: true,
+    clientWidth: 1600,
+    clientHeight: 1000,
+    parentElement: null,
+    firstChild: null,
+    insertBefore() {},
+    contains: (n) => n === decCard,
+    matches: (s) => s.includes('conversation-view'),
+    closest: () => null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      scopeBQsa++;
+      return sel.includes('interaction-takeover-card') ? [decCard] : [];
+    },
+  };
+  const seatParent = {
+    nodeType: 1,
+    isConnected: true,
+    clientWidth: 1600,
+    clientHeight: 1000,
+    firstChild: scopeA,
+    insertBefore() {},
+  };
+  scopeA.parentElement = seatParent;
+  scopeB.parentElement = seatParent;
+
+  let perfMode = 'quality';
+  const htmlEl = {
+    dataset: {},
+    getAttribute: (k) => (k === 'data-ag-cs-perf-mode' ? perfMode : k === 'data-ag-cs-motion' ? 'ultra' : null),
+  };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: htmlEl,
+    activeElement: null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel.includes('conversation-view')) return [scopeA, scopeB];
+      docQsa++;
+      if (sel.includes('stop-button')) return [stopBtn];
+      if (sel.includes('interaction-takeover-card')) return [decCard];
+      return [];
+    },
+    createElement: (tag) => ({
+      tagName: tag.toUpperCase(),
+      className: '',
+      width: 0,
+      height: 0,
+      isConnected: true,
+      style: { setProperty() {} },
+      setAttribute() {},
+      getAttribute: () => null,
+      hasAttribute: () => false,
+      removeAttribute() {},
+      appendChild() {},
+      remove() {},
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const mountedOpts = [];
+  const resizeCalls = [];
+  const sb = {
+    window: null,
+    document: fakeDoc,
+    performance: { now: () => now },
+    WeakMap, WeakSet, Map, Set, Array, Object, Math, Number, String, Boolean,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    __agDomBus: { isSkipped: (el) => el === stopBtn && skippedByBus },
+    __agPrismRippleWorker: {
+      mountManagedGlow(opts) {
+        mountedOpts.push(opts);
+        return {
+          mode: 'worker-webgl2',
+          resize(w, h, dpr) { resizeCalls.push({ w, h, dpr }); },
+          getBufferSize() { return { width: 800, height: 160 }; },
+          draw() {},
+          drawStaticSnapshot() {},
+          clear() {},
+          invalidate() {},
+          setPaused() {},
+          dispose() {},
+        };
+      },
+    },
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(src, sb);
+
+  const api = sb.__agPrismConvAura;
+
+  // 1) Multi-scope WeakMap isolation: alternating document / scopeA / scopeB must never thrash each other's cache
+  assert.equal(api.isConvRunning(false, scopeA), true);
+  assert.equal(api.isConvRunning(false, scopeB), false);
+  assert.equal(api.isConvRunning(false, fakeDoc), true);
+  assert.equal(api.isAwaitingDecision(false, scopeA), false);
+  assert.equal(api.isAwaitingDecision(false, scopeB), true);
+  assert.equal(api.isAwaitingDecision(false, fakeDoc), true);
+  const qSnap = { scopeAQsa, scopeBQsa, docQsa };
+
+  now += 40;
+  for (let i = 0; i < 6; i++) {
+    assert.equal(api.isConvRunning(false, scopeA), true);
+    assert.equal(api.isConvRunning(false, scopeB), false);
+    assert.equal(api.isConvRunning(false, fakeDoc), true);
+    assert.equal(api.isAwaitingDecision(false, scopeA), false);
+    assert.equal(api.isAwaitingDecision(false, scopeB), true);
+    assert.equal(api.isAwaitingDecision(false, fakeDoc), true);
+  }
+  assert.deepEqual({ scopeAQsa, scopeBQsa, docQsa }, qSnap, 'WeakMap per-scope cache must avoid cross-scope thrashing');
+  assert.equal(checkVisCalls, 0, 'Hot-path isConvRunning / isAwaitingDecision must execute 0 checkVisibility() reflows');
+
+  // 2) Zero-reflow visibility checks (aria-hidden / data-ag-offscreen / domBus.isSkipped) & explicit syncVis opt-in
+  now += 250;
+  stopAriaHidden = 'true';
+  assert.equal(api.isConvRunning(false, scopeA), false, 'aria-hidden="true" must be detected with 0 reflow');
+  stopAriaHidden = null;
+  now += 250;
+  stopOffscreen = '1';
+  assert.equal(api.isConvRunning(false, scopeA), false, 'data-ag-offscreen="1" must be detected with 0 reflow');
+  stopOffscreen = null;
+  now += 250;
+  skippedByBus = true;
+  assert.equal(api.isConvRunning(false, scopeA), false, 'domBus.isSkipped must be respected with 0 reflow');
+  skippedByBus = false;
+  assert.equal(checkVisCalls, 0, 'All zero-reflow visibility checks must keep checkVisibility() calls at 0');
+
+  now += 250;
+  assert.equal(api.isConvRunning({ syncVis: true }, scopeA), false, 'Explicit { syncVis: true } must consult checkVisibility()');
+  assert.ok(checkVisCalls >= 1, 'Explicit { syncVis: true } must invoke checkVisibility()');
+
+  // 3) ag-cs-conv-glow 0.5x (quality) & 0.4x (performance) downscaled backing + antialias:false
+  const ctl = api.createConvAuraController({
+    isDestroyed: () => false,
+    isHomeRippleEnabled: () => true,
+    isMotionStandardOrUltra: () => true,
+    isDarkTheme: () => true,
+    getAmbientIntensity: () => 1,
+    getSpectrumMode: () => 'default',
+    rippleCore: { mountBrandHorizonGlow: () => ({ mode: 'none' }) },
+    setAttrIfChanged() {},
+    runGuardedMut: (fn) => fn(),
+  });
+  try {
+    ctl.sync(false);
+    assert.equal(mountedOpts.length, 1);
+    assert.equal(mountedOpts[0].antialias, false, 'ag-cs-conv-glow must disable MSAA (antialias: false)');
+    assert.deepEqual(resizeCalls[0], { w: 1600, h: 320, dpr: 0.5 }, 'Quality/balanced conv-glow must render at 0.5x scale');
+
+    // Switch to performance mode -> 0.4x effective backing (w*0.8 at 0.5 dpr => 640x128)
+    perfMode = 'performance';
+    ctl.getInstance().relayout();
+    const lastR = resizeCalls[resizeCalls.length - 1];
+    assert.equal(lastR.w * lastR.dpr, 640, 'Performance mode must scale backing width to 0.4x (1600 * 0.4 = 640)');
+    assert.equal(lastR.h * lastR.dpr, 128, 'Performance mode must scale backing height to 0.4x (320 * 0.4 = 128)');
+  } finally {
+    ctl.unmount();
+  }
+});
+
+test('perf guard 23: ui-runtime isolates model-selector-panel mount (df.o) and internal panel mutations (df.mp) from heavy df.c syncs', () => {
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  assert.ok(uiSrc.includes("const DIRTY_KEYS = 'f|t|r|s|a|c|b|o|l|tk|cf|g|m|mp'.split('|');"), 'DIRTY_KEYS must include mp');
+  assert.ok(
+    uiSrc.includes('else if (isMdl) { if (aMdl) df.mp = true; else df.o = true; }'),
+    'model-selector-panel mount must only raise df.o and internal panel hover/slider mutations only df.mp without dirtying df.c'
+  );
+  assert.ok(
+    uiSrc.includes('if (flags.mp) modelGlyphCtl.syncModelSelectorPanel(latestPrimaryModelInfo);'),
+    'runSync must still refresh model-selector-panel glyphs on flags.mp'
+  );
+  assert.ok(
+    uiSrc.includes('|| dirtyFlags.mp)'),
+    'scheduleSync highPri must include dirtyFlags.mp for crisp panel hover/update paint'
+  );
 });

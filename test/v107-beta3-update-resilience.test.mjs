@@ -839,15 +839,17 @@ test('任务 2 & 3: 四端 --purge-data 补齐 obsidian-prism-wallpaper.json（�
   assert.ok(winSetup.includes('"obsidian-prism-wallpaper.json"'), 'Windows Setup --purge-data must include obsidian-prism-wallpaper.json');
   assert.ok(macSetup.includes('"obsidian-prism-wallpaper.json"'), 'macOS Setup --purge-data must include obsidian-prism-wallpaper.json');
 
-  // 3) README.md & README.en.md AI 代装规范与思考翻译自检核验
-  const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
-  const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.en.md'), 'utf8');
-  assert.ok(readmeZh.includes('npm run install:plugin') && readmeZh.includes('node tools/install-plugin.cjs --status'));
-  assert.ok(readmeZh.includes('严禁仅执行 `npm run inject`'));
-  assert.ok(readmeZh.includes('一键诊断'));
+  // 3) README.md (English home), docs/README.zh-CN.md (中文主页) & README.en.md (迁移指针) 规范核验
+  const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
+  const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'README.zh-CN.md'), 'utf8');
+  const readmeEnPointer = fs.readFileSync(path.join(ROOT_DIR, 'README.en.md'), 'utf8');
   assert.ok(readmeEn.includes('npm run install:plugin') && readmeEn.includes('node tools/install-plugin.cjs --status'));
   assert.ok(readmeEn.includes('Do NOT use `npm run inject`'));
   assert.ok(readmeEn.includes('1-Click Diagnose'));
+  assert.ok(readmeZh.includes('npm run install:plugin') && readmeZh.includes('node tools/install-plugin.cjs --status'));
+  assert.ok(readmeZh.includes('严禁仅执行 `npm run inject`'));
+  assert.ok(readmeZh.includes('一键诊断'));
+  assert.ok(readmeEnPointer.includes('./README.md') && readmeEnPointer.includes('./docs/README.zh-CN.md'));
 });
 
 test('#229 [P1-6] (Windows C#): 内存级 hostKey 去重兜底、ACCESS_DENIED/无窗跳过 PowerShell 风暴、连续 2 次探活判死与 ConnectionRefused 立即判死', {

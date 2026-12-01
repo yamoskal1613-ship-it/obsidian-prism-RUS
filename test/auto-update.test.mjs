@@ -18,6 +18,8 @@ import {
   parseSha256Sums,
 } from '../sidecars/daemon/update-service.mjs';
 import { PrismDaemon } from '../sidecars/daemon/main.mjs';
+import { isCoreDaemonReloadPath } from '../src/daemon/repo-update-coordinator.mjs';
+import { computeCoreEsmSignature } from '../src/daemon/update-storage-subsystem.mjs';
 import { collectNativePluginEntries } from '../scripts/build-common.mjs';
 
 const require = createRequire(import.meta.url);
@@ -566,6 +568,9 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
     }
     if (fs.existsSync(path.join(ROOT, 'assets'))) {
       fs.cpSync(path.join(ROOT, 'assets'), path.join(pluginDir, 'assets'), { recursive: true });
+    }
+    if (fs.existsSync(path.join(ROOT, 'src'))) {
+      fs.cpSync(path.join(ROOT, 'src'), path.join(pluginDir, 'src'), { recursive: true });
     }
     if (fs.existsSync(path.join(ROOT, 'vendor'))) {
       fs.cpSync(path.join(ROOT, 'vendor'), path.join(pluginDir, 'vendor'), { recursive: true });
@@ -1172,4 +1177,321 @@ test('UpdateService on linux selects obsidian-prism-linux-portable.tar.gz (with 
   assert.equal(stFallback.assetName, 'obsidian-prism-linux-x64.tar.gz');
   assert.equal(stFallback.downloadUrl, linuxFallbackUrl);
   assert.equal(stFallback.expectedSha256, fallbackDigest);
+});
+
+test('isCoreDaemonReloadPath matches daemon/src/vendor sidecar ESM paths and skips pure frontend files', () => {
+  for (const p of [
+    'src/daemon/index.mjs',
+    'src/daemon/update-storage-subsystem.mjs',
+    'src/channels/registry.cjs',
+    'sidecars/daemon/main.mjs',
+    'vendor/pulse-dashboard/sidecars/telemetry-server.mjs',
+    'vendor/omni-viewer/omni-server.mjs',
+    'vendor/thought-translator/proxy.mjs',
+    'cdp.js',
+    'package.json',
+    'installer/win-installer.cjs',
+    '.\\src\\daemon\\daemon-loop.mjs',
+  ]) {
+    assert.equal(isCoreDaemonReloadPath(p), true, `Expected core reload match for ${p}`);
+  }
+  for (const p of [
+    'style.css',
+    'ui-runtime.js',
+    'home-studio-panel.js',
+    'vendor/periodic-picker/ui.js',
+    'docs/README.md',
+    '',
+  ]) {
+    assert.equal(isCoreDaemonReloadPath(p), false, `Expected frontend-only skip for ${p}`);
+  }
+});
+
+test('Hot-upgrade daemon auto-restart: frontend-only pull skips restart; core/sidecar pull, channel-set drift, and external disk ESM drift gracefully restart own ESM daemon only', async () => {
+  const workDir = makeTempDir('prism-hot-restart-');
+  const bareDir = path.join(workDir, 'remote.git');
+  const seedDir = path.join(workDir, 'seed');
+  const repoDir = path.join(workDir, 'repo');
+  const pluginDir = path.join(workDir, 'plugin');
+
+  const runGit = (cwd, args) =>
+    execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Prism Test',
+        GIT_AUTHOR_EMAIL: 'test@prism.local',
+        GIT_COMMITTER_NAME: 'Prism Test',
+        GIT_COMMITTER_EMAIL: 'test@prism.local',
+      },
+    });
+
+  const writeCdpStub = (dir, version, channelIds) => {
+    const channelsCode = JSON.stringify(channelIds.map((id) => ({ id })));
+    fs.writeFileSync(
+      path.join(dir, 'cdp.js'),
+      `module.exports = {
+  PLUGIN_VERSION: ${JSON.stringify(version)},
+  CHANNEL_REGISTRY: ${channelsCode},
+  SYNC_ROOT_FILES: ['cdp.js', 'style.css', 'package.json'],
+  SYNC_SUBDIRS: ['src', 'sidecars', 'vendor'],
+  DEFAULT_CONFIG: { autoUpdate: 'off', updateChannel: 'stable' },
+  readConfig: () => ({ autoUpdate: 'off', updateChannel: 'stable', omniModule: 'off' }),
+  validateConfigEntry: () => true,
+  buildInjectExpression: () => '(()=>{})()',
+  buildConfigRefreshExpression: () => '(()=>({refreshed:true}))()',
+};\n`,
+      'utf8'
+    );
+  };
+
+  try {
+    fs.mkdirSync(bareDir, { recursive: true });
+    fs.mkdirSync(seedDir, { recursive: true });
+    fs.mkdirSync(pluginDir, { recursive: true });
+    runGit(bareDir, ['init', '--bare', '-b', 'main']);
+
+    // 初始化种子仓（包含 sidecars/daemon、src/daemon、vendor/pulse-dashboard/sidecars）
+    runGit(seedDir, ['init', '-b', 'main']);
+    fs.mkdirSync(path.join(seedDir, 'sidecars', 'daemon'), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, 'src', 'daemon'), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, 'vendor', 'pulse-dashboard', 'sidecars'), { recursive: true });
+    fs.writeFileSync(path.join(seedDir, 'package.json'), JSON.stringify({ name: 'prism-stub', version: '1.0.7' }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'style.css'), '/* v1 */\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'sidecars', 'daemon', 'main.mjs'), '// stub entry v1\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'src', 'daemon', 'loop.mjs'), 'export const rev = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'vendor', 'pulse-dashboard', 'sidecars', 'telemetry-server.mjs'), 'export const t = 1;\n', 'utf8');
+    writeCdpStub(seedDir, '1.0.7', ['main', 'homeStudio']);
+    runGit(seedDir, ['add', '.']);
+    runGit(seedDir, ['commit', '-m', 'init v1.0.7']);
+    runGit(seedDir, ['remote', 'add', 'origin', bareDir]);
+    runGit(seedDir, ['push', '-u', 'origin', 'main']);
+
+    // 克隆出工作仓并初始化插件目录
+    runGit(workDir, ['clone', bareDir, repoDir]);
+    for (const rel of [
+      'package.json',
+      'cdp.js',
+      'style.css',
+      'sidecars/daemon/main.mjs',
+      'src/daemon/loop.mjs',
+      'vendor/pulse-dashboard/sidecars/telemetry-server.mjs',
+    ]) {
+      const dst = path.join(pluginDir, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(path.join(repoDir, ...rel.split('/')), dst);
+    }
+
+    // 1) 纯前端 style.css 热更且版本/通道集不变 -> 不应重启守护进程
+    fs.writeFileSync(path.join(seedDir, 'style.css'), '/* v1 css tweak */\n', 'utf8');
+    runGit(seedDir, ['add', 'style.css']);
+    runGit(seedDir, ['commit', '-m', 'css only update']);
+    runGit(seedDir, ['push', 'origin', 'main']);
+
+    const events1 = [];
+    const daemonCss = new PrismDaemon({
+      rootDir: pluginDir,
+      gitRepoDir: repoDir,
+      silent: true,
+      enableAutoUpdateTimer: false,
+      enableStorageGuardTimer: false,
+      _testRestartHooks: {
+        allowInTest: true,
+        delayMs: 5,
+        argv: [process.execPath, path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs'), '--root', pluginDir],
+        execArgv: [],
+        stop: async () => { events1.push('stop'); },
+        spawn: (...a) => { events1.push(['spawn', a]); return { on() {}, unref() { events1.push('unref'); } }; },
+        exit: (c) => { events1.push(['exit', c]); },
+      },
+    });
+    const cssRes = await daemonCss.executeRepoAction({ action: 'pull' });
+    assert.equal(cssRes.ok, true);
+    assert.equal(cssRes.updated, true);
+    assert.equal(cssRes.needsHardReload, false);
+    assert.equal(cssRes.shouldRestartDaemon, false);
+    assert.equal(cssRes.daemonRestartScheduled, false);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(events1.length, 0, 'Pure frontend CSS pull must NOT restart daemon');
+
+    // 2) vendor/pulse-dashboard/sidecars/* + 跨版本热更 -> 必须严格按 stop(skipAutoArchive) -> spawn(detached,windowsHide) -> unref -> exit(0) 重启
+    fs.writeFileSync(path.join(seedDir, 'vendor', 'pulse-dashboard', 'sidecars', 'telemetry-server.mjs'), 'export const t = 2;\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'package.json'), JSON.stringify({ name: 'prism-stub', version: '1.0.8' }) + '\n', 'utf8');
+    writeCdpStub(seedDir, '1.0.8', ['main', 'homeStudio', 'telemetry']);
+    runGit(seedDir, ['add', '.']);
+    runGit(seedDir, ['commit', '-m', 'upgrade to 1.0.8 with sidecar telemetry']);
+    runGit(seedDir, ['push', 'origin', 'main']);
+
+    const order = [];
+    let spawnCall = null;
+    let stopArgs = null;
+    const doneRestart = new Promise((resolve) => {
+      const daemonCore = new PrismDaemon({
+        rootDir: pluginDir,
+        gitRepoDir: repoDir,
+        silent: true,
+        enableAutoUpdateTimer: false,
+        enableStorageGuardTimer: false,
+        _testRestartHooks: {
+          allowInTest: true,
+          delayMs: 10,
+          execPath: 'C:\\Program Files\\Antigravity\\Antigravity.exe',
+          argv: ['Antigravity.exe', path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs'), '--root', pluginDir],
+          execArgv: [],
+          spawn: (cmd, args, opts) => {
+            order.push('spawn');
+            spawnCall = { cmd, args, opts };
+            return {
+              on() {},
+              unref() { order.push('unref'); },
+            };
+          },
+          exit: (code) => {
+            order.push(`exit:${code}`);
+            resolve();
+          },
+        },
+      });
+      daemonCore.stop = async (cleanDom, opts) => {
+        order.push('stop');
+        stopArgs = { cleanDom, opts };
+      };
+      daemonCore.executeRepoAction({ action: 'pull' }).then((pullRes) => {
+        assert.equal(pullRes.ok, true);
+        assert.equal(pullRes.updated, true);
+        assert.equal(pullRes.needsHardReload, true);
+        assert.equal(pullRes.shouldRestartDaemon, true);
+        assert.equal(pullRes.daemonRestartScheduled, true);
+        assert.equal(pullRes.version, '1.0.8');
+        // 防重复调度
+        const dup = daemonCore.scheduleDaemonRestart({ reason: 'duplicate' });
+        assert.equal(dup.scheduled, true);
+        assert.equal(dup.alreadyScheduled, true);
+      });
+    });
+    await doneRestart;
+    assert.deepEqual(order, ['stop', 'spawn', 'unref', 'exit:0']);
+    assert.deepEqual(stopArgs, { cleanDom: false, opts: { skipAutoArchive: true } });
+    assert.equal(spawnCall.opts.detached, true);
+    assert.equal(spawnCall.opts.stdio, 'ignore');
+    assert.equal(spawnCall.opts.windowsHide, true);
+    assert.equal(spawnCall.opts.env?.ELECTRON_RUN_AS_NODE, '1', 'Electron host execPath must preserve ELECTRON_RUN_AS_NODE=1');
+
+    // 3) CHANNEL_REGISTRY 通道集漂移经 rebuildBundle -> handleCdpReloaded 自动触发重启
+    const chEvents = [];
+    const chDone = new Promise((resolve) => {
+      const daemonCh = new PrismDaemon({
+        rootDir: pluginDir,
+        silent: true,
+        enableAutoUpdateTimer: false,
+        enableStorageGuardTimer: false,
+        _testRestartHooks: {
+          allowInTest: true,
+          delayMs: 5,
+          argv: [process.execPath, path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs')],
+          execArgv: [],
+          stop: async () => { chEvents.push('stop'); },
+          spawn: () => { chEvents.push('spawn'); return { on() {}, unref() {} }; },
+          exit: (c) => { chEvents.push(`exit:${c}`); resolve(); },
+        },
+      });
+      // 模拟外部新增 Ch14 通道并热重载 cdp.js
+      writeCdpStub(pluginDir, '1.0.8', ['main', 'homeStudio', 'telemetry', 'extraChannel']);
+      daemonCh.rebuildBundle({ forceReloadCdp: true });
+    });
+    await chDone;
+    assert.deepEqual(chEvents, ['stop', 'spawn', 'exit:0']);
+
+    // 4) 非 Git 外部覆写磁盘核心 ESM -> computeCoreEsmSignature 变化 + 稳定复核后重启（且抖动未稳时不提前重启）
+    const sigBefore = computeCoreEsmSignature(pluginDir);
+    assert.ok(sigBefore.length === 24);
+    const driftEvents = [];
+    const driftDone = new Promise((resolve) => {
+      const daemonDrift = new PrismDaemon({
+        rootDir: pluginDir,
+        silent: true,
+        enableAutoUpdateTimer: false,
+        enableStorageGuardTimer: false,
+        _testRestartHooks: {
+          allowInTest: true,
+          delayMs: 5,
+          driftConfirmMs: 20,
+          argv: [process.execPath, path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs')],
+          execArgv: [],
+          stop: async () => { driftEvents.push('stop'); },
+          spawn: () => { driftEvents.push('spawn'); return { on() {}, unref() {} }; },
+          exit: (c) => { driftEvents.push(`exit:${c}`); resolve(); },
+        },
+      });
+      // 模拟外部安装器覆写 src/daemon/loop.mjs
+      fs.writeFileSync(path.join(pluginDir, 'src', 'daemon', 'loop.mjs'), 'export const rev = 999; // overwritten\n', 'utf8');
+      const sigAfter = computeCoreEsmSignature(pluginDir);
+      assert.notEqual(sigAfter, sigBefore);
+      const chk = daemonDrift.checkCoreRuntimeDrift({ force: true });
+      assert.equal(chk.drifted, true);
+      assert.equal(chk.reason, 'core-esm-drift');
+      assert.equal(chk.confirming, true);
+    });
+    await driftDone;
+    assert.deepEqual(driftEvents, ['stop', 'spawn', 'exit:0']);
+
+    // 5) spawn 抛异常时必须调用 exit(1) 交由宿主/Watcher 拉起新版
+    let errExitCode = null;
+    const errDone = new Promise((resolve) => {
+      const daemonErr = new PrismDaemon({
+        rootDir: pluginDir,
+        silent: true,
+        enableAutoUpdateTimer: false,
+        enableStorageGuardTimer: false,
+        _testRestartHooks: {
+          allowInTest: true,
+          delayMs: 5,
+          argv: [process.execPath, path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs')],
+          execArgv: [],
+          stop: async () => {},
+          spawn: () => { throw new Error('EACCES'); },
+          exit: (c) => { errExitCode = c; resolve(); },
+        },
+      });
+      daemonErr.scheduleDaemonRestart({ reason: 'spawn-fail-test' });
+    });
+    await errDone;
+    assert.equal(errExitCode, 1);
+
+    // 6) 安全边界：--once 模式跳过；rootDir 外部入口路径拒绝重启
+    const daemonOnce = new PrismDaemon({
+      rootDir: pluginDir,
+      silent: true,
+      enableAutoUpdateTimer: false,
+      enableStorageGuardTimer: false,
+      _testRestartHooks: {
+        allowInTest: true,
+        argv: [process.execPath, path.join(pluginDir, 'sidecars', 'daemon', 'main.mjs'), '--once'],
+      },
+    });
+    assert.equal(daemonOnce.scheduleDaemonRestart({ reason: 'once-test' }).skipped, 'once_mode');
+
+    const outsideEntry = path.join(workDir, 'evil-entry.mjs');
+    fs.writeFileSync(outsideEntry, '// outside\n', 'utf8');
+    const daemonUnsafe = new PrismDaemon({
+      rootDir: pluginDir,
+      silent: true,
+      enableAutoUpdateTimer: false,
+      enableStorageGuardTimer: false,
+      _testRestartHooks: {
+        allowInTest: true,
+        argv: [process.execPath, outsideEntry],
+      },
+    });
+    assert.equal(daemonUnsafe.scheduleDaemonRestart({ reason: 'outside-test' }).skipped, 'unsafe_entrypoint');
+
+    // 7) 四防静态红线：热更重启子系统严禁出现 taskkill / Stop-Process / SIGKILL
+    const subSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'update-storage-subsystem.mjs'), 'utf8');
+    const coordSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'repo-update-coordinator.mjs'), 'utf8');
+    assert.equal(/taskkill|Stop-Process|SIGKILL/i.test(subSrc + '\n' + coordSrc), false);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
 });

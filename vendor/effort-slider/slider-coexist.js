@@ -40,7 +40,7 @@
   const HC_A = 'data-hover-card-popup';
   const SB_SEL = 'aside,[data-testid="sidebar-split"]>div:first-child,[data-testid="conversation-row-sidebar"],[data-testid="project-header"],[data-hover-card-popup]';
   const IGNORED_CHAT_SEL =
-    '[data-testid="autoscroll-viewport"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-markdown-root],[data-testid="user-message-bubble"],' + SB_SEL + ',[data-op-thought="1"],.ag-prism-thought-overlay,.ag-cs-crab,.ag-cs-conv-aura-host,#ag-pulse-status-bar,#ag-prism-pulse-bar,[data-ag-prism-pulse-bar="true"],.ag-cs-panel-row-glyph,.ces-ag-section,.ces-set,[data-ag-owned="1"],[data-testid="orchestrator-effort-bar"],.ag-cs-smooth-caret,.ag-anim-icon,[data-agy-hans-ui],#agy-theme-switcher,#agy-theme-menu,#antigravity-quota-widget,#antigravity-translation-audit';
+    '[data-testid="autoscroll-viewport"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-markdown-root],[data-testid="user-message-bubble"],' + SB_SEL + ',[data-op-thought="1"],.ag-prism-thought-overlay,.ag-cs-crab,.ag-cs-conv-aura-host,#ag-pulse-status-bar,#ag-prism-pulse-bar,[data-ag-prism-pulse-bar="true"],.ag-cs-panel-row-glyph,.ces-ag-section,.ces-set,[data-ag-owned="1"],[data-testid="orchestrator-effort-bar"],.ag-cs-smooth-caret,.ag-anim-icon,[data-agy-hans-ui],#agy-theme-switcher,#agy-theme-menu,#antigravity-quota-widget,#antigravity-translation-audit,#ag-usage-monitor-capsule,#ag-usage-monitor-portal';
 
   const EFF_MAP = Object.create(null);
   for (const g of 'xhigh:xhigh|extra|extra high|超高|极高|極高|特高|很高|超高思考;high:high|高|高思考|高推理|高强度|高強度;medium:medium|med|中|中等|中思考|中等思考|中推理;low:low|低|低思考|低推理;minimal:minimal|极低|極低|最小|最低|极简|極簡;max:max|最高|最大|极限|極限;off:off|关闭|關閉|关|關|无|無|不推理|none|disabled;auto:auto|自动|自動;adaptive:adaptive|自适应|自適應;thinking:thinking|深度思考|思考中|思考'.split(';')) {
@@ -95,39 +95,45 @@
     }
   }
 
-  function isIgnTarget(node) {
+  function isIgnTarget(node, cache) {
     const el = node?.nodeType === 1 ? node : node?.parentElement;
     if (!el || el.tagName === 'BODY' || el.tagName === 'HTML') return false;
-    if (el.classList?.contains?.('ag-prism-thought-chunk') || el.classList?.contains?.('ag-prism-thought-overlay')) return true;
-    const h = (n, k) => !!n?.hasAttribute?.(k), f = el.firstElementChild;
-    if (h(el, HC_A) || h(f, HC_A) || h(f?.firstElementChild, HC_A) || (h(el, 'data-base-ui-portal') && !!qs(el, '[data-hover-card-popup]'))) return true;
-    return !!el.closest?.(IGNORED_CHAT_SEL);
+    const hit = cache?.get(el);
+    if (hit !== undefined) return hit;
+    let res = false;
+    if (el.classList?.contains?.('ag-prism-thought-chunk') || el.classList?.contains?.('ag-prism-thought-overlay')) res = true;
+    else {
+      const h = (n, k) => !!n?.hasAttribute?.(k), f = el.firstElementChild;
+      if (h(el, HC_A) || h(f, HC_A) || h(f?.firstElementChild, HC_A) || (h(el, 'data-base-ui-portal') && !!qs(el, '[data-hover-card-popup]'))) res = true;
+      else res = !!el.closest?.(IGNORED_CHAT_SEL);
+    }
+    cache?.set(el, res);
+    return res;
   }
 
-  function isIgnRec(rec) {
+  function isIgnRec(rec, cache) {
     const t = rec?.target;
     if (!t) return false;
-    if (isIgnTarget(t)) return true;
+    if (isIgnTarget(t, cache)) return true;
     const a = rec.addedNodes, r = rec.removedNodes, n = (a?.length || 0) + (r?.length || 0);
     if (!n) return false;
-    for (const l of [a, r]) if (l) for (let i = 0; i < l.length; i++) if (!isIgnTarget(l[i])) return false;
+    for (const l of [a, r]) if (l) for (let i = 0; i < l.length; i++) if (!isIgnTarget(l[i], cache)) return false;
     return true;
   }
-
-  const allIgn = (recs) => Array.isArray(recs) && recs.length > 0 && recs.every(isIgnRec);
 
   const TR_SEL = '[data-testid="model-selector-trigger"],button[aria-label^="Select model"]';
   const SUB_TID = 'context-menu-submenu-popup';
   const SUB_SEL = `[data-testid="${SUB_TID}"]`;
   const MDL_SEL = `[data-testid="model-selector-panel"],${TR_SEL},${SUB_SEL},[role="menu"],[role="listbox"]`;
-  function touchesModel(recs) {
+  function touchesModel(recs, cache) {
     if (!Array.isArray(recs) || !recs.length) return true;
+    const c = cache || new Map();
     for (const rec of recs) {
-      if (isIgnRec(rec)) continue;
+      if (isIgnRec(rec, c)) continue;
       const t = rec?.target, el = t && (t.nodeType === 1 ? t : t.parentElement);
       if (el?.getAttribute && ((ga(el, 'data-testid') || '').includes('model-selector') || el.closest?.(MDL_SEL))) return true;
       for (const n of rec?.addedNodes || []) {
-        if (!n || n.nodeType !== 1 || isIgnTarget(n)) continue;
+        if (!n || n.nodeType !== 1 || isIgnTarget(n, c)) continue;
         const r = ga(n, 'role') || '', tid = ga(n, 'data-testid') || '';
         if (tid.includes('model-selector') || tid === SUB_TID || r === 'menu' || r === 'listbox' || r === 'dialog' || n.classList?.contains?.('agy-overlay') || ((n.tagName === 'DIV' || n.tagName === 'BUTTON') && qs(n, MDL_SEL))) return true;
       }
@@ -135,10 +141,12 @@
     return false;
   }
 
+  let tmoSeq = 0;
   function mkThrottledMO(BaseMO, doc, stats) {
     if (typeof BaseMO !== 'function') return null;
     return function TMO(cb) {
-      let tm = null, closeTm = null, lastAt = 0, q = [], disc = false, wasOpen = false, curTrig = null;
+      const subId = 'effort-slider-' + ++tmoSeq;
+      let tm = null, closeTm = null, lastAt = 0, q = [], disc = false, wasOpen = false, curTrig = null, unBus = null;
       const syncTrig = () => {
         if (disc) return;
         const tr = qs(doc, TR_SEL);
@@ -152,7 +160,7 @@
         const batch = q;
         q = [];
         const open = isMenu(doc), closed = wasOpen && !open;
-        if (!(fSync || closed) && !touchesModel(batch)) {
+        if (!(fSync || closed) && !touchesModel(batch, new Map())) {
           wasOpen = open;
           stats.skippedIrrelevant += 1;
           return;
@@ -170,12 +178,11 @@
           closeTm?.unref?.();
         }
       };
-      const inner = new BaseMO((recs) => {
+      const onRecords = (recs) => {
         if (disc) return;
         stats.rawMutations += 1;
-        if (allIgn(recs)) { stats.skippedIrrelevant += 1; return; }
         const open = isMenu(doc), closed = wasOpen && !open;
-        if (!closed && !touchesModel(recs)) { stats.skippedIrrelevant += 1; return; }
+        if (!closed && !touchesModel(recs, new Map())) { stats.skippedIrrelevant += 1; return; }
         if (Array.isArray(recs)) for (let i = 0; i < recs.length && q.length < 48; i++) q.push(recs[i]);
         const el = Date.now() - lastAt, wMs = open ? MENU_THROTTLE_MS : THROTTLE_MS;
         let subAdded = false;
@@ -193,16 +200,35 @@
         }
         if (closed || subAdded || (open && !wasOpen) || (el >= wMs && tm === null)) {
           if (tm !== null) { clearTimeout(tm); tm = null; }
-          flush(closed);
+          flush(true);
         } else if (tm === null) {
-          tm = setTimeout(() => flush(false), Math.max(16, wMs - el));
+          tm = setTimeout(() => flush(true), Math.max(16, wMs - el));
           tm?.unref?.();
         }
-      });
+      };
+      const inner = new BaseMO(onRecords);
       const wrap = {
         observe(t, o) {
           disc = false;
-          const r = inner.observe(t, t === doc?.body && o?.characterData ? { ...o, characterData: false } : o);
+          const normOpts = t === doc?.body && o?.characterData ? { ...o, characterData: false } : o;
+          const bus = doc?.defaultView?.__agDomBus || doc?.defaultView?.__agPrismDomBus;
+          if (t === doc?.body && typeof bus?.subscribe === 'function') {
+            if (unBus) { try { unBus(); } catch {} unBus = null; }
+            try {
+              unBus = bus.subscribe(subId, onRecords, {
+                priority: 'low',
+                observeOptions: {
+                  childList: normOpts?.childList !== false,
+                  subtree: normOpts?.subtree !== false,
+                  attributes: !!normOpts?.attributes,
+                  attributeFilter: normOpts?.attributeFilter,
+                },
+              });
+              syncTrig();
+              return;
+            } catch { unBus = null; }
+          }
+          const r = inner.observe(t, normOpts);
           syncTrig();
           return r;
         },
@@ -210,6 +236,7 @@
           disc = true;
           if (tm !== null) { clearTimeout(tm); tm = null; }
           if (closeTm !== null) { clearTimeout(closeTm); closeTm = null; }
+          if (unBus) { try { unBus(); } catch {} unBus = null; }
           curTrig = null;
           q = [];
           return inner.disconnect();

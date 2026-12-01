@@ -30,6 +30,19 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 
+function mkRealTempDir(prefix) {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+}
+
+async function waitFor(predicate, timeoutMs = 3000, intervalMs = 15) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return Boolean(predicate());
+}
+
 // ── Lightweight DOM mock (supports MutationObserver, visibilitychange, classList, nextElementSibling) ──
 function createMockDomEnv(extraGlobals = {}) {
   const listenersByNode = new WeakMap();
@@ -664,7 +677,7 @@ test('1) cdp.js: merges PR #20 nav-outline-trigger cleanup, excludes thought fro
 });
 
 test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + remote DNS, TLS-over-SOCKS5, credential redaction & zero socket leaks', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-socks5-e2e-'));
+  const tmpDir = mkRealTempDir('prism-socks5-e2e-');
   const targetSockets = new Set();
   const seenTargetHeaders = [];
 
@@ -731,7 +744,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
 
   try {
     // A) RFC 1928 no-auth SOCKS5 HTTP forwarding (no Proxy-Authorization leaked to target)
-    const svcNoAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {} });
+    const svcNoAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
     const saveNoAuth = svcNoAuth.saveConfig({
       customProxyUrl: `socks5://127.0.0.1:${noAuthPort}`,
       profiles: [{ id: 'default', name: 'S5', baseUrl: 'http://external.socks5-noauth.test/v1', apiKey: 'sk-s5-1', model: 'm1' }],
@@ -748,7 +761,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     // B) RFC 1929 username/password auth SOCKS5H + SSE streaming + masked config round-trip
     const encodedPass = encodeURIComponent(secretPass);
     const rawAuthProxy = `socks5h://${secretUser}:${encodedPass}@127.0.0.1:${authPort}`;
-    const svcAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {} });
+    const svcAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
     const saveAuth = svcAuth.saveConfig({
       customProxyUrl: rawAuthProxy,
       profiles: [{ id: 'default', name: 'S5H', baseUrl: 'http://external.socks5-auth.test/v1', apiKey: 'sk-s5-2', model: 'm2' }],
@@ -801,7 +814,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
 
     // E) Wrong SOCKS5 credentials fail cleanly AND redact username/password from all error text
     const badPass = 'WrongTopSecret777';
-    const svcBadAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {} });
+    const svcBadAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
     svcBadAuth.saveConfig({
       customProxyUrl: `socks5h://${secretUser}:${badPass}@127.0.0.1:${authPort}`,
       profiles: [{ id: 'default', name: 'Bad', baseUrl: 'http://external.socks5-auth.test/v1', apiKey: 'sk-s5-3', model: 'm3' }],
@@ -853,7 +866,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
 });
 
 test('3) Custom proxy priority, proxyMode (auto/custom/direct), OS SOCKS5 detection, backward compat & instant proxy cache refresh', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-proxy-prio-'));
+  const tmpDir = mkRealTempDir('prism-proxy-prio-');
   try {
     // Legacy config without new fields loads cleanly with safe defaults
     const cfgPath = path.join(tmpDir, 'obsidian-prism-thought.json');
@@ -977,10 +990,12 @@ test('4) Issue #27 five root-cause regressions: streaming wakeup without flags.l
   assert.ok(split.chunks.length >= 2, 'Oversized >48k thought must split into safe chunks at paragraph boundaries');
   assert.equal(split.truncated, false);
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-oversize-'));
+  const tmpDir = mkRealTempDir('prism-oversize-');
   let gtxBatches = 0;
   const mockSvc = new ThoughtTranslatorService({
     configDir: tmpDir,
+    proxyEnv: {},
+    proxyExecFileAsync: async () => '',
     fetchImpl: async (url) => {
       gtxBatches++;
       const q = new URL(String(url)).searchParams.get('q') || '';
@@ -1194,10 +1209,12 @@ test('5) Issue #27 tool execution summaries: default OFF, merged single batch re
   assert.equal(isToolSummaryTranslatable('List key project directories finished', 'zh-CN'), true);
 
   // B) Backend + Frontend E2E merged batch translation + default OFF + lossless restore
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-tool-sum-'));
+  const tmpDir = mkRealTempDir('prism-tool-sum-');
   let gtxCalls = 0;
   const svc = new ThoughtTranslatorService({
     configDir: tmpDir,
+    proxyEnv: {},
+    proxyExecFileAsync: async () => '',
     fetchImpl: async (url) => {
       gtxCalls++;
       const q = new URL(String(url)).searchParams.get('q') || '';
@@ -1217,6 +1234,8 @@ test('5) Issue #27 tool execution summaries: default OFF, merged single batch re
   // Verify fail-closed on backend when upstream drops a placeholder
   const svcCorrupt = new ThoughtTranslatorService({
     configDir: tmpDir,
+    proxyEnv: {},
+    proxyExecFileAsync: async () => '',
     fetchImpl: async () =>
       new Response(JSON.stringify([[['[0] 读取 被破坏的占位符', '']]]), {
         status: 200,
@@ -1291,7 +1310,16 @@ test('5) Issue #27 tool execution summaries: default OFF, merged single batch re
     // 2) Turn ON: all 4 rows merge into ONE single batch RPC call & preserve every technical identifier!
     api.setTranslateToolSummaries(true);
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 120));
+    await waitFor(
+      () =>
+        gtxCalls >= 1 &&
+        rowSpans[0].textContent === '已运行 列出工作区根目录' &&
+        rowSpans[1].textContent === '列出关键项目目录 已完成' &&
+        rowSpans[3].textContent.includes('检查实验计划'),
+      3000,
+      15
+    );
+    await new Promise((r) => setTimeout(r, 30));
     assert.equal(batchRpcCalls.length, 1, 'All 4 tool summary rows in one container must merge into 1 single batch request');
     assert.equal(gtxCalls, 1, 'Single merged batch must perform only 1 upstream GTX request');
     assert.equal(rowSpans[0].textContent, '已运行 列出工作区根目录');
@@ -1468,7 +1496,7 @@ test('7) Workspace cleanliness: zero .bundle-cache.json leftover in repository r
 });
 
 test('8) Red-team #192 [P0-2]: tool-batch rejects >64KB payload, flattens newlines/escapes [N], rejects duplicate idx & removes single-item unnumbered blind accept', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt-p02-'));
+  const tmpDir = mkRealTempDir('prism-rt-p02-');
   try {
     const capturedQueries = [];
     const svc = new ThoughtTranslatorService({
@@ -1551,7 +1579,7 @@ test('8) Red-team #192 [P0-2]: tool-batch rejects >64KB payload, flattens newlin
     assert.deepEqual(dupSvc._parseNumberedBatchLines('[0] 正常单条译文', 1), ['正常单条译文']);
 
     // D) Single-item unnumbered AI refusal falls back to raw & is never cached
-    const refuseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt-p02-refuse-'));
+    const refuseDir = mkRealTempDir('prism-rt-p02-refuse-');
     const aiRefuseSvc = new ThoughtTranslatorService({
       configDir: refuseDir,
       fetchImpl: async () =>
@@ -1582,7 +1610,7 @@ test('8) Red-team #192 [P0-2]: tool-batch rejects >64KB payload, flattens newlin
 });
 
 test('9) Red-team #192 [P1-1 & P2-3 UI]: proxyMode=auto ignores customProxyUrl, mask mismatch rejected consistently, auto-switch custom on input, and unloaded save/test guard', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt-p11-'));
+  const tmpDir = mkRealTempDir('prism-rt-p11-');
   try {
     // A) Legacy config with non-empty customProxyUrl and missing proxyMode normalizes to 'custom'
     const cfgFile = path.join(tmpDir, 'obsidian-prism-thought.json');
@@ -1772,11 +1800,13 @@ test('10) Red-team #192 [P1-2, P1-3 & P2-4]: detached DOM pruning, React TextNod
   assert.ok(directRest.text.includes('`__OPID_0__`') && directRest.text.includes('`foo.js`'));
 
   // P1-3: _translateMachineBatch with __OPCODE_0__ in source uses random nonce so source literal is untouched
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt-p13-'));
+  const tmpDir = mkRealTempDir('prism-rt-p13-');
   try {
     let seenGtxQuery = '';
     const svc = new ThoughtTranslatorService({
       configDir: tmpDir,
+      proxyEnv: {},
+      proxyExecFileAsync: async () => '',
       fetchImpl: async (url) => {
         seenGtxQuery = new URL(String(url)).searchParams.get('q') || '';
         const out = seenGtxQuery.replace(/Verify literal/gi, '验证字面量').replace(/\band\b/gi, '与');
@@ -1841,7 +1871,11 @@ test('10) Red-team #192 [P1-2, P1-3 & P2-4]: detached DOM pruning, React TextNod
     api.sync({ thoughtTranslate: 'machine', thoughtTrigger: 'expand' });
     api.setTranslateToolSummaries(true);
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(
+      () => row1.textContent === '译:Running integration tests' && row2.textContent === '译:Inspect temporary build output',
+      3000,
+      15
+    );
 
     // P1-3 client check: __OPID_0__ row skipped and untouched
     assert.equal(opidRow.textContent, 'Check __OPID_0__ placeholder handling');
@@ -1858,7 +1892,7 @@ test('10) Red-team #192 [P1-2, P1-3 & P2-4]: detached DOM pruning, React TextNod
     const reusedTn = row1.firstChild;
     reusedTn.nodeValue = 'Finished compiling workspace bundle';
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(() => reusedTn.nodeValue === '译:Finished compiling workspace bundle', 3000, 15);
     assert.equal(reusedTn.nodeValue, '译:Finished compiling workspace bundle');
 
     // Turning OFF tool summaries must restore the NEW original text, NOT the stale "Running integration tests"
@@ -1897,7 +1931,7 @@ test('10) Red-team #192 [P1-2, P1-3 & P2-4]: detached DOM pruning, React TextNod
 });
 
 test('11) Red-team #192 [P2-1 & P2-2]: CONNECT 15s timeout, handover RST crash guard, and socks5: local DNS + SSRF check vs socks5h: remote DNS', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt-p2-'));
+  const tmpDir = mkRealTempDir('prism-rt-p2-');
   const servers = [];
   const sockets = new Set();
   const track = (s) => {
@@ -1986,6 +2020,7 @@ test('11) Red-team #192 [P2-1 & P2-2]: CONNECT 15s timeout, handover RST crash g
     const svcSocksV4 = new ThoughtTranslatorService({
       configDir: tmpDir,
       proxyEnv: {},
+      allowInsecureHttp: true,
       dnsLookup: async (host) => {
         dnsCalls++;
         if (host === 'pub-v4.example.test') return { address: '93.184.216.34', family: 4 };
@@ -2162,7 +2197,7 @@ test('13) CodeQL High alerts zero-regression: 0 rejectUnauthorized:false, 0 HTML
 });
 
 test('14) Conversation titles auto-translation: config persistence, safe filtering, identifier protection, React TextNode reuse, detached pruning, lossless restore & 8-locale UI', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-titles-'));
+  const tmpDir = mkRealTempDir('prism-titles-');
   try {
     // A) Legacy config backward compat: missing translateTitles defaults to false
     const legacyFile = path.join(tmpDir, 'obsidian-prism-thought.json');
@@ -2180,6 +2215,8 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
     const gtxBatchCalls = [];
     const svc = new ThoughtTranslatorService({
       configDir: tmpDir,
+      proxyEnv: {},
+      proxyExecFileAsync: async () => '',
       fetchImpl: async (url) => {
         const q = new URL(String(url)).searchParams.get('q') || '';
         gtxBatchCalls.push(q);
@@ -2307,7 +2344,17 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
     // Enable translateTitles: single merged batch translates eligible titles only
     api.setTranslateTitles(true);
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(
+      () =>
+        batchRpcCalls.length >= 1 &&
+        row1Title.textContent === '优化项目性能' &&
+        bcTitle.textContent === '优化项目性能' &&
+        row2Title.textContent === '重构 ThoughtTranslatorService 代理超时' &&
+        row3Title.textContent === '修复登录重定向流程',
+      3000,
+      15
+    );
+    await new Promise((r) => setTimeout(r, 30));
 
     assert.equal(batchRpcCalls.length, 1, 'All eligible titles must be merged into 1 tool-batch request');
     assert.equal(row1Title.textContent, '优化项目性能');
@@ -2332,7 +2379,7 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
     const reusedTn = row3Title.childNodes[0];
     reusedTn.nodeValue = 'Debug memory leak in daemon';
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => row3Title.textContent === '调试守护进程内存泄漏', 3000, 15);
     assert.equal(row3Title.textContent, '调试守护进程内存泄漏');
 
     // Detached DOM pruning: remove row2 and rescan -> detached record pruned immediately
@@ -2351,7 +2398,7 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
     // Re-enable then destroy() -> also 100% lossless restore
     api.setTranslateTitles(true);
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(() => row1Title.textContent === '优化项目性能', 3000, 15);
     assert.equal(row1Title.textContent, '优化项目性能');
     api.destroy();
     assert.equal(row1Title.textContent, 'Optimize project performance');
@@ -2457,7 +2504,7 @@ function hasUrlHostname(rawUrl, expectedHostname) {
 }
 
 test('15) One-click Thought Diagnostics: all states, 5s bounded timeout, strict secret redaction & 8-locale 4-item UI strip', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-diag-'));
+  const tmpDir = mkRealTempDir('prism-diag-');
   try {
     // A) Off mode & incomplete AI profile (no network call)
     let fetchHits = 0;
@@ -2668,7 +2715,7 @@ test('15) One-click Thought Diagnostics: all states, 5s bounded timeout, strict 
 });
 
 test('16) Red-team #229 regressions: full secret redaction (URL-encoded/Base64/env/osCfg/socks4), diagnose body cancel on 200/404/405 & zero-ReDoS whitespace slicing', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt229-'));
+  const tmpDir = mkRealTempDir('prism-rt229-');
   try {
     const customApiKey = 'gw_secret+token/99=end';
     const encApiKey = encodeURIComponent(customApiKey);
@@ -2886,7 +2933,13 @@ test('16) Red-team #229 regressions: full secret redaction (URL-encoded/Base64/e
     const t0 = Date.now();
     cApi.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand', language: 'zh-CN', translateTitles: true });
     cApi.scanImmediate();
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(
+      () =>
+        paddedTitle.textContent === '  优化项目性能  ' &&
+        Boolean(panel.querySelector('.ag-prism-thought-error-text')),
+      3000,
+      15
+    );
     const elapsed = Date.now() - t0;
     assert.ok(elapsed < 1000, `Zero-ReDoS title scan must stay linear & fast (got ${elapsed}ms)`);
     assert.equal(paddedTitle.textContent, '  优化项目性能  ', 'Zero-regex slicing must preserve leading & trailing whitespace');
@@ -2903,7 +2956,7 @@ test('16) Red-team #229 regressions: full secret redaction (URL-encoded/Base64/e
 });
 
 test('17) Red-team #230 regressions: sidebarStudio attr, breadcrumb last-segment-only, sidebar primary-title-only, unloaded diagnose & late get-cache race', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-rt230-'));
+  const tmpDir = mkRealTempDir('prism-rt230-');
   try {
     // A) #230 [P1-5]: data-ag-prism-sidebar-studio attr (without W.__agPrism), multi-segment breadcrumbs & sidebar primary title only
     const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
@@ -2998,7 +3051,14 @@ test('17) Red-team #230 regressions: sidebarStudio attr, breadcrumb last-segment
     api.sync({ thoughtTranslate: 'machine', thoughtTrigger: 'expand', language: 'zh-CN' });
     api.setTranslateTitles(true);
     api.scanImmediate();
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(
+      () =>
+        bcSeg3.textContent === '[译] Fix login redirect flow' &&
+        sbPrimary.textContent === '[译] Optimize project performance' &&
+        histTitle.textContent === '[译] Debug memory leak in daemon',
+      3000,
+      15
+    );
 
     assert.equal(sbStudioTitle.textContent, 'Sidebar Studio duplicate row', 'data-ag-prism-sidebar-studio="on" must exclude .ag-prism-sb-* rows');
     assert.equal(singleBcSeg.textContent, 'Client Portal', 'Single-segment breadcrumb workspace name must never be translated');
@@ -3051,7 +3111,7 @@ test('17) Red-team #230 regressions: sidebarStudio attr, breadcrumb last-segment
     raceApi.setTranslateTitles(true);
     raceApi.setTranslateToolSummaries(true);
     raceApi.scanImmediate();
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(() => raceTitle.textContent === '[译] Refactor proxy timeout handling', 3000, 15);
     assert.equal(raceTitle.textContent, '[译] Refactor proxy timeout handling');
 
     // Now stale get-cache response arrives with old false values
@@ -3169,7 +3229,7 @@ test('18) Red-team #256 [P1 #7]: composeAbortSignal uses managed ref-d timeout a
   assert.ok(managedFnMatch, 'createManagedTimeoutSignal must exist');
   assert.equal(managedFnMatch[0].includes('.unref('), false, 'createManagedTimeoutSignal must keep ref-d timer (never call timer.unref())');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-managed-abort-'));
+  const tmpDir = mkRealTempDir('prism-managed-abort-');
   const origSetTimeout = globalThis.setTimeout;
   const origClearTimeout = globalThis.clearTimeout;
   const activeTimers = new Map();

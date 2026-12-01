@@ -620,12 +620,15 @@ test('OmniServer /sandbox/ enforces strict opaque-origin CSP on .html/.htm and /
     );
   }
 
-  // /viewer accepts all 8 locales + yue compatibility and falls back invalid locales to zh-CN
-  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
+  // /viewer accepts all 9 locales, migrates legacy yue -> zh-CN, and falls back invalid locales to zh-CN
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const res = await httpGetRaw(`${info.baseUrl}/viewer?token=${info.token}&kind=mermaid&lang=${encodeURIComponent(lang)}`);
     assert.equal(res.statusCode, 200);
     assert.ok(res.text.includes(`<html lang="${lang}"`), `/viewer must preserve lang="${lang}"`);
   }
+  const legacyYueRes = await httpGetRaw(`${info.baseUrl}/viewer?token=${info.token}&kind=mermaid&lang=yue`);
+  assert.equal(legacyYueRes.statusCode, 200);
+  assert.ok(legacyYueRes.text.includes('<html lang="zh-CN"'), '/viewer must migrate legacy lang="yue" to zh-CN');
   const fallbackRes = await httpGetRaw(`${info.baseUrl}/viewer?token=${info.token}&kind=mermaid&lang=xx-INVALID`);
   assert.equal(fallbackRes.statusCode, 200);
   assert.ok(fallbackRes.text.includes('<html lang="zh-CN"'));

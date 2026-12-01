@@ -12,13 +12,18 @@ const ROOT = path.resolve(__dirname, '..');
 
 const rippleCore = require(path.join(ROOT, 'ripple-core.js'));
 
-test('165Hz beat-frequency aliasing fix: nebulaFrameMs <= 30 keeps every 36.36ms WebGL2 idle frame uploading smoothly', () => {
+test('165Hz smooth GPU draw + 500ms idle texture upload throttling (-94% idle CPU/VRAM upload, immediate wave upload)', () => {
   assert.ok(
     rippleCore.RIPPLE.nebulaFrameMs > 15 && rippleCore.RIPPLE.nebulaFrameMs <= 30,
     `Expected nebulaFrameMs in (15, 30], got ${rippleCore.RIPPLE.nebulaFrameMs}`
   );
+  assert.ok(
+    rippleCore.RIPPLE.idleUploadMs >= 450,
+    `Expected idleUploadMs >= 450ms for -94% idle upload throttle, got ${rippleCore.RIPPLE.idleUploadMs}`
+  );
 
   let uploads = 0;
+  let draws = 0;
   const gl = {
     VERTEX_SHADER: 35633, FRAGMENT_SHADER: 35632, COMPILE_STATUS: 35713, LINK_STATUS: 35714,
     COLOR_BUFFER_BIT: 16384, TRIANGLES: 4, TEXTURE_2D: 3553, TEXTURE0: 33984, TEXTURE1: 33985,
@@ -32,7 +37,7 @@ test('165Hz beat-frequency aliasing fix: nebulaFrameMs <= 30 keeps every 36.36ms
     deleteTexture() {}, activeTexture() {}, bindTexture() {}, texParameteri() {}, texStorage2D() {},
     texImage2D() {}, texSubImage2D() { uploads += 1; }, viewport() {},
     uniform1i() {}, uniform1f() {}, uniform2f() {}, uniform3f() {}, uniform4f() {},
-    clearColor() {}, clear() {}, drawArrays() {}, getExtension: () => null,
+    clearColor() {}, clear() {}, drawArrays() { draws += 1; }, getExtension: () => null,
   };
   const atlasCtx = { setTransform() {}, clearRect() {}, fillText() {}, font: '', fillStyle: '', textAlign: '', textBaseline: '' };
   const canvas = {
@@ -48,11 +53,19 @@ test('165Hz beat-frequency aliasing fix: nebulaFrameMs <= 30 keeps every 36.36ms
   let t = 1000;
   field.draw(t, pal, false);
   const baseUploads = uploads;
+  const baseDraws = draws;
   for (let i = 0; i < 10; i++) {
     t += 36.36;
     field.draw(t, pal, false);
   }
-  assert.equal(uploads - baseUploads, 10, 'Every 36.36ms frame at 165Hz must upload without beat-frequency frame skipping');
+  assert.equal(draws - baseDraws, 10, 'Every 36.36ms GPU frame at 165Hz must still draw smoothly via shader analytic breath/cloud');
+  assert.ok(uploads - baseUploads <= 1, `Expected <= 1 idle texSubImage2D across 363ms, got ${uploads - baseUploads}`);
+
+  // Disturbing a wave must immediately upload cell texture on the very next frame
+  waves.disturb(10, 5);
+  const preWaveUploads = uploads;
+  field.draw(t + 16, pal, false);
+  assert.equal(uploads - preWaveUploads, 1, 'Active wave frame must immediately upload cell texture');
   field.dispose();
 });
 
@@ -172,5 +185,63 @@ test('home-ripple-host pause-safe clock prevents time-teleport on wake and smoot
   const glowAfterWake = glowTimestamps[glowTimestamps.length - 1];
   assert.ok(tsAfterWake - tsBeforeSleep <= 20, `Glyph field animation clock must not teleport on wake (delta=${tsAfterWake - tsBeforeSleep}ms)`);
   assert.ok(glowAfterWake - glowBeforeSleep <= 20, `Horizon glow animation clock must not teleport on wake (delta=${glowAfterWake - glowBeforeSleep}ms)`);
+  ctl.unmount();
+});
+
+test('home-ripple-host wake() stays idempotent when paused/reduced-motion while already sleeping (0 attribute flip)', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8');
+  let attrChanges = 0;
+  let reduced = false;
+  const hostAttrs = new Map();
+  const makeHostEl = () => ({
+    style: {}, isConnected: true, className: '', children: [],
+    setAttribute(k, v) { if (hostAttrs.get(k) !== String(v)) { hostAttrs.set(k, String(v)); attrChanges += 1; } },
+    getAttribute(k) { return hostAttrs.has(k) ? hostAttrs.get(k) : null; },
+    hasAttribute(k) { return hostAttrs.has(k); },
+    removeAttribute(k) { if (hostAttrs.delete(k)) attrChanges += 1; },
+    appendChild(c) { this.children.push(c); return c; },
+    insertBefore(c) { this.children.unshift(c); return c; },
+    remove() { this.isConnected = false; },
+  });
+  const fakeCanvas = { width: 800, height: 400, style: {}, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }), getContext: () => null, getAttribute: () => null, setAttribute() {}, removeAttribute() {} };
+  const fakeHome = { isConnected: true, style: {}, clientWidth: 800, clientHeight: 400, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }), insertBefore() {}, appendChild() {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null, getAttribute: () => null, setAttribute() {}, removeAttribute() {} };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: { getAttribute: () => null, classList: { contains: () => false } },
+    body: { classList: { contains: () => false } },
+    createElement: (tag) => (tag === 'canvas' ? { ...fakeCanvas } : makeHostEl()),
+    querySelector: (sel) => (sel.includes('agy-home') ? fakeHome : null),
+    querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+  };
+  const rafs = [];
+  const sb = {
+    window: null, document: fakeDoc, performance: { now: () => 1000 },
+    requestAnimationFrame: (cb) => { rafs.push(cb); return rafs.length; },
+    cancelAnimationFrame() {},
+    getComputedStyle: () => ({ color: '#fff', backgroundColor: '#000', fontFamily: 'monospace', getPropertyValue: () => '' }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    setTimeout: () => 0, clearTimeout() {}, Math, Number, String, Boolean, Array, Object, Map, Set,
+  };
+  sb.window = sb; sb.globalThis = sb;
+  vm.runInNewContext(src, sb);
+  const ctl = sb.__agPrismHomeRippleHost.createHomeRippleController({
+    rippleCore: {
+      RIPPLE: { cellWidth: 16, cellHeight: 24 }, parseCssColorToRgb: () => null,
+      createWaveField: () => ({ advance() {}, active: () => false, disturb() {}, skimmer() {} }),
+      createGlyphField: () => ({ mode: '2d', busy: () => false, needsDraw: () => false, draw() {}, invalidate() {}, setCalmZones() {}, dispose() {} }),
+      mountBrandHorizonGlow: () => ({ mode: '2d', resize() {}, draw() {}, clear() {}, invalidate() {}, dispose() {} }),
+    },
+    isDestroyed: () => false, isAllowed: () => true, isDarkTheme: () => true, motionReduced: () => reduced,
+    getMinFrameGapMs: () => 0, getAmbientIntensity: () => 1, getAccentTone: () => 'cobalt',
+    setAttrIfChanged(el, k, v) { if (el.getAttribute(k) !== String(v)) el.setAttribute(k, String(v)); },
+    onPointerPressMascot() {},
+  });
+  ctl.sync(fakeHome);
+  while (rafs.length) rafs.shift()(1016);
+  reduced = true;
+  ctl.getMount().wake();
+  const flipsBefore = attrChanges;
+  for (let i = 0; i < 5; i++) ctl.getMount().wake();
+  assert.equal(attrChanges, flipsBefore, 'repeated wake() while paused/sleeping must perform 0 data-ripple-sleep attribute flips');
   ctl.unmount();
 });

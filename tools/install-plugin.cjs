@@ -16,11 +16,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const zlib = require("node:zlib");
-const { spawnBreakawayNodeProcess, isPidAlive } = require("./patch-asar.cjs");
+const { spawnBreakawayNodeProcess, isPidAlive } = require("../src/platform/process-probe.cjs");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const {
+  PLUGIN_VERSION,
   SYNC_ROOT_FILES,
+  SYNC_SUBDIRS,
   readPidFromLockFile,
   isExpectedDaemonProcess,
   ensureAntigravityShortcutsCdpFlag,
@@ -28,6 +30,17 @@ const {
   detectRunningAntigravityHostSync,
   recordRelaunchPromptState,
 } = require(path.join(ROOT_DIR, "cdp.js"));
+const im = require(path.join(ROOT_DIR, "src", "platform", "install-manifest.cjs"));
+const repoSync = require(path.join(ROOT_DIR, "src", "platform", "repo-sync.cjs"));
+const { formatInstallSelfCheckSummaryLocalized } = require(path.join(ROOT_DIR, "src", "utils", "install-summary-i18n.cjs"));
+
+function resolveDefaultPluginVersion(sourceDir = ROOT_DIR) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(sourceDir || ROOT_DIR, "package.json"), "utf8"));
+    if (pkg && typeof pkg.version === "string" && pkg.version.trim()) return pkg.version.trim();
+  } catch {}
+  return PLUGIN_VERSION || "1.0.9-beta.2";
+}
 
 function isAutomatedTestRuntime() {
   if (process.env.NODE_ENV === "test") return true;
@@ -379,57 +392,6 @@ function atomicWriteFileSync(filePath, content, options = {}) {
   }
 }
 
-function safeCopyFileNoSymlink(src, dst) {
-  const srcStat = assertNotSymbolicLink(src, "source");
-  if (!srcStat || !srcStat.isFile()) {
-    throw new Error(`Refusing non-regular source file: ${src}`);
-  }
-  assertNotSymbolicLink(dst, "destination");
-  const dstDir = path.dirname(dst);
-  assertNotSymbolicLink(dstDir, "destination directory");
-  fs.mkdirSync(dstDir, { recursive: true });
-  assertNotSymbolicLink(dstDir, "destination directory");
-
-  let lastErr = null;
-  for (let attempt = 0; attempt <= FS_RETRY_BACKOFFS_MS.length; attempt++) {
-    assertNotSymbolicLink(dst, "destination");
-    clearReadOnlyIfRegularFile(dst, "destination");
-    try {
-      fs.copyFileSync(src, dst);
-      return;
-    } catch (err) {
-      if (!isTransientFsError(err)) {
-        throw err;
-      }
-      // 遇 Windows 共享读取占用时回退临时文件原子重命名替换
-      const tmpPath = `${dst}.tmp.${process.pid}.${crypto.randomBytes(6).toString("hex")}`;
-      try {
-        fs.copyFileSync(src, tmpPath, fs.constants.COPYFILE_EXCL);
-        assertNotSymbolicLink(dst, "destination");
-        clearReadOnlyIfRegularFile(dst, "destination");
-        fs.renameSync(tmpPath, dst);
-        return;
-      } catch (fallbackErr) {
-        try {
-          fs.unlinkSync(tmpPath);
-        } catch {}
-        lastErr = fallbackErr || err;
-        if (attempt < FS_RETRY_BACKOFFS_MS.length) {
-          sleepSync(FS_RETRY_BACKOFFS_MS[attempt]);
-        }
-      }
-    }
-  }
-  if (lastErr) {
-    const wrapped = new Error(
-      `Failed to copy "${dst}" (${lastErr.code || lastErr.message}); file may be locked by Antigravity or antivirus software`
-    );
-    wrapped.code = lastErr.code;
-    wrapped.cause = lastErr;
-    throw wrapped;
-  }
-}
-
 function syncHostPluginRegistry(configDir, enable) {
   if (!configDir) return false;
   const hostConfigPath = path.join(configDir, "config.json");
@@ -613,9 +575,11 @@ function normalizeMacosAntigravityAppPath(rawPath) {
   return normalized.toLowerCase().endsWith(".app") ? normalized : fallback;
 }
 
-function generateMacosLauncherInfoPlist(version = "1.0.8-beta.3") {
-  const safeShort = escapeXmlText(version || "1.0.8-beta.3");
-  const numericMatch = String(version || "1.0.8-beta.3").match(/^\d+(?:\.\d+){0,2}/);
+function generateMacosLauncherInfoPlist(version = resolveDefaultPluginVersion()) {
+  const fallbackVer = resolveDefaultPluginVersion();
+  const resolvedVer = version || fallbackVer;
+  const safeShort = escapeXmlText(resolvedVer);
+  const numericMatch = String(resolvedVer).match(/^\d+(?:\.\d+){0,2}/);
   const safeBundleVer = escapeXmlText(numericMatch ? numericMatch[0] : "1.0.8");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -682,7 +646,18 @@ function generateMacosLauncherScript(targetApp = "/Applications/Antigravity.app"
     "",
     'TARGET_APP="$(resolve_target_app || true)"',
     'if [ -z "$TARGET_APP" ]; then',
-    "  NOT_FOUND_MSG=\"$(printf 'Antigravity.app was not found in /Applications or ~/Applications.\\n\\n未在 /Applications 或 ~/Applications 中找到 Antigravity.app。')\"",
+    '  LOCALE_HINT="${AG_PRISM_LANG:-${LC_ALL:-${LANG:-}}}"',
+    '  if [ -z "$LOCALE_HINT" ]; then',
+    "    LOCALE_HINT=\"$(/usr/bin/defaults read -g AppleLanguages 2>/dev/null | /usr/bin/head -n 3 | /usr/bin/tr '\\n' ' ' || true)\"",
+    "  fi",
+    '  case "$LOCALE_HINT" in',
+    "    *zh*|*ZH*|*cn*|*CN*)",
+    "      NOT_FOUND_MSG=\"$(printf '未在 /Applications 或 ~/Applications 中找到 Antigravity.app。')\"",
+    "      ;;",
+    "    *)",
+    "      NOT_FOUND_MSG=\"$(printf 'Antigravity.app was not found in /Applications or ~/Applications.')\"",
+    "      ;;",
+    "  esac",
     '  /usr/bin/osascript - "$NOT_FOUND_MSG" <<\'APPLESCRIPT\' >/dev/null 2>&1 || true',
     "on run argv",
     '  display dialog (item 1 of argv) with title "Antigravity Prism" buttons {"OK"} default button "OK"',
@@ -915,12 +890,7 @@ function createMacosLosslessLauncher(opts = {}) {
 
   let version = opts.version || "";
   if (!version) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(opts.sourceDir || ROOT_DIR, "package.json"), "utf8"));
-      version = pkg?.version || "1.0.8-beta.3";
-    } catch {
-      version = "1.0.8-beta.3";
-    }
+    version = resolveDefaultPluginVersion(opts.sourceDir || ROOT_DIR);
   }
   const targetApp = normalizeMacosAntigravityAppPath(opts.targetApp || "/Applications/Antigravity.app");
   const plistPath = path.join(contentsDir, "Info.plist");
@@ -1166,9 +1136,10 @@ function resolveLinuxLauncherTargetExe(opts = {}) {
   return "antigravity";
 }
 
-function generateLinuxLauncherDesktop({ targetExe = "antigravity", iconPath = "obsidian-prism", version = "1.0.8-beta.3" } = {}) {
+function generateLinuxLauncherDesktop({ targetExe = "antigravity", iconPath = "obsidian-prism", version = resolveDefaultPluginVersion() } = {}) {
   const safeIcon = String(iconPath || "obsidian-prism").replace(/[\r\n]+/g, "").trim() || "obsidian-prism";
-  const safeVersion = String(version || "1.0.8-beta.3").replace(/[\r\n]+/g, "").trim() || "1.0.8-beta.3";
+  const fallbackVer = resolveDefaultPluginVersion();
+  const safeVersion = String(version || fallbackVer).replace(/[\r\n]+/g, "").trim() || fallbackVer;
   const execToken = formatDesktopExecArg(targetExe);
   return [
     "[Desktop Entry]",
@@ -1223,12 +1194,7 @@ function createLinuxLosslessLauncher(opts = {}) {
 
   let version = opts.version || "";
   if (!version) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(opts.sourceDir || ROOT_DIR, "package.json"), "utf8"));
-      version = pkg?.version || "1.0.8-beta.3";
-    } catch {
-      version = "1.0.8-beta.3";
-    }
+    version = resolveDefaultPluginVersion(opts.sourceDir || ROOT_DIR);
   }
 
   let iconWritten = false;
@@ -1315,48 +1281,65 @@ function removeLinuxLosslessLauncher(opts = {}) {
   };
 }
 
-const DIRS_TO_SYNC = [
-  "assets",
-  "vendor",
-  "sidecars",
-];
+const DIRS_TO_SYNC = ["assets", "src", "vendor", "sidecars"];
 
-function shouldSkipSyncEntry(name) {
-  if (name === "__pycache__" || name === ".DS_Store" || name === ".daemon.pid") return true;
-  if (/^\.ru-part-\d+\.json$/i.test(name)) return true;
-  const lower = String(name || "").toLowerCase();
-  if (lower.endsWith(".log") || lower.endsWith(".tmp")) return true;
-  if (/\.tmp\.[a-z0-9._-]+$/i.test(name)) return true;
-  return false;
-}
+function copyDirRecursiveSync(srcDir, dstDir, relPrefix = "", prot = im.PROTECTED_USER_PATHS, opts = null) {
+  const st = assertNotSymbolicLink(srcDir, "source directory");
+  if (!st) return 0;
+  if (!st.isDirectory()) throw new Error(`Refusing non-directory source: ${srcDir}`);
+  const dstSt = assertNotSymbolicLink(dstDir, "destination directory");
+  if (dstSt && !dstSt.isDirectory()) throw new Error(`Refusing non-directory destination: ${dstDir}`);
 
-function copyDirRecursiveSync(srcDir, dstDir) {
-  const srcStat = assertNotSymbolicLink(srcDir, "source directory");
-  if (!srcStat) return 0;
-  if (!srcStat.isDirectory()) {
-    throw new Error(`Refusing non-directory source: ${srcDir}`);
-  }
-  assertNotSymbolicLink(dstDir, "destination directory");
-  fs.mkdirSync(dstDir, { recursive: true });
-  assertNotSymbolicLink(dstDir, "destination directory");
-  let copied = 0;
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    if (shouldSkipSyncEntry(entry.name)) continue;
-    const srcPath = path.join(srcDir, entry.name);
-    const dstPath = path.join(dstDir, entry.name);
-    if (entry.isSymbolicLink()) {
-      throw new Error(`Refusing symbolic link entry: ${srcPath}`);
+  const mergedProt = im.mergeProtectedUserPaths(Array.isArray(prot) ? prot : []);
+  const normPrefix = String(relPrefix || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  const stagedEntries = [];
+  const extraProtectedForTarget = [...mergedProt];
+
+  const collect = (curSrc, curDst, subPrefix) => {
+    for (const e of fs.readdirSync(curSrc, { withFileTypes: true })) {
+      const subRel = subPrefix ? `${subPrefix}/${e.name}` : e.name;
+      const checkRel = normPrefix ? `${normPrefix}/${subRel}` : subRel;
+      if (im.shouldExcludeSyncRelPath(checkRel) || im.shouldExcludeSyncRelPath(subRel)) continue;
+      const s = path.join(curSrc, e.name);
+      const d = path.join(curDst, e.name);
+      if (e.isSymbolicLink()) throw new Error(`Refusing symbolic link entry: ${s}`);
+      const es = assertNotSymbolicLink(s, "source");
+      assertNotSymbolicLink(d, "destination");
+      if (im.isProtectedUserPath(checkRel, mergedProt) || im.isProtectedUserPath(subRel, mergedProt)) {
+        extraProtectedForTarget.push(subRel);
+        continue;
+      }
+      if (e.isDirectory() || (es && es.isDirectory())) {
+        collect(s, d, subRel);
+      } else if (e.isFile() || (es && es.isFile())) {
+        stagedEntries.push({ path: subRel, scope: "plugin", data: fs.readFileSync(s) });
+      }
     }
-    const entryStat = assertNotSymbolicLink(srcPath, "source");
-    assertNotSymbolicLink(dstPath, "destination");
-    if (entry.isDirectory() || (entryStat && entryStat.isDirectory())) {
-      copied += copyDirRecursiveSync(srcPath, dstPath);
-    } else if (entry.isFile() || (entryStat && entryStat.isFile())) {
-      safeCopyFileNoSymlink(srcPath, dstPath);
-      copied += 1;
-    }
+  };
+
+  collect(srcDir, dstDir, "");
+
+  if (stagedEntries.length === 0) {
+    fs.mkdirSync(dstDir, { recursive: true });
+    assertNotSymbolicLink(dstDir, "destination directory");
+    return 0;
   }
-  return copied;
+
+  const txManifest = im.buildInstallManifest({
+    version: resolveDefaultPluginVersion(ROOT_DIR),
+    entries: stagedEntries,
+    obsoletePaths: opts && Array.isArray(opts.obsoletePaths) ? opts.obsoletePaths : [],
+    extraProtectedPaths: extraProtectedForTarget,
+  });
+  const res = im.applyManifestAtomicUpgrade({
+    targetDir: dstDir,
+    stagedFiles: stagedEntries,
+    manifest: txManifest,
+    scope: "plugin",
+    allowSeedProtected: false,
+    _testHooks: opts && typeof opts === "object" ? opts._testHooks || null : null,
+  });
+  return res.appliedFiles.length;
 }
 
 const DAEMON_STOP_POLL_MS = 30;
@@ -1535,25 +1518,12 @@ async function installPlugin(opts = {}) {
 
   const stoppedOldPid = await stopExistingDaemonInDir(targetDir, opts.daemonStopOpts);
 
-  let copiedFiles = 0;
-  const missingOptional = [];
-  for (const rel of ROOT_FILES_TO_SYNC) {
-    const src = path.join(sourceDir, rel);
-    const dst = path.join(targetDir, rel);
-    const srcStat = assertNotSymbolicLink(src, "source");
-    if (srcStat) {
-      safeCopyFileNoSymlink(src, dst);
-      copiedFiles += 1;
-    } else {
-      missingOptional.push(rel);
-    }
-  }
-
-  for (const dirName of DIRS_TO_SYNC) {
-    const srcSub = path.join(sourceDir, dirName);
-    const dstSub = path.join(targetDir, dirName);
-    copiedFiles += copyDirRecursiveSync(srcSub, dstSub);
-  }
+  const { copiedFiles: syncedCount, missingOptional } = repoSync.syncPluginDirWithManifest({
+    sourceDir, targetDir, rootFiles: ROOT_FILES_TO_SYNC,
+    dirs: Array.isArray(SYNC_SUBDIRS) && SYNC_SUBDIRS.length > 0 ? SYNC_SUBDIRS : DIRS_TO_SYNC,
+    assertNotSymlink: assertNotSymbolicLink, _testHooks: opts._atomicTestHooks || null,
+  });
+  let copiedFiles = syncedCount;
 
   // Record linked Git repository metadata so Sidecar can inspect/pull source repo
   const repoMetaPath = path.join(targetDir, "repo-meta.json");
@@ -1978,41 +1948,24 @@ async function uninstallPlugin(opts = {}) {
 
   syncHostPluginRegistry(hostConfigDir, false);
 
-  if (fs.existsSync(targetDir)) {
-    const tStat = assertNotSymbolicLink(targetDir, "target directory");
-    if (tStat) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
-    }
+  if (fs.existsSync(targetDir) && assertNotSymbolicLink(targetDir, "target directory")) {
+    if (!purgeData && repoSync.hasUserOwnedAssetsInDir(targetDir)) repoSync.removeManagedFilesKeepingUserAssets(targetDir);
+    else fs.rmSync(targetDir, { recursive: true, force: true });
   }
-
   let cleanedLegacyPluginDir = false;
   if (legacyDir && !isProtectedUserDataPath(legacyDir)) {
     try {
       const legStat = assertNotSymbolicLink(legacyDir, "legacy plugin directory");
-      if (legStat && legStat.isDirectory()) {
-        fs.rmSync(legacyDir, { recursive: true, force: true });
-        cleanedLegacyPluginDir = !fs.existsSync(legacyDir);
-      }
+      if (legStat && legStat.isDirectory()) { fs.rmSync(legacyDir, { recursive: true, force: true }); cleanedLegacyPluginDir = !fs.existsSync(legacyDir); }
     } catch {}
   }
-
   const purgedPaths = [];
   if (purgeData) {
     if (hostConfigDir) {
       try {
         assertNotSymbolicLink(hostConfigDir, "host config directory");
-        const exactFiles = [
-          "obsidian-prism-config.backup.json",
-          "obsidian-prism-thought.json",
-          "obsidian-prism-thought-cache.json",
-          "obsidian-prism-usage-rollup-cache.json",
-          "obsidian-prism-storage-guard-state.json",
-          "obsidian-prism-sidebar.json",
-          "obsidian-prism-sidebar.json.lock",
-          "obsidian-prism-wallpaper.json",
-          "obsidian-prism-suggester.json",
-        ];
-        for (const name of exactFiles) {
+        // PURGE_DATA_FILES (includes obsidian-prism-storage-guard-state.json)
+        for (const name of im.PURGE_DATA_FILES) {
           const fp = path.join(hostConfigDir, name);
           if (safeUnlinkNoSymlink(fp, name)) purgedPaths.push(fp);
         }
@@ -2193,69 +2146,11 @@ function getPluginInstallStatus(opts = {}) {
   };
 }
 
-function formatInstallSelfCheckSummary(res) {
-  const sc = (res && res.selfCheck) || {};
-  const daemonAlive = Boolean(res?.daemon?.pidVerified || res?.daemon?.started);
-  const patchedCount = Array.isArray(res?.shortcuts?.patched) ? res.shortcuts.patched.length : 0;
-  const alreadySetCount = Array.isArray(res?.shortcuts?.alreadySet) ? res.shortcuts.alreadySet.length : 0;
-  const skippedCount = Array.isArray(res?.shortcuts?.skipped) ? res.shortcuts.skipped.length : 0;
-  const shadowCount = Array.isArray(res?.shortcuts?.shadowCreated) ? res.shortcuts.shadowCreated.length : 0;
-  const attachedCount = Array.isArray(res?.live?.attachedPages) ? res.live.attachedPages.length : 0;
-  const thoughtMode = sc.thoughtTranslateMode || "off";
-  const isLinuxLauncher = Boolean(res?.launcher?.desktopPath);
-  const launcherPath = res?.launcher?.desktopPath || res?.launcher?.appPath || null;
-  const lines = [
-    "",
-    "================ Obsidian Prism 安装自检摘要 / Self-Check Summary ================",
-    `[中文] 插件目录: ${res?.targetDir || getDefaultPluginTargetDir()}`,
-    `[中文] 后台守护: ${daemonAlive ? "运行中 (PID " + (res?.daemon?.pid || "?") + ")" : "未启动"} | 已连接窗口: ${attachedCount} | 思考翻译模块: ${sc.hasThoughtTranslator ? "已就绪" : "缺失"} | 壁纸通道(Ch7): ${sc.hasWallpaperChannel ? "已就绪" : "缺失"} | 独立Watcher: ${sc.watcherInstalled ? "已安装" : "未安装(原生Sidecar/源码模式)"}`,
-    `[中文] 快捷方式 --remote-debugging-port=0: 本次新补齐 ${patchedCount} 个，已就绪 ${alreadySetCount} 个${shadowCount > 0 ? `（含 ${shadowCount} 个 XDG 影子覆写，零 root 权限，卸载自动撤回）` : ""}${skippedCount > 0 ? `，权限不足跳过 ${skippedCount} 个（系统目录需管理员权限或安全拦截）` : ""}。`,
-    ...(res?.registrySynced === false
-      ? ["[中文] 提示: 未能自动写入 ~/.gemini/config/config.json（目标可能为符号链接或只读），请确认 plugins[\"obsidian-prism\"].enabled 为 true。"]
-      : []),
-    ...(res?.shortcuts?.error
-      ? [`[中文] 快捷方式维护提示（非致命）: ${res.shortcuts.error}`]
-      : []),
-    ...(res?.launcher?.created && launcherPath
-      ? [
-          isLinuxLauncher
-            ? `[中文] Linux 无损桌面启动器已就绪: ${launcherPath}（可从应用菜单一键带参启动，零修改 Antigravity 本体与 app.asar）。`
-            : `[中文] macOS 无损启动器已就绪: ${launcherPath}（可拖进 Dock 一键带参启动，零修改 Antigravity.app 本体）。`,
-        ]
-      : []),
-    ...(res?.launcher?.error
-      ? [`[中文] ${isLinuxLauncher ? "Linux" : "macOS"} 无损启动器提示（非致命）: ${res.launcher.error}`]
-      : []),
-    thoughtMode === "off"
-      ? "[中文] 提示: 思考过程翻译默认处于关闭态 (off, 0 B 注入)，请打开 Antigravity「设置 -> 外观 -> Obsidian Prism」手动开启「机器翻译」或「AI 流式转译」。"
-      : `[中文] 思考过程翻译当前模式: ${thoughtMode}（如翻译异常，可在设置卡片点击「一键诊断」排查）。`,
-    sc.bareAntigravityRunning || sc.needsHostRelaunch
-      ? "[中文] 重要提醒: 检测到当前 Antigravity 为无调试端口裸启实例（常见于客户端在线更新后），请关闭并通过已修补的桌面/应用菜单快捷方式重新打开 Antigravity 一次即可自动激活！"
-      : "[中文] 当前未检测到裸启冲突；随时可运行 `node tools/install-plugin.cjs --status` 复核插件状态。",
-    `[EN] Plugin Dir: ${res?.targetDir || getDefaultPluginTargetDir()}`,
-    `[EN] Daemon: ${daemonAlive ? "alive (PID " + (res?.daemon?.pid || "?") + ")" : "stopped"} | Attached Windows: ${attachedCount} | ThoughtTranslator: ${sc.hasThoughtTranslator ? "ready" : "missing"} | Wallpaper(Ch7): ${sc.hasWallpaperChannel ? "ready" : "missing"} | Watcher: ${sc.watcherInstalled ? "installed" : "not-installed"}`,
-    ...(shadowCount > 0
-      ? [`[EN] XDG Shadow Override: created ${shadowCount} user-level override(s) in ~/.local/share/applications (rootless, fully reverted on uninstall).`]
-      : []),
-    thoughtMode === "off"
-      ? "[EN] Note: Thought Translator is OFF by default (0 B injected). Enable Machine or AI streaming mode in Settings -> Appearance -> Obsidian Prism."
-      : `[EN] Thought Translator mode: ${thoughtMode} (use the 1-click Diagnose bar in Settings if translation fails).`,
-    sc.bareAntigravityRunning || sc.needsHostRelaunch
-      ? "[EN] Action Required: Antigravity is currently running bare without --remote-debugging-port=0 (common after an in-app update). Close and relaunch Antigravity once via a patched shortcut or launcher to activate."
-      : "[EN] Status healthy. Run `node tools/install-plugin.cjs --status` anytime to verify.",
-    ...(res?.launcher?.created && launcherPath
-      ? [
-          isLinuxLauncher
-            ? `[EN] Linux lossless launcher ready: ${launcherPath} (1-click XDG launch without modifying Antigravity or app.asar).`
-            : `[EN] macOS lossless launcher ready: ${launcherPath} (pin to Dock for 1-click launch without modifying Antigravity.app).`,
-        ]
-      : []),
-    ...(res?.launcher?.error
-      ? [`[EN] ${isLinuxLauncher ? "Linux" : "macOS"} launcher note (non-fatal): ${res.launcher.error}`]
-      : []),
-    "==================================================================================",
-  ];
-  return lines.join("\n");
+function formatInstallSelfCheckSummary(res, opts = {}) {
+  return formatInstallSelfCheckSummaryLocalized(res, {
+    ...opts,
+    defaultTargetDir: getDefaultPluginTargetDir(),
+  });
 }
 
 function parseCliArgs(argv) {
@@ -2271,9 +2166,14 @@ function parseCliArgs(argv) {
   let createLauncher = undefined;
   let launcherDir = null;
   let targetExe = null;
+  let lang = null;
+  const unknownArgs = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === "--install") action = "install";
+    if (a === "--help" || a === "-h") {
+      action = "help";
+      break;
+    } else if (a === "--install") action = "install";
     else if (a === "--uninstall") action = "uninstall";
     else if (a === "--status") action = "status";
     else if (a === "--no-daemon") noDaemon = true;
@@ -2287,10 +2187,15 @@ function parseCliArgs(argv) {
     else if (a === "--launcher-dir" && args[i + 1]) launcherDir = args[++i];
     else if (a === "--target-exe" && args[i + 1]) targetExe = args[++i];
     else if (a === "--target" && args[i + 1]) targetDir = args[++i];
+    else if (a === "--lang" && args[i + 1]) lang = args[++i];
+    else if (a.startsWith("--lang=") && a.length > 7) lang = a.slice(7);
     else if (a === "--cdp-port" && args[i + 1]) cdpPort = parseInt(args[++i], 10);
+    else unknownArgs.push(a);
   }
+  if (action !== "help" && unknownArgs.length > 0) action = "unknown";
   return {
     action,
+    unknownArgs,
     targetDir,
     noDaemon,
     noCdp,
@@ -2301,11 +2206,24 @@ function parseCliArgs(argv) {
     createLauncher,
     launcherDir,
     targetExe,
+    lang,
   };
 }
 
+const CLI_USAGE =
+  "Usage: node tools/install-plugin.cjs [--install | --uninstall | --status | --help]\n" +
+  "Options: --target <dir> --no-daemon --no-cdp --cdp-port <port> --no-shortcuts --purge-data --create-launcher|--no-launcher --lang <code>";
+
 if (require.main === module) {
   const cli = parseCliArgs(process.argv);
+  if (cli.action === "help") {
+    console.log(CLI_USAGE);
+    process.exit(0);
+  }
+  if (cli.action === "unknown") {
+    console.error(`Unknown or incomplete argument(s): ${cli.unknownArgs.join(" ")}\n${CLI_USAGE}`);
+    process.exit(1);
+  }
   (async () => {
     if (cli.action === "status") {
       console.log(JSON.stringify(getPluginInstallStatus({ targetDir: cli.targetDir }), null, 2));
@@ -2335,7 +2253,7 @@ if (require.main === module) {
       targetExe: cli.targetExe,
     });
     console.log(JSON.stringify(res, null, 2));
-    console.error(formatInstallSelfCheckSummary(res));
+    console.error(formatInstallSelfCheckSummary(res, { autoLocale: true, lang: cli.lang || undefined }));
   })().catch((err) => {
     console.error("[Obsidian Prism InstallPlugin] Error:", err);
     process.exit(1);

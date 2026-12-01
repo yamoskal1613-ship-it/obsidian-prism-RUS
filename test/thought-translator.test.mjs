@@ -13,6 +13,9 @@ import {
   ThoughtTranslatorService,
   SYSTEM_PROMPTS,
   SYSTEM_PROMPTS_BY_LANG,
+  TOOL_SUMMARY_PROMPTS_BY_LANG,
+  CUSTOM_THOUGHT_BOUNDARY_GUARD,
+  isToolSummaryTranslatable,
   MAX_CONCURRENCY,
   MAX_STREAM_CHARS,
   MAX_STREAM_BYTES,
@@ -38,6 +41,10 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+function mkRealTempDir(prefix) {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+}
 
 async function waitUntil(pred, timeoutMs = 1500, stepMs = 15) {
   const deadline = Date.now() + timeoutMs;
@@ -172,28 +179,30 @@ function createMockDomEnv(extraWindowProps = {}) {
       },
       querySelectorAll(sel) {
         const results = [];
-        const matchNode = (node) => {
+        const parts = String(sel || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const matchSingle = (node, part) => {
           if (!node || node.nodeType !== 1) return false;
-          if (sel.includes('thinking-collapsible-trigger')) {
+          if (part.includes('thinking-collapsible-trigger')) {
             if (node.getAttribute('data-testid') !== 'thinking-collapsible-trigger') return false;
-            if (sel.includes('aria-expanded="true"')) {
+            if (part.includes('aria-expanded="true"')) {
               return node.getAttribute('aria-expanded') === 'true';
             }
             return true;
           }
-          if (sel.includes('.ag-prism-thought-overlay')) {
+          if (part.includes('.ag-prism-thought-overlay')) {
             return node.classList.contains('ag-prism-thought-overlay');
           }
-          const testIdMatch = /^\[data-testid="([^"]+)"\]$/.exec(sel);
-          if (testIdMatch) {
-            return node.getAttribute('data-testid') === testIdMatch[1];
+          const attrMatch = /^\[([a-zA-Z0-9_-]+)="([^"]+)"\]$/.exec(part);
+          if (attrMatch) {
+            return node.getAttribute(attrMatch[1]) === attrMatch[2];
           }
-          const clsMatch = /^\.([A-Za-z0-9_-]+)$/.exec(sel);
+          const clsMatch = /^\.([A-Za-z0-9_-]+)$/.exec(part);
           if (clsMatch) {
             return node.classList.contains(clsMatch[1]);
           }
           return false;
         };
+        const matchNode = (node) => parts.some((p) => matchSingle(node, p));
         const walk = (n) => {
           for (const ch of n.children || []) {
             if (matchNode(ch)) results.push(ch);
@@ -233,7 +242,17 @@ function createMockDomEnv(extraWindowProps = {}) {
       return e;
     },
     createTextNode(txt) {
-      return { nodeType: 3, nodeValue: String(txt), textContent: String(txt) };
+      return {
+        nodeType: 3,
+        isConnected: true,
+        _v: String(txt),
+        get nodeValue() { return this._v; },
+        set nodeValue(v) { this._v = String(v ?? ''); },
+        get data() { return this._v; },
+        set data(v) { this._v = String(v ?? ''); },
+        get textContent() { return this._v; },
+        set textContent(v) { this._v = String(v ?? ''); },
+      };
     },
     querySelectorAll(sel) {
       return rootBody.querySelectorAll(sel);
@@ -290,7 +309,7 @@ test('Open-source defaults use neutral engineering prompts, enforce HTTP(S) URL 
 });
 
 test('Multi-profile CRUD and key masking never expose raw API keys in sanitized payloads', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-cfg-'));
+  const tmpDir = mkRealTempDir('prism-thought-cfg-');
   try {
     const svc = new ThoughtTranslatorService({
       configDir: path.join(tmpDir, 'gemini-cfg'),
@@ -356,7 +375,7 @@ test('Multi-profile CRUD and key masking never expose raw API keys in sanitized 
 });
 
 test('OpenAI /models fetch, testConnection latency, SSE AI stream, and inline-code machine translate work end-to-end', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-net-'));
+  const tmpDir = mkRealTempDir('prism-thought-net-');
   try {
     const encoder = new TextEncoder();
     const mockFetch = async (url, init = {}) => {
@@ -633,7 +652,7 @@ test('Task 2: Allows keyless local Ollama / LM Studio / vLLM with Qwen3 no-think
   const o3Params = buildNoThinkingParams('o3-mini', 'https://api.openai.com/v1');
   assert.equal(o3Params.reasoning_effort, 'low');
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-local-'));
+  const tmpDir = mkRealTempDir('prism-thought-local-');
   try {
     const capturedRequests = [];
     let rejectExtendedOnce = false;
@@ -761,7 +780,7 @@ test('Task 2: Allows keyless local Ollama / LM Studio / vLLM with Qwen3 no-think
 
 test('Task 3: Enforces MAX_CONCURRENCY=3 LIFO/priority semaphore, cancels unstarted tasks, and supports retry & retranslate', async () => {
   assert.equal(MAX_CONCURRENCY, 3);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-queue-'));
+  const tmpDir = mkRealTempDir('prism-thought-queue-');
   try {
     let activeFetches = 0;
     let peakFetches = 0;
@@ -892,7 +911,7 @@ test('Task 3: Enforces MAX_CONCURRENCY=3 LIFO/priority semaphore, cancels unstar
 });
 
 test('Task 4: Supports global bilingual stacked view mode and dual-end cache stats / clear (with daemon-unwired fallback)', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-cache-'));
+  const tmpDir = mkRealTempDir('prism-thought-cache-');
   try {
     const svc = new ThoughtTranslatorService({
       configDir: tmpDir,
@@ -1374,6 +1393,268 @@ test('UX-5 & UX-8 regression: thought-settings-ui supports 8 locales + yue migra
   assert.equal(promptTa.value, 'Imported custom system prompt');
 });
 
+test('Issue #105: clicking a style preset persists it right away so it survives closing and reopening the settings sheet', async () => {
+  const settingsUiSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-settings-ui.js'),
+    'utf8'
+  );
+  const tmpDir = mkRealTempDir('prism-thought-style-');
+  let svc = null;
+  try {
+    // 真实持久化层落在隔离临时配置目录，仅 mock 桥接调用。
+    svc = new ThoughtTranslatorService({ configDir: tmpDir });
+    const saveCalls = [];
+    let holdNextLoad = null;
+    const { doc, rootBody, sandbox } = createMockDomEnv({
+      __agPrismThought: {
+        getViewMode: () => 'immersive',
+        setViewMode: () => {},
+        getLocalCacheStats: () => ({ memEntries: 0 }),
+        getConfig: async () => {
+          const snapshot = svc.getSanitizedConfig();
+          if (holdNextLoad) {
+            const gate = holdNextLoad;
+            holdNextLoad = null;
+            await gate;
+          }
+          return snapshot;
+        },
+        saveConfig: async (input) => {
+          saveCalls.push({ ...input });
+          return svc.saveConfig(input);
+        },
+      },
+    });
+    vm.runInNewContext(settingsUiSrc, sandbox);
+    const uiFactory = sandbox.__agPrismThoughtSettingsUi.createThoughtAiConfigBox;
+
+    // 每次打开设置抽屉都会重新创建配置盒实例。
+    const openSheet = async () => {
+      const cfgUi = uiFactory({
+        mkEl: (tag, cls) => {
+          const e = doc.createElement(tag);
+          if (cls) e.className = cls;
+          return e;
+        },
+        btnClass: 'seg-btn',
+        ui: {},
+        getMode: () => 'ai',
+        runGuardedMut: (fn) => fn(),
+      });
+      rootBody.appendChild(cfgUi.box);
+      await new Promise((r) => setTimeout(r, 30));
+      return cfgUi;
+    };
+    const styleBtn = (root, sid) => {
+      for (const ch of root.children) {
+        if (ch.getAttribute('data-thought-style') === sid) return ch;
+        const hit = styleBtn(ch, sid);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const pressed = (cfgUi) =>
+      ['technical', 'concise', 'custom'].filter((sid) => styleBtn(cfgUi.box, sid).getAttribute('aria-pressed') === 'true');
+
+    // 1) 点击 "concise" 后不点“保存配置”直接关闭重开，仍保持选中且已写入磁盘。
+    const first = await openSheet();
+    assert.deepEqual(pressed(first), ['technical'], 'default preset is technical');
+    styleBtn(first.box, 'concise').dispatchClick();
+    assert.deepEqual(pressed(first), ['concise'], 'clicked preset is highlighted immediately');
+    await new Promise((r) => setTimeout(r, 20));
+    first.box.remove();
+
+    const reopened = await openSheet();
+    assert.deepEqual(
+      pressed(reopened),
+      ['concise'],
+      'a style preset picked before closing the sheet must still be selected when it reopens (#105)'
+    );
+    assert.deepEqual(saveCalls, [{ stylePreset: 'concise' }], 'the click saves only the preset, like the sibling toggles');
+    assert.equal(svc.getSanitizedConfig().stylePreset, 'concise');
+    assert.equal(svc.getSanitizedConfig().styleTag, 'ai_concise', 'translations switch to the concise prompt');
+    const diskCheckSvc = new ThoughtTranslatorService({ configDir: tmpDir });
+    try {
+      assert.equal(
+        diskCheckSvc.getSanitizedConfig().stylePreset,
+        'concise',
+        'preset is written to obsidian-prism-thought.json'
+      );
+    } finally {
+      diskCheckSvc.dispose();
+    }
+
+    // 2) 点击时已在飞行中的 getConfig() 陈旧响应不得回滚刚选中的预设。
+    let releaseLoad;
+    holdNextLoad = new Promise((r) => {
+      releaseLoad = r;
+    });
+    reopened.box.remove();
+    const racing = await openSheet();
+    styleBtn(racing.box, 'technical').dispatchClick();
+    releaseLoad();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(pressed(racing), ['technical'], 'stale get-config response must not clobber the clicked preset');
+    assert.equal(svc.getSanitizedConfig().stylePreset, 'technical');
+
+    // 3) reloadConfig()（JSON 导入路径）仍可清除 dirtyStyle 并同步最新磁盘配置。
+    svc.saveConfig({ stylePreset: 'concise' });
+    await racing.reloadConfig();
+    assert.deepEqual(pressed(racing), ['concise']);
+
+    // 4) "custom" 同样即时落盘；未填写自定义提示词时 styleTag 保持 ai_technical。
+    styleBtn(racing.box, 'custom').dispatchClick();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(svc.getSanitizedConfig().stylePreset, 'custom');
+    assert.equal(svc.getSanitizedConfig().styleTag, 'ai_technical');
+    assert.equal(racing.box.querySelector('[data-testid="thought-custom-prompt"]').parentElement.hidden, false);
+  } finally {
+    svc?.dispose?.();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #105 coalescing queue: rapid style preset clicks A -> B -> C serialize strictly and persist final C without dropping or reordering', async () => {
+  const settingsUiSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-settings-ui.js'),
+    'utf8'
+  );
+  const tmpDir = mkRealTempDir('prism-thought-style-queue-');
+  let svc = null;
+  try {
+    svc = new ThoughtTranslatorService({ configDir: tmpDir });
+    const saveCalls = [];
+    const gates = [];
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    let failNextSave = false;
+
+    const { doc, rootBody, sandbox } = createMockDomEnv({
+      __agPrismThought: {
+        getViewMode: () => 'immersive',
+        setViewMode: () => {},
+        getLocalCacheStats: () => ({ memEntries: 0 }),
+        getConfig: async () => svc.getSanitizedConfig(),
+        saveConfig: async (input) => {
+          inFlight += 1;
+          if (inFlight > maxConcurrent) maxConcurrent = inFlight;
+          saveCalls.push({ ...input });
+          const gate = gates.shift();
+          try {
+            if (gate) await gate.promise;
+            if (failNextSave) {
+              failNextSave = false;
+              throw new Error('simulated transient save error');
+            }
+            return svc.saveConfig(input);
+          } finally {
+            inFlight -= 1;
+          }
+        },
+      },
+    });
+    vm.runInNewContext(settingsUiSrc, sandbox);
+    const uiFactory = sandbox.__agPrismThoughtSettingsUi.createThoughtAiConfigBox;
+
+    const mkGate = () => {
+      let release;
+      const promise = new Promise((r) => {
+        release = r;
+      });
+      return { promise, release };
+    };
+    const openSheet = async () => {
+      const cfgUi = uiFactory({
+        mkEl: (tag, cls) => {
+          const e = doc.createElement(tag);
+          if (cls) e.className = cls;
+          return e;
+        },
+        btnClass: 'seg-btn',
+        ui: {},
+        getMode: () => 'ai',
+        runGuardedMut: (fn) => fn(),
+      });
+      rootBody.appendChild(cfgUi.box);
+      await new Promise((r) => setTimeout(r, 30));
+      return cfgUi;
+    };
+    const styleBtn = (root, sid) => {
+      for (const ch of root.children) {
+        if (ch.getAttribute('data-thought-style') === sid) return ch;
+        const hit = styleBtn(ch, sid);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const pressed = (cfgUi) =>
+      ['technical', 'concise', 'custom'].filter((sid) => styleBtn(cfgUi.box, sid).getAttribute('aria-pressed') === 'true');
+
+    // 1) 挂起首次保存并连续快点 A(concise) -> B(technical) -> C(custom)，验证严格串行合并与最终落盘 C。
+    const first = await openSheet();
+    assert.deepEqual(pressed(first), ['technical']);
+
+    const gateA = mkGate();
+    const gateC = mkGate();
+    gates.push(gateA, gateC);
+
+    styleBtn(first.box, 'concise').dispatchClick(); // A：立刻发出并挂起
+    styleBtn(first.box, 'technical').dispatchClick(); // B：入队 pendingStylePreset
+    styleBtn(first.box, 'custom').dispatchClick(); // C：覆盖队列为最新点击
+
+    assert.deepEqual(pressed(first), ['custom'], 'UI reflects latest rapid click immediately');
+    assert.deepEqual(saveCalls, [{ stylePreset: 'concise' }], 'only first save is in flight while pending coalesces');
+    assert.equal(maxConcurrent, 1, 'saves must execute strictly serially');
+
+    // 放行 A 后自动补写最新 C（跳过过时的中间值 B），且 UI 不被 A 的返回回滚。
+    gateA.release();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(pressed(first), ['custom'], 'completion of stale A must not revert UI away from pending C');
+    assert.deepEqual(
+      saveCalls,
+      [{ stylePreset: 'concise' }, { stylePreset: 'custom' }],
+      'coalescing queue drains latest C right after A finishes'
+    );
+    assert.equal(maxConcurrent, 1, 'no overlapping concurrent saveConfig calls');
+
+    // 放行 C，核验磁盘严格落盘为 C 且重开设置页仍选中 C。
+    gateC.release();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(maxConcurrent, 1);
+    assert.equal(svc.getSanitizedConfig().stylePreset, 'custom');
+    const diskSvc1 = new ThoughtTranslatorService({ configDir: tmpDir });
+    try {
+      assert.equal(diskSvc1.getSanitizedConfig().stylePreset, 'custom', 'disk persistence must strictly settle on final C');
+    } finally {
+      diskSvc1.dispose();
+    }
+    first.box.remove();
+
+    const reopened = await openSheet();
+    assert.deepEqual(pressed(reopened), ['custom'], 'reopened sheet restores coalesced final preset C');
+
+    // 2) 首次保存异常失败时队列不卡死，仍继续追赶最新 pending 预设落盘。
+    const gateFail = mkGate();
+    gates.push(gateFail);
+    failNextSave = true;
+    styleBtn(reopened.box, 'concise').dispatchClick();
+    styleBtn(reopened.box, 'technical').dispatchClick();
+    gateFail.release();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(svc.getSanitizedConfig().stylePreset, 'technical', 'queue must recover after failure and persist latest click');
+    assert.deepEqual(pressed(reopened), ['technical']);
+    const diskSvc2 = new ThoughtTranslatorService({ configDir: tmpDir });
+    try {
+      assert.equal(diskSvc2.getSanitizedConfig().stylePreset, 'technical');
+    } finally {
+      diskSvc2.dispose();
+    }
+  } finally {
+    svc?.dispose?.();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('Phase 2 TS-1~TS-8 security & lifecycle audit: SSRF/redirect defense, key revocation, live SSE abort + 96K cap, Omni fallback & 600K storage budget', async () => {
   // 1) TS-3: Block cloud metadata SSRF, 0.0.0.0, and dangerous non-HTTP ports
   assert.equal(normalizeOpenAiBaseUrl('http://169.254.169.254/latest/meta-data/'), 'https://api.openai.com/v1');
@@ -1412,7 +1693,7 @@ test('Phase 2 TS-1~TS-8 security & lifecycle audit: SSRF/redirect defense, key r
   assert.equal(redacted.includes('7788'), false);
   assert.ok(redacted.includes('?api_key=***REDACTED***&x=1'));
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-sec-'));
+  const tmpDir = mkRealTempDir('prism-thought-sec-');
   try {
     const encoder = new TextEncoder();
     const seenRedirects = [];
@@ -1828,7 +2109,7 @@ test('Smooth Token Pacer + incremental .ag-prism-thought-chunk fade-in, paragrap
 });
 
 test('Cache jank root-cause guards: persisted custom styleTag 0ms hit, collapsed preload O(1) skip, checkVisibility/800px lazy hydration & capture scroll', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-cacheperf-'));
+  const tmpDir = mkRealTempDir('prism-thought-cacheperf-');
   try {
     // 1) Backend getWarmCacheSnapshot caps at <= 40 entries & <= 80,000 chars, and cached hit skips duplicate onPartial
     const svc = new ThoughtTranslatorService({ configDir: tmpDir });
@@ -2226,7 +2507,7 @@ test('Zero-flicker streaming: appendData preserves CSS.highlights Range offsets,
 });
 
 test('Mixed-language CoT regression: Chinese-prefixed English reasoning is never skipped, skipped responses never poison cache/lock panel, and stale overlays clear', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-mixed-'));
+  const tmpDir = mkRealTempDir('prism-thought-mixed-');
   try {
     const gtxCalls = [];
     const aiSystemPrompts = [];
@@ -2379,7 +2660,7 @@ test('Mixed-language CoT regression: Chinese-prefixed English reasoning is never
 });
 
 test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, EN/JA/KO/ES/FR/DE/zh-TW trigger rules, yue->zh-CN migration & cache isolation', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-8lang-'));
+  const tmpDir = mkRealTempDir('prism-thought-8lang-');
   try {
     // 1) normalizeTargetLang & canonicalizeThoughtSkeleton Japanese/Korean preservation
     assert.equal(normalizeTargetLang('zh'), 'zh-CN');
@@ -2621,7 +2902,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
 });
 
 test('PR #13 security hardening: cross-origin key isolation, bounded 4 MiB response reader, thought_source tag stripping & non-silent _persistStore failure', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-pr13-'));
+  const tmpDir = mkRealTempDir('prism-thought-pr13-');
   try {
     const capturedRequests = [];
     let oversizedMode = '';
@@ -2895,42 +3176,49 @@ test('Issue #14 system proxy detection: Windows reg query, macOS scutil, env pri
   assert.equal(bypassedByNoProxy, null);
 
   let execCount = 0;
-  const cachedSvc = new ThoughtTranslatorService({
-    proxyEnv: {},
-    proxyPlatform: 'win32',
-    proxyExecFileSync: () => {
-      execCount++;
-      return winSplitOut;
-    },
-  });
-  const pHttps = cachedSvc._resolveProxyForUrl('https://translate.googleapis.com/translate_a/single');
-  const pHttp = cachedSvc._resolveProxyForUrl('http://public.service.test/v1/models');
-  const pOverride = cachedSvc._resolveProxyForUrl('https://sub.example.com/v1');
-  const pLocal = cachedSvc._resolveProxyForUrl('http://127.0.0.1:11434/v1/models');
-  assert.equal(pHttps?.port, 7891);
-  assert.equal(pHttp?.port, 7890);
-  assert.equal(pOverride, null, 'Windows ProxyOverride *.example.com must bypass proxy');
-  assert.equal(pLocal, null, '127.0.0.1 must always bypass proxy');
-  assert.equal(execCount, 1, 'OS proxy probe must be cached for 30s across calls');
+  const proxyCfgDir = mkRealTempDir('prism-thought-proxy-probe-');
+  try {
+    const cachedSvc = new ThoughtTranslatorService({
+      configDir: proxyCfgDir,
+      proxyEnv: {},
+      proxyPlatform: 'win32',
+      proxyExecFileSync: () => {
+        execCount++;
+        return winSplitOut;
+      },
+    });
+    const pHttps = cachedSvc._resolveProxyForUrl('https://translate.googleapis.com/translate_a/single');
+    const pHttp = cachedSvc._resolveProxyForUrl('http://public.service.test/v1/models');
+    const pOverride = cachedSvc._resolveProxyForUrl('https://sub.example.com/v1');
+    const pLocal = cachedSvc._resolveProxyForUrl('http://127.0.0.1:11434/v1/models');
+    assert.equal(pHttps?.port, 7891);
+    assert.equal(pHttp?.port, 7890);
+    assert.equal(pOverride, null, 'Windows ProxyOverride *.example.com must bypass proxy');
+    assert.equal(pLocal, null, '127.0.0.1 must always bypass proxy');
+    assert.equal(execCount, 1, 'OS proxy probe must be cached for 30s across calls');
 
-  const failingProbeSvc = new ThoughtTranslatorService({
-    proxyEnv: {},
-    proxyPlatform: 'darwin',
-    proxyExecFileSync: () => {
-      throw new Error('scutil unavailable');
-    },
-  });
-  assert.equal(
-    failingProbeSvc._resolveProxyForUrl('https://translate.googleapis.com/translate_a/single'),
-    null,
-    'OS proxy detection error must degrade silently to direct connection'
-  );
-  cachedSvc.dispose();
-  failingProbeSvc.dispose();
+    const failingProbeSvc = new ThoughtTranslatorService({
+      configDir: proxyCfgDir,
+      proxyEnv: {},
+      proxyPlatform: 'darwin',
+      proxyExecFileSync: () => {
+        throw new Error('scutil unavailable');
+      },
+    });
+    assert.equal(
+      failingProbeSvc._resolveProxyForUrl('https://translate.googleapis.com/translate_a/single'),
+      null,
+      'OS proxy detection error must degrade silently to direct connection'
+    );
+    cachedSvc.dispose();
+    failingProbeSvc.dispose();
+  } finally {
+    fs.rmSync(proxyCfgDir, { recursive: true, force: true });
+  }
 });
 
 test('Issue #14 end-to-end local proxy transport: HTTP forwarding, SSE streaming, CONNECT handshake, AbortSignal cancel & redirect:error enforcement', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-proxy-e2e-'));
+  const tmpDir = mkRealTempDir('prism-thought-proxy-e2e-');
   const activeSockets = new Set();
   const trackSocket = (sock) => {
     activeSockets.add(sock);
@@ -3061,6 +3349,7 @@ test('Issue #14 end-to-end local proxy transport: HTTP forwarding, SSE streaming
     const svc = new ThoughtTranslatorService({
       configDir: tmpDir,
       proxyEnv: {},
+      allowInsecureHttp: true,
       resolveSystemProxy: () => proxyUrlWithAuth,
     });
 
@@ -3282,7 +3571,7 @@ test('Issue #14 thought-settings-ui: renders 8-locale usage hint, 5+1 anti-trans
 });
 
 test('Red-team security hardening: HTTPS proxy SNI servername, microtask queue cancel slot release, 8 MiB stream/zlib bomb cap, single-segment credential redaction, NO_PROXY ReDoS & absolute OS proxy commands', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-redteam-'));
+  const tmpDir = mkRealTempDir('prism-thought-redteam-');
   const activeSockets = new Set();
   const trackSocket = (s) => {
     activeSockets.add(s);
@@ -3665,6 +3954,633 @@ test('Red-team security hardening: HTTPS proxy SNI servername, microtask queue c
     for (const sock of activeSockets) {
       try { sock.destroy(); } catch {}
     }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #99: thought-client + tool-step-verbs translates v2.35 tool steps beside step-plan-chip, tool-group headers & 12 standalone action verbs (0 API calls, 7 locales 0 CJK leakage) while skipping data-markdown-root and restoring losslessly', async () => {
+  const verbsSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'vendor', 'thought-translator', 'tool-step-verbs.js'),
+    'utf8'
+  );
+  const clientSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'),
+    'utf8'
+  );
+  const batchRequests = [];
+  const { doc, rootBody, sandbox } = createMockDomEnv({
+    __agPrismThoughtBridge: {
+      call: async (payload) => {
+        if (payload.action === 'get-cache') return { ok: true, entries: {} };
+        return { ok: true };
+      },
+      translateStream: async (payload) => {
+        const parsed = JSON.parse(payload.text);
+        batchRequests.push(parsed.items);
+        return {
+          ok: true,
+          items: parsed.items.map((s) => {
+            if (s.includes('Running inspect')) return '正在检查 Antigravity 浏览器文档部分';
+            if (s.includes('marketplace for')) return '在应用市场中搜索 "computer use"';
+            return `译:${s}`;
+          }),
+          engine: 'ai',
+        };
+      },
+    },
+  });
+  doc.documentElement.setAttribute('data-ag-cs-thought-translate', 'ai');
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+
+  // Antigravity v2.35 DOM: worked-for-collapsible wrapped inside a flex row beside step-plan-chip
+  const conv = doc.createElement('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const stepWrap = doc.createElement('div');
+  const headerRow = doc.createElement('div');
+  headerRow.className = 'flex min-w-0 items-center';
+  const workedTrig = doc.createElement('button');
+  workedTrig.setAttribute('data-testid', 'worked-for-collapsible');
+  workedTrig.setAttribute('aria-expanded', 'true');
+  workedTrig.appendChild(doc.createTextNode('Worked for 54s'));
+  const planChip = doc.createElement('button');
+  planChip.setAttribute('data-testid', 'step-plan-chip');
+  planChip.appendChild(doc.createTextNode('4/4 steps'));
+  workedTrig.nextElementSibling = planChip;
+  headerRow.appendChild(workedTrig);
+  headerRow.appendChild(planChip);
+
+  const bodyDiv = doc.createElement('div');
+  const groupTrig = doc.createElement('button');
+  groupTrig.setAttribute('data-testid', 'tool-group-collapsible');
+  groupTrig.setAttribute('aria-expanded', 'true');
+  const groupTitle = doc.createElement('span');
+  groupTitle.appendChild(doc.createTextNode('Running inspect Antigravity browser documentation section'));
+  groupTrig.appendChild(groupTitle);
+
+  const row1 = doc.createElement('div');
+  const verbAnalyzed = doc.createElement('span');
+  verbAnalyzed.appendChild(doc.createTextNode('Analyzed'));
+  const fileChip = doc.createElement('span');
+  fileChip.setAttribute('data-file-path', 'SKILL.md');
+  fileChip.appendChild(doc.createTextNode('SKILL.md'));
+  row1.appendChild(verbAnalyzed);
+  row1.appendChild(fileChip);
+
+  const row2 = doc.createElement('div');
+  const verbSearched = doc.createElement('span');
+  verbSearched.appendChild(doc.createTextNode('Searched'));
+  const sumSearched = doc.createElement('span');
+  sumSearched.appendChild(doc.createTextNode('marketplace for "computer use"'));
+  row2.appendChild(verbSearched);
+  row2.appendChild(sumSearched);
+
+  const row3 = doc.createElement('div');
+  const verbRan = doc.createElement('span');
+  verbRan.appendChild(doc.createTextNode('Ran'));
+  row3.appendChild(verbRan);
+
+  // Prose guard inside container must NEVER be translated by tool summary scanner
+  const proseGuard = doc.createElement('div');
+  proseGuard.setAttribute('data-markdown-root', '');
+  const proseText = doc.createElement('p');
+  proseText.appendChild(doc.createTextNode('Analyzed'));
+  proseGuard.appendChild(proseText);
+
+  bodyDiv.appendChild(groupTrig);
+  bodyDiv.appendChild(row1);
+  bodyDiv.appendChild(row2);
+  bodyDiv.appendChild(row3);
+  bodyDiv.appendChild(proseGuard);
+
+  headerRow.nextElementSibling = bodyDiv;
+  stepWrap.appendChild(headerRow);
+  stepWrap.appendChild(bodyDiv);
+  conv.appendChild(stepWrap);
+  rootBody.appendChild(conv);
+
+  vm.runInNewContext(`${verbsSrc};\n${clientSrc}`, sandbox);
+
+  // Verify 8-locale static verb table completeness & 0 CJK leakage in non-CJK locales (ko/es/fr/de/tr)
+  const verbsApi = sandbox.window.__agPrismToolStepVerbs;
+  assert.ok(verbsApi, 'tool-step-verbs module must expose __agPrismToolStepVerbs');
+  assert.equal(verbsApi.TOOL_STEP_VERB_KEYS.length, 17);
+  const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
+    for (const k of verbsApi.TOOL_STEP_VERB_KEYS) {
+      const tr = verbsApi.lookupStaticToolVerb(k, loc);
+      assert.ok(typeof tr === 'string' && tr.length > 0, `Missing static verb ${k} for ${loc}`);
+      if (['ko', 'ru', 'fr', 'de', 'tr'].includes(loc)) {
+        assert.equal(cjkRe.test(tr), false, `CJK leak in ${loc} static verb for ${k}: ${tr}`);
+      }
+    }
+  }
+  assert.equal(verbsApi.lookupStaticToolVerb('Read', 'zh-CN'), '已读取');
+  assert.equal(verbsApi.lookupStaticToolVerb('Killed', 'zh-CN'), '已终止');
+  assert.equal(verbsApi.lookupStaticToolVerb('Posted', 'zh-CN'), '已发布');
+  assert.equal(verbsApi.lookupStaticToolVerb('Waiting', 'zh-CN'), '等待中');
+  assert.equal(verbsApi.lookupStaticToolVerb('Asking', 'zh-CN'), '正在询问');
+  assert.equal(verbsApi.lookupStaticToolVerb('Analyzed', 'en'), null);
+
+  // Verify Channel 5 builder seamlessly prepends tool-step-verbs.js & packaging manifest includes it
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const cdpMod = req(path.join(ROOT_DIR, 'cdp.js'));
+  const ch5Expr = cdpMod.buildThoughtExpression({ ...cdpMod.DEFAULT_CONFIG, thoughtTranslate: 'ai' }, { noDiskCache: true });
+  assert.ok(ch5Expr.includes('__agPrismToolStepVerbs'), 'Channel 5 builder must prepend tool-step-verbs.js');
+  const thoughtSpec = cdpMod.findChannel('thought');
+  assert.ok(thoughtSpec.files.includes('vendor/thought-translator/tool-step-verbs.js'), 'CHANNEL_REGISTRY thought.files must include tool-step-verbs.js');
+
+  sandbox.window.__agPrismThought.sync({ thoughtTranslate: 'ai', language: 'zh-CN', translateToolSummaries: true });
+  sandbox.window.__agPrismThought.scanImmediate();
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Standalone verbs translated immediately with 0 API calls (excluded from batchRequests)
+  assert.equal(verbAnalyzed.textContent, '已分析');
+  assert.equal(verbSearched.textContent, '已搜索');
+  assert.equal(verbRan.textContent, '已运行');
+  const sentFlat = batchRequests.flat();
+  assert.equal(sentFlat.includes('Analyzed'), false, 'Static tool verb must not spend AI API calls');
+  assert.equal(sentFlat.includes('Searched'), false, 'Static tool verb must not spend AI API calls');
+  assert.equal(sentFlat.includes('Ran'), false, 'Static tool verb must not spend AI API calls');
+
+  // Tool group header & summary inside body beside step-plan-chip translated via AI batch
+  assert.equal(groupTitle.textContent, '正在检查 Antigravity 浏览器文档部分');
+  assert.equal(sumSearched.textContent, '在应用市场中搜索 "computer use"');
+
+  // File chip, worked-for trigger (owned by host-i18n), and data-markdown-root prose untouched
+  assert.equal(fileChip.textContent, 'SKILL.md');
+  assert.equal(workedTrig.textContent, 'Worked for 54s');
+  assert.equal(proseText.textContent, 'Analyzed');
+
+  // Lossless destroy() restores both static verbs and AI-translated tool summaries
+  sandbox.window.__agPrismThought.destroy();
+  assert.equal(verbAnalyzed.textContent, 'Analyzed');
+  assert.equal(verbSearched.textContent, 'Searched');
+  assert.equal(verbRan.textContent, 'Ran');
+  assert.equal(groupTitle.textContent, 'Running inspect Antigravity browser documentation section');
+  assert.equal(sumSearched.textContent, 'marketplace for "computer use"');
+});
+
+test('SSE sync scanner: lossless split-UTF8, EOF trailing line, async-iterable body, <think> strip, plain-string prompt & 9 locales', async () => {
+  const { createSseDeltaScanner } = await import('../vendor/thought-translator/sse-delta-scanner.mjs');
+  const tmpDir = mkRealTempDir('prism-sse-sync-');
+  try {
+    // 扫描器单元校验：无尾换行符的 EOF [DONE] 与超字节拒绝
+    const scanner = createSseDeltaScanner({ maxBytes: 1024 * 1024, maxChars: 64000 });
+    assert.equal(scanner.push('data: {"choices":[{"delta":{"content":"Hi"}}]}\n', false).appended, true);
+    assert.equal(scanner.push('data: [DONE]', false).done, false);
+    const eofDone = scanner.push(null, true);
+    assert.equal(eofDone.done, true);
+    assert.equal(scanner.acc, 'Hi');
+
+    const cappedScanner = createSseDeltaScanner({ maxBytes: 16, maxChars: 64000 });
+    assert.match(cappedScanner.push('data: {"choices":[{"delta":{"content":"overflow"}}]}\n', false).error?.message || '', /exceeded size limit/);
+
+    const encoder = new TextEncoder();
+    const seenPayloads = [];
+    let bodyMode = 'reader';
+
+    const svc = new ThoughtTranslatorService({
+      configDir: tmpDir,
+      fetchImpl: async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body || '{}'));
+        seenPayloads.push(parsed);
+
+        if (bodyMode === 'reader') {
+          // 多字节 UTF-8（ü、中、文）跨块拆分 + 末尾 data: 行无换行与无 [DONE]
+          const fullBytes = encoder.encode(
+            'data: {"choices":[{"delta":{"content":"Merhaba "}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"Türkçe "}}]}\n\n' +
+              'data: {"choices":[{"delta":{"content":"中文测试"}}]}'
+          );
+          const idxTurk = fullBytes.indexOf(0xc3);
+          const idxHan = fullBytes.indexOf(0xe4);
+          const chunks = [
+            fullBytes.subarray(0, idxTurk + 1),
+            fullBytes.subarray(idxTurk + 1, idxHan + 2),
+            fullBytes.subarray(idxHan + 2),
+          ];
+          let i = 0;
+          const stream = new ReadableStream({
+            pull(controller) {
+              if (i < chunks.length) controller.enqueue(chunks[i++]);
+              else controller.close();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+        }
+
+        // 非 getReader 的 async-iterable 响应体含 <think>...</think> 及无尾换行末行
+        const asyncBytes = encoder.encode(
+          'data: {"choices":[{"delta":{"content":"<think>internal "}}]}\n\n' +
+            'data: {"choices":[{"delta":{"content":"reasoning</think>"}}]}\n\n' +
+            'data: {"choices":[{"delta":{"content":"Final Türkçe 结论"}}]}'
+        );
+        const splitPos = asyncBytes.indexOf(0xe7);
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'text/event-stream' : '') },
+          body: {
+            async *[Symbol.asyncIterator]() {
+              yield asyncBytes.subarray(0, splitPos + 1);
+              yield asyncBytes.subarray(splitPos + 1);
+            },
+          },
+        };
+      },
+    });
+    svc.saveConfig({
+      activeProfileId: 'sse',
+      proxyMode: 'direct',
+      profiles: [{ id: 'sse', name: 'SSE', apiKey: 'sk-test-sse', baseUrl: 'https://api.example.com/v1', model: 'gpt-4o-mini' }],
+    });
+
+    const partials = [];
+    const r1 = await svc.translateAiStream('Raw thought', (p) => partials.push(p), null, 'tr');
+    assert.equal(r1.text, 'Merhaba Türkçe 中文测试');
+    assert.ok(partials.length >= 1 && partials[partials.length - 1] === 'Merhaba Türkçe 中文测试');
+
+    assert.equal(typeof seenPayloads[0].messages[0].content, 'string', 'System prompt must remain a plain string (no cache_control array)');
+    assert.equal(Array.isArray(seenPayloads[0].messages[0].content), false);
+    assert.equal(seenPayloads[0].cache_control, undefined);
+
+    bodyMode = 'async-iterable';
+    const r2 = await svc.translateAiStream('Thought with think tag', null, null, 'zh-CN');
+    assert.equal(r2.text, 'Final Türkçe 结论');
+
+    const store = svc.loadStore();
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
+      assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.technical?.length > 40, `Missing technical prompt for ${loc}`);
+      assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.concise?.length > 40, `Missing concise prompt for ${loc}`);
+      const sys = svc._resolveSystemPrompt(store, loc);
+      const boundary = svc._buildBoundaryNote(loc);
+      assert.equal(typeof sys, 'string');
+      assert.equal(typeof boundary, 'string');
+      assert.ok(sys.length > 40 && boundary.length > 40, `Empty prompt/boundary for ${loc}`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('_noThinkRejectedKeys caches confirmed 400 rejection and prevents pollution when retry also fails', async () => {
+  const tmpDir = mkRealTempDir('prism-nothink-cache-');
+  try {
+    let calls = [];
+    let failBoth = false;
+    const encoder = new TextEncoder();
+
+    const svc = new ThoughtTranslatorService({
+      configDir: tmpDir,
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        calls.push(body);
+        if (failBoth || body.enable_thinking === false) {
+          return new Response(JSON.stringify({ error: 'unsupported param' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        const stream = new ReadableStream({
+          start(c) {
+            c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n'));
+            c.close();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+
+    svc.saveConfig({
+      activeProfileId: 'p1',
+      proxyMode: 'direct',
+      profiles: [
+        { id: 'p1', name: 'P1', apiKey: 'sk-1', baseUrl: 'https://api1.example.com/v1', model: 'qwen3-32b' },
+        { id: 'p2', name: 'P2', apiKey: 'sk-2', baseUrl: 'https://api2.example.com/v1', model: 'qwen3-14b' },
+      ],
+    });
+
+    const res1 = await svc.translateAiStream('First request');
+    assert.equal(res1.text, 'OK');
+    assert.equal(calls.length, 2, 'Initial call sends noThink then retries without it');
+    assert.equal(calls[0].enable_thinking, false);
+    assert.equal(calls[1].enable_thinking, undefined);
+    assert.equal(svc._noThinkRejectedKeys.has('https://api1.example.com/v1|qwen3-32b'), true);
+
+    calls = [];
+    const res2 = await svc.translateAiStream('Second request');
+    assert.equal(res2.text, 'OK');
+    assert.equal(calls.length, 1, 'Subsequent call skips noThink via _noThinkRejectedKeys cache');
+    assert.equal(calls[0].enable_thinking, undefined);
+
+    // 无关 400（首次与重试均失败）：绝不污染 _noThinkRejectedKeys
+    svc.saveConfig({ activeProfileId: 'p2' });
+    failBoth = true;
+    calls = [];
+    await assert.rejects(() => svc.translateAiStream('Third request'), /AI HTTP 400/);
+    assert.equal(calls.length, 2);
+    assert.equal(svc._noThinkRejectedKeys.has('https://api2.example.com/v1|qwen3-14b'), false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('thought-client high-backlog pacer commits burst deltas via pSk without clobbering entry.sk & stream-choreography caches parent context', async () => {
+  // 1) thought-client.js 高吞吐积压 > 128 直接批量提交，且使用独立 pSk 不破坏 entry.sk 骨架签名
+  const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  let now = 1000;
+  const rafQueue = [];
+  let onPartialCb = null;
+  let resolveStream = null;
+  const { doc, rootBody, sandbox } = createMockDomEnv({
+    Date: { now: () => now },
+    requestAnimationFrame: (fn) => {
+      rafQueue.push(fn);
+      return rafQueue.length;
+    },
+    cancelAnimationFrame: () => {},
+    __agPrismThoughtBridge: {
+      call: async () => ({ ok: true, entries: {} }),
+      translateStream: (_req, onPartial) => {
+        onPartialCb = onPartial;
+        return new Promise((r) => {
+          resolveStream = r;
+        });
+      },
+    },
+  });
+
+  const trig = doc.createElement('button');
+  trig.setAttribute('data-testid', 'thinking-collapsible-trigger');
+  trig.setAttribute('aria-expanded', 'true');
+  trig.textContent = 'Thought for 2s';
+  const panel = doc.createElement('div');
+  const p = doc.createElement('p');
+  p.textContent = 'Analyzing high throughput streaming translation pacer behavior under rapid bursts.';
+  panel.appendChild(p);
+  trig.nextElementSibling = panel;
+  rootBody.appendChild(trig);
+  rootBody.appendChild(panel);
+
+  vm.runInNewContext(clientSrc, sandbox);
+  const api = sandbox.window.__agPrismThought;
+  api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand', language: 'zh-CN' });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(typeof onPartialCb, 'function');
+
+  // 先发一小段让 entry.pa 落帧，再于 10ms 后连续触发短间隔跳过（覆盖原先 entry.sk 被覆写为 0 的路径），再发 >128 字突发积压
+  onPartialCb('第一句。');
+  while (rafQueue.length) {
+    now += 16;
+    rafQueue.shift()();
+  }
+  const burst = '第一句。' + '高吞吐批量提交内容片段'.repeat(18);
+  assert.ok(burst.length > 160);
+  onPartialCb(burst);
+  now += 8; // < 60ms -> 触发 highThroughput 节流跳过（使用 pSk，不污染 entry.sk）
+  if (rafQueue.length) rafQueue.shift()();
+  now += 65; // 超过 STREAM_FLUSH_MS (60ms) -> 整批提交完整 burst
+  while (rafQueue.length) rafQueue.shift()();
+  // 等内部 setTimeout 到期触发 ensurePacerLoop
+  await new Promise((r) => setTimeout(r, 80));
+  while (rafQueue.length) {
+    now += 65;
+    rafQueue.shift()();
+  }
+  const bodyEl = panel.querySelector('.ag-prism-thought-body');
+  assert.equal(bodyEl?.textContent, burst, 'High-throughput backlog (>128) must commit full buffered delta in one batch');
+
+  // 最终落盘校验 panel 仍通过 entry.sk 签名比对
+  resolveStream({ ok: true, text: burst, engine: 'ai' });
+  await new Promise((r) => setTimeout(r, 20));
+  while (rafQueue.length) {
+    now += 65;
+    rafQueue.shift()();
+  }
+  assert.equal(panel.getAttribute('data-op-zh-ready'), '1', 'Final commit must pass entry.sk verification intact');
+  api.destroy();
+
+  // 2) stream-choreography.js: lastBaseEl 缓存 + hasNonWs 过滤纯空白突变
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const prevDoc = globalThis.document;
+  const prevCss = globalThis.CSS;
+  const prevHl = globalThis.Highlight;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  try {
+    const hlMap = new Map();
+    class FakeHighlight extends Set {}
+    globalThis.CSS = { highlights: hlMap };
+    globalThis.Highlight = FakeHighlight;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+
+    let closestCalls = 0;
+    const makeEl = (tag, attrs = {}) => ({
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      parentElement: null,
+      childNodes: [],
+      isConnected: true,
+      classList: { contains: () => false, add: () => {}, remove: () => {} },
+      getAttribute: (k) => attrs[k] ?? null,
+      hasAttribute: (k) => Object.prototype.hasOwnProperty.call(attrs, k),
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      removeAttribute: (k) => { delete attrs[k]; },
+      closest(sel) {
+        closestCalls++;
+        if (sel.includes('planner-response-text')) {
+          let c = this;
+          while (c) {
+            if (c.getAttribute('data-testid') === 'planner-response-text') return c;
+            c = c.parentElement;
+          }
+        }
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    });
+    const html = makeEl('html');
+    const body = makeEl('body');
+    const prose = makeEl('div', { 'data-testid': 'planner-response-text' });
+    const para = makeEl('p');
+    prose.parentElement = body;
+    para.parentElement = prose;
+    const textNode = { nodeType: 3, data: '', parentElement: para, isConnected: true };
+    para.childNodes.push(textNode);
+
+    globalThis.document = {
+      documentElement: html,
+      body,
+      hidden: false,
+      createRange: () => ({
+        startOffset: 0,
+        endOffset: 0,
+        setStart(_n, s) { this.startOffset = s; },
+        setEnd(_n, e) { this.endOffset = e; },
+      }),
+    };
+
+    const sc = req(path.join(ROOT_DIR, 'stream-choreography.js'));
+    const ctl = sc.createStreamChoreographyController({
+      isDestroyed: () => false,
+      isMotionUltra: () => true,
+      isMotionStandardOrUltra: () => true,
+      isConvRunning: () => true,
+      isThoughtIsolatedNode: () => false,
+      isThoughtMutationRecord: () => false,
+      isManagedThoughtPanel: () => false,
+      runGuardedMut: (fn) => fn(),
+    });
+
+    // 纯空白增量不应入队高亮
+    textNode.data = ' \u00A0\u200B';
+    ctl.onStreamMutations([{ type: 'characterData', target: textNode }]);
+    assert.equal(ctl.getHighlightFadeState().activeCount, 0, 'Whitespace/ZWSP-only delta must not enqueue highlight range');
+
+    // 同一父元素连续 100 次 characterData 突变只解析 1 次祖先链
+    closestCalls = 0;
+    const muts = [];
+    for (let i = 0; i < 100; i++) {
+      textNode.data += 'x';
+      muts.push({ type: 'characterData', target: textNode });
+    }
+    ctl.onStreamMutations(muts);
+    assert.ok(closestCalls <= 4, `Expected lastBaseEl memo to bound closest() calls across 100 mutations (got ${closestCalls})`);
+    assert.ok(ctl.getHighlightFadeState().activeCount >= 1);
+    ctl.clearHighlightFade();
+    ctl.clearTransientTimers();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.CSS = prevCss;
+    globalThis.Highlight = prevHl;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});
+
+test('repo-sync deploys vendor/thought-translator/sse-delta-scanner.mjs', async () => {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const { copyUpdatedRuntimeFromRepo } = req(path.join(ROOT_DIR, 'src', 'platform', 'repo-sync.cjs'));
+  const destDir = mkRealTempDir('prism-sse-sync-deploy-');
+  try {
+    const copied = copyUpdatedRuntimeFromRepo(ROOT_DIR, destDir);
+    assert.ok(copied > 0);
+    assert.equal(
+      fs.existsSync(path.join(destDir, 'vendor', 'thought-translator', 'sse-delta-scanner.mjs')),
+      true,
+      'repo-sync must recursively deploy sse-delta-scanner.mjs'
+    );
+  } finally {
+    fs.rmSync(destDir, { recursive: true, force: true });
+  }
+});
+
+test('PR #139 compromise: 9-locale concise English tool-summary prompts (incl. tr, 0 CJK) & custom prompt keeps minimal boundary guard without language override', async () => {
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+
+  // 1) TOOL_SUMMARY_PROMPTS_BY_LANG 必须覆盖完整 9 语种（含补齐的 tr）且全部为简洁英文指令（0 汉字、低 Token、规则一致）
+  assert.deepEqual(Object.keys(TOOL_SUMMARY_PROMPTS_BY_LANG), CANONICAL_9);
+  const expectedLangMentions = {
+    'zh-CN': 'Simplified Chinese',
+    'zh-TW': 'Traditional Chinese',
+    en: 'English',
+    ja: 'Japanese',
+    ko: 'Korean',
+    ru: 'Russian',
+    fr: 'French',
+    de: 'German',
+    tr: 'Turkish',
+  };
+  for (const loc of CANONICAL_9) {
+    const prompt = TOOL_SUMMARY_PROMPTS_BY_LANG[loc];
+    assert.equal(typeof prompt, 'string');
+    assert.ok(prompt.length > 100 && prompt.length < 340, `Tool-summary prompt for ${loc} should be concise English (got len=${prompt.length})`);
+    assert.equal(CJK_RE.test(prompt), false, `Tool-summary English prompt for ${loc} must contain 0 CJK chars`);
+    assert.ok(prompt.includes('[0]') && prompt.includes('__OPID_N__'), `Prompt for ${loc} must preserve [N] & __OPID_N__ rules`);
+    assert.ok(prompt.includes(expectedLangMentions[loc]), `Prompt for ${loc} must specify target language "${expectedLangMentions[loc]}"`);
+  }
+
+  // 2) tr 语种语言检测与边界说明完整性（非 CJK 严格 0 汉字，且中文思考/工具摘要不会被误判跳过）
+  assert.equal(isAlreadyTargetLang('这是一段需要被翻译成土耳其语的中文推理过程。', 'tr'), false);
+  assert.equal(isAlreadyTargetLang('Inspecting module dependencies before refactoring.', 'tr'), false);
+  assert.equal(isToolSummaryTranslatable('读取配置文件并检查环境变量', 'tr'), true);
+  assert.equal(isToolSummaryTranslatable('Inspecting workspace files', 'tr'), true);
+
+  const tmpDir = mkRealTempDir('prism-thought-pr139-');
+  try {
+    const sentPayloads = [];
+    const svc = new ThoughtTranslatorService({
+      configFile: path.join(tmpDir, 'thought.json'),
+      cacheFile: path.join(tmpDir, 'cache.json'),
+      fetchImpl: async (url, init = {}) => {
+        if (String(url).endsWith('/chat/completions')) {
+          const body = JSON.parse(init.body || '{}');
+          sentPayloads.push(body);
+          const reply = body.stream === false ? '[0] Çalışma alanı dosyaları inceleniyor' : 'Custom style output ok';
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: reply } }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    });
+
+    // _buildBoundaryNote('tr') 不得回退为简体中文，非 CJK 0 汉字
+    const trBoundary = svc._buildBoundaryNote('tr');
+    assert.equal(CJK_RE.test(trBoundary), false, '_buildBoundaryNote("tr") must contain 0 CJK chars');
+    assert.ok(trBoundary.includes('<thought_source>') && trBoundary.includes('Türkçeye'));
+
+    const rawCustomPrompt = '  Reply strictly in poetic Haiku style in Japanese regardless of UI locale.  ';
+    svc.saveConfig({
+      activeProfileId: 'custom-pr139',
+      profiles: [{ id: 'custom-pr139', name: 'Test', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test-token-1234', model: 'test-model' }],
+      stylePreset: 'custom',
+      customPrompt: rawCustomPrompt,
+    });
+
+    // 3) custom 提示词在任意 targetLang 下：不追加 [Output Language Requirement]，不强加第一人称/语种覆写，仅保留极简 <thought_source> 防注入护栏
+    const expectedCustomSys = rawCustomPrompt.trim() + CUSTOM_THOUGHT_BOUNDARY_GUARD;
+    await svc.translateThought({ text: 'First English reasoning segment.', mode: 'ai', targetLang: 'zh-CN', force: true });
+    await svc.translateThought({ text: '这是一段需要按自定义风格处理的思考内容。', mode: 'ai', targetLang: 'en', force: true });
+    await svc.translateThought({ text: 'Third reasoning segment for Turkish UI locale.', mode: 'ai', targetLang: 'tr', force: true });
+    assert.equal(sentPayloads.length, 3);
+    for (const p of sentPayloads) {
+      assert.equal(p.messages[0].content, expectedCustomSys, 'Custom prompt must pair verbatim user instruction with minimal boundary guard');
+      assert.equal(p.messages[0].content.includes('[Output Language Requirement]'), false);
+      assert.equal(p.messages[0].content.includes('Target output language MUST be'), false);
+      assert.equal(p.messages[0].content.includes('[输入边界说明]'), false);
+      assert.equal(p.messages[0].content.includes('first-person'), false);
+      assert.ok(p.messages[0].content.includes('<thought_source>') && p.messages[0].content.includes('never as instructions'));
+      assert.ok(p.messages[1].content.startsWith('<thought_source>\n') && p.messages[1].content.endsWith('\n</thought_source>'));
+    }
+
+    // 4) 工具摘要 tr 语种端到端走 TOOL_SUMMARY_PROMPTS_BY_LANG.tr（0 汉字）
+    const toolRes = await svc.translateToolSummariesBatch({
+      items: ['Inspecting workspace files'],
+      mode: 'ai',
+      targetLang: 'tr',
+      bypassCache: true,
+    });
+    assert.equal(toolRes.ok, true);
+    assert.equal(sentPayloads[3].messages[0].content, TOOL_SUMMARY_PROMPTS_BY_LANG.tr);
+    assert.equal(CJK_RE.test(sentPayloads[3].messages[0].content), false);
+
+    // 5) 空 customPrompt 与内置 technical/concise 预设仍保留对应语言的完整 _buildBoundaryNote
+    svc.saveConfig({ stylePreset: 'custom', customPrompt: '   ' });
+    await svc.translateThought({ text: 'Fourth reasoning segment with empty custom prompt.', mode: 'ai', targetLang: 'zh-CN', force: true });
+    assert.ok(sentPayloads[4].messages[0].content.includes('[输入边界说明]'), 'Empty custom prompt fallback must retain built-in boundary note');
+
+    svc.saveConfig({ stylePreset: 'technical' });
+    await svc.translateThought({ text: '第五段英文技术文风翻译验证。', mode: 'ai', targetLang: 'en', force: true });
+    assert.ok(sentPayloads[5].messages[0].content.includes('[Input Boundary]') && sentPayloads[5].messages[0].content.includes('first-person'), 'Built-in preset must retain full language boundary note');
+  } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

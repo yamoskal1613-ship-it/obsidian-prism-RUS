@@ -1,335 +1,231 @@
-// Obsidian Prism — Omni Full-Format Streaming Workbench Frontend (workbench-page.mjs)
-// Self-contained zero-CDN HTML workbench supporting Video/Audio, SVG/Image Pan-Zoom,
-// HTML Responsive Sandbox, PDF Stream, CSV/TSV/JSONL Data Grid, Font Waterfall & Mermaid Vector Lens.
 
+import { WORKBENCH_I18N_TR } from './workbench-i18n-tr.mjs';
 const EXT_KIND_MAP = Object.freeze({
-  mp4: 'video',
-  webm: 'video',
-  mov: 'video',
-  m4v: 'video',
-  mkv: 'video',
-  ogv: 'video',
-  avi: 'video',
-  mp3: 'audio',
-  wav: 'audio',
-  ogg: 'audio',
-  opus: 'audio',
-  m4a: 'audio',
-  aac: 'audio',
-  flac: 'audio',
-  weba: 'audio',
-  svg: 'svg',
-  svgz: 'svg',
-  png: 'image',
-  jpg: 'image',
-  jpeg: 'image',
-  webp: 'image',
-  gif: 'image',
-  ico: 'image',
-  avif: 'image',
-  bmp: 'image',
-  apng: 'image',
-  html: 'html',
-  htm: 'html',
-  xhtml: 'html',
-  pdf: 'pdf',
-  csv: 'table',
-  tsv: 'table',
-  tab: 'table',
-  jsonl: 'table',
-  ndjson: 'table',
-  ttf: 'font',
-  otf: 'font',
-  woff: 'font',
-  woff2: 'font',
-  mmd: 'mermaid',
-  mermaid: 'mermaid',
+ mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video', avi: 'video',
+ mp3: 'audio', wav: 'audio', ogg: 'audio', opus: 'audio', m4a: 'audio', aac: 'audio', flac: 'audio', weba: 'audio',
+ svg: 'svg', svgz: 'svg', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', ico: 'image', avif: 'image', bmp: 'image', apng: 'image',
+ html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
+ csv: 'table', tsv: 'table', tab: 'table', jsonl: 'table', ndjson: 'table',
+ ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', mmd: 'mermaid', mermaid: 'mermaid',
 });
-
-const SUPPORTED_KINDS = new Set([
-  'video',
-  'audio',
-  'svg',
-  'image',
-  'html',
-  'pdf',
-  'table',
-  'font',
-  'mermaid',
-  'text',
-]);
-
+const SUPPORTED_KINDS = new Set(['video', 'audio', 'svg', 'image', 'html', 'pdf', 'table', 'font', 'mermaid', 'text']);
 export function detectWorkbenchKind(filePath = '', mime = '') {
-  const cleanPath = String(filePath || '')
-    .split(/[?#]/)[0]
-    .trim();
-  const dotIdx = cleanPath.lastIndexOf('.');
-  const slashIdx = Math.max(cleanPath.lastIndexOf('/'), cleanPath.lastIndexOf('\\'));
-  const ext = dotIdx > slashIdx ? cleanPath.slice(dotIdx + 1).toLowerCase() : '';
-  if (ext && Object.prototype.hasOwnProperty.call(EXT_KIND_MAP, ext)) {
-    return EXT_KIND_MAP[ext];
-  }
-  const m = String(mime || '')
-    .split(';')[0]
-    .trim()
-    .toLowerCase();
-  if (!m) return 'text';
-  if (m === 'image/svg+xml') return 'svg';
-  if (m.startsWith('video/')) return 'video';
-  if (m.startsWith('audio/')) return 'audio';
-  if (m.startsWith('image/')) return 'image';
-  if (m === 'text/html' || m === 'application/xhtml+xml') return 'html';
-  if (m === 'application/pdf') return 'pdf';
-  if (
-    m === 'text/csv' ||
-    m === 'text/tab-separated-values' ||
-    m.includes('jsonl') ||
-    m.includes('ndjson')
-  ) {
-    return 'table';
-  }
-  if (
-    m.startsWith('font/') ||
-    m.includes('opentype') ||
-    m.includes('truetype') ||
-    m.includes('font-woff')
-  ) {
-    return 'font';
-  }
-  return 'text';
+ const cleanPath = String(filePath || '').split(/[?#]/)[0].trim();
+ const dotIdx = cleanPath.lastIndexOf('.'), slashIdx = Math.max(cleanPath.lastIndexOf('/'), cleanPath.lastIndexOf('\\'));
+ const ext = dotIdx > slashIdx ? cleanPath.slice(dotIdx + 1).toLowerCase() : '';
+ if (ext && Object.prototype.hasOwnProperty.call(EXT_KIND_MAP, ext)) return EXT_KIND_MAP[ext];
+ const m = String(mime || '').split(';')[0].trim().toLowerCase();
+ if (!m) return 'text';
+ if (m === 'image/svg+xml') return 'svg';
+ if (m.startsWith('video/')) return 'video';
+ if (m.startsWith('audio/')) return 'audio';
+ if (m.startsWith('image/')) return 'image';
+ if (m === 'text/html' || m === 'application/xhtml+xml') return 'html';
+ if (m === 'application/pdf') return 'pdf';
+ if (m === 'text/csv' || m === 'text/tab-separated-values' || m.includes('jsonl') || m.includes('ndjson')) return 'table';
+ if (m.startsWith('font/') || m.includes('opentype') || m.includes('truetype') || m.includes('font-woff')) return 'font';
+ return 'text';
 }
-
-/**
- * RFC4180-compliant CSV / TSV parser supporting quoted fields, embedded newlines, and escaped quotes.
- */
 export function parseDelimitedTable(text = '', delimiterHint = '') {
-  const raw = String(text || '').replace(/^\uFEFF/, '');
-  if (!raw.trim()) return { headers: [], rows: [], delimiter: delimiterHint || ',' };
-
-  let delim = delimiterHint;
-  if (!delim) {
-    const firstLineEnd = raw.indexOf('\n');
-    const sample = firstLineEnd >= 0 ? raw.slice(0, firstLineEnd) : raw.slice(0, 2048);
-    const tabs = (sample.match(/\t/g) || []).length;
-    const commas = (sample.match(/,/g) || []).length;
-    delim = tabs > commas ? '\t' : ',';
-  }
-
-  const allRows = [];
-  let row = [];
-  let field = '';
-  let inQuotes = false;
-  const len = raw.length;
-
-  for (let i = 0; i < len; i++) {
-    const ch = raw[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (i + 1 < len && raw[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-      continue;
-    }
-    if (ch === '"' && field.length === 0) {
-      inQuotes = true;
-    } else if (ch === delim) {
-      row.push(field);
-      field = '';
-    } else if (ch === '\r') {
-      if (i + 1 < len && raw[i + 1] === '\n') i += 1;
-      row.push(field);
-      allRows.push(row);
-      row = [];
-      field = '';
-    } else if (ch === '\n') {
-      row.push(field);
-      allRows.push(row);
-      row = [];
-      field = '';
-    } else {
-      field += ch;
-    }
-  }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    allRows.push(row);
-  }
-
-  while (
-    allRows.length > 0 &&
-    allRows[allRows.length - 1].length === 1 &&
-    allRows[allRows.length - 1][0] === ''
-  ) {
-    allRows.pop();
-  }
-  if (allRows.length === 0) return { headers: [], rows: [], delimiter: delim };
-
-  let maxCols = 0;
-  for (let i = 0; i < allRows.length; i++) {
-    if (allRows[i].length > maxCols) maxCols = allRows[i].length;
-  }
-  const firstRow = allRows[0];
-  const headers = [];
-  for (let c = 0; c < maxCols; c++) {
-    const h = firstRow[c] !== undefined ? String(firstRow[c]).trim() : '';
-    headers.push(h || `Col ${c + 1}`);
-  }
-  const rows = [];
-  for (let r = 1; r < allRows.length; r++) {
-    const src = allRows[r];
-    const norm = new Array(maxCols);
-    for (let c = 0; c < maxCols; c++) {
-      norm[c] = src[c] !== undefined ? src[c] : '';
-    }
-    rows.push(norm);
-  }
-  return { headers, rows, delimiter: delim };
+ const raw = String(text || '').replace(/^\uFEFF/, '');
+ if (!raw.trim()) return { headers: [], rows: [], delimiter: delimiterHint || ',' };
+ let delim = delimiterHint;
+ if (!delim) {
+   const firstLineEnd = raw.indexOf('\n');
+   const sample = firstLineEnd >= 0 ? raw.slice(0, firstLineEnd) : raw.slice(0, 2048);
+   const tabs = (sample.match(/\t/g) || []).length;
+   const commas = (sample.match(/,/g) || []).length;
+   delim = tabs > commas ? '\t' : ',';
+ }
+ const allRows = [];
+ let row = [];
+ let field = '';
+ let inQuotes = false;
+ const len = raw.length;
+ for (let i = 0; i < len; i++) {
+   const ch = raw[i];
+   if (inQuotes) {
+     if (ch === '"') {
+       if (i + 1 < len && raw[i + 1] === '"') {
+         field += '"';
+         i += 1;
+       } else {
+         inQuotes = false;
+       }
+     } else {
+       field += ch;
+     }
+     continue;
+   }
+   if (ch === '"' && field.length === 0) {
+     inQuotes = true;
+   } else if (ch === delim) {
+     row.push(field);
+     field = '';
+   } else if (ch === '\r' || ch === '\n') {
+     if (ch === '\r' && i + 1 < len && raw[i + 1] === '\n') i += 1;
+     row.push(field); allRows.push(row); row = []; field = '';
+   } else {
+     field += ch;
+   }
+ }
+ if (field.length > 0 || row.length > 0) {
+   row.push(field);
+   allRows.push(row);
+ }
+ while (
+   allRows.length > 0 &&
+   allRows[allRows.length - 1].length === 1 &&
+   allRows[allRows.length - 1][0] === ''
+ ) {
+   allRows.pop();
+ }
+ if (allRows.length === 0) return { headers: [], rows: [], delimiter: delim };
+ let maxCols = 0;
+ for (let i = 0; i < allRows.length; i++) {
+   if (allRows[i].length > maxCols) maxCols = allRows[i].length;
+ }
+ const firstRow = allRows[0];
+ const headers = [];
+ for (let c = 0; c < maxCols; c++) {
+   const h = firstRow[c] !== undefined ? String(firstRow[c]).trim() : '';
+   headers.push(h || `Col ${c + 1}`);
+ }
+ const rows = [];
+ for (let r = 1; r < allRows.length; r++) {
+   const src = allRows[r];
+   const norm = new Array(maxCols);
+   for (let c = 0; c < maxCols; c++) {
+     norm[c] = src[c] !== undefined ? src[c] : '';
+   }
+   rows.push(norm);
+ }
+ return { headers, rows, delimiter: delim };
 }
-
-/**
- * Fault-tolerant JSONL / NDJSON parser collecting union column keys without throwing on malformed lines.
- */
 export function parseJsonLinesTable(text = '') {
-  const raw = String(text || '').replace(/^\uFEFF/, '');
-  const lines = raw.split(/\r?\n/);
-  const parsedObjects = [];
-  const colSet = new Set();
-  let malformedCount = 0;
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (!trimmed) continue;
-    try {
-      const val = JSON.parse(trimmed);
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        for (const k of Object.keys(val)) colSet.add(k);
-        parsedObjects.push(val);
-      } else {
-        colSet.add('value');
-        parsedObjects.push({ value: val });
-      }
-    } catch {
-      malformedCount += 1;
-      colSet.add('_raw_invalid');
-      parsedObjects.push({ _raw_invalid: trimmed.slice(0, 500) });
-    }
-  }
-
-  const headers = Array.from(colSet);
-  const rows = parsedObjects.map((obj) =>
-    headers.map((h) => {
-      const v = obj[h];
-      if (v === undefined || v === null) return '';
-      if (typeof v === 'object') {
-        try {
-          return JSON.stringify(v);
-        } catch {
-          return String(v);
-        }
-      }
-      return String(v);
-    })
-  );
-  return { headers, rows, malformedCount };
+ const raw = String(text || '').replace(/^\uFEFF/, '');
+ const lines = raw.split(/\r?\n/);
+ const parsedObjects = [];
+ const colSet = new Set();
+ let malformedCount = 0;
+ for (let i = 0; i < lines.length; i++) {
+   const trimmed = lines[i].trim();
+   if (!trimmed) continue;
+   try {
+     const val = JSON.parse(trimmed);
+     if (val && typeof val === 'object' && !Array.isArray(val)) {
+       for (const k of Object.keys(val)) colSet.add(k);
+       parsedObjects.push(val);
+     } else {
+       colSet.add('value');
+       parsedObjects.push({ value: val });
+     }
+   } catch {
+     malformedCount += 1;
+     colSet.add('_raw_invalid');
+     parsedObjects.push({ _raw_invalid: trimmed.slice(0, 500) });
+   }
+ }
+ const headers = Array.from(colSet);
+ const rows = parsedObjects.map((obj) =>
+   headers.map((h) => {
+     const v = obj[h];
+     if (v === undefined || v === null) return '';
+     if (typeof v === 'object') {
+       try {
+         return JSON.stringify(v);
+       } catch {
+         return String(v);
+       }
+     }
+     return String(v);
+   })
+ );
+ return { headers, rows, malformedCount };
 }
-
-/**
- * Formats seconds as mm:ss.SSS (or hh:mm:ss.SSS when >= 3600s).
- */
 export function formatTimecodeMs(seconds) {
-  const safe = Number.isFinite(Number(seconds)) && Number(seconds) >= 0 ? Number(seconds) : 0;
-  const totalMs = Math.round(safe * 1000);
-  const ms = totalMs % 1000;
-  const totalSec = Math.floor(totalMs / 1000);
-  const sec = totalSec % 60;
-  const min = Math.floor(totalSec / 60) % 60;
-  const hr = Math.floor(totalSec / 3600);
-  const pad2 = (n) => (n < 10 ? `0${n}` : String(n));
-  const pad3 = (n) => (n < 10 ? `00${n}` : n < 100 ? `0${n}` : String(n));
-  if (hr > 0) return `${pad2(hr)}:${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
-  return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
+ const safe = Number.isFinite(Number(seconds)) && Number(seconds) >= 0 ? Number(seconds) : 0;
+ const totalMs = Math.round(safe * 1000);
+ const ms = totalMs % 1000;
+ const totalSec = Math.floor(totalMs / 1000);
+ const sec = totalSec % 60;
+ const min = Math.floor(totalSec / 60) % 60;
+ const hr = Math.floor(totalSec / 3600);
+ const pad2 = (n) => (n < 10 ? `0${n}` : String(n));
+ const pad3 = (n) => (n < 10 ? `00${n}` : n < 100 ? `0${n}` : String(n));
+ if (hr > 0) return `${pad2(hr)}:${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
+ return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
 }
-
-// 8+1-language table: [zh-CN, zh-TW, yue, en, ja, ko, ru, fr, de]
 export const WORKBENCH_I18N = {
-  viewCanvas: ['画布', '畫布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Холст', 'Canevas', 'Leinwand'],
-  viewSource: ['源码', '原始碼', '源碼', 'Source', 'ソース', '소스', 'Исходник', 'Source', 'Quelltext'],
-  viewPreview: ['预览', '預覽', '預覽', 'Preview', 'プレビュー', '미리보기', 'Просмотр', 'Aperçu', 'Vorschau'],
-  viewSplit: ['对照', '對照', '對照', 'Split', '分割', '분할', 'Раздельно', 'Scindé', 'Geteilt'],
-  viewTable: ['表格', '表格', '表格', 'Table', 'テーブル', '표', 'Таблица', 'Tableau', 'Tabelle'],
-  viewRaw: ['纯文本', '純文字', '純文字', 'Raw Text', 'テキスト', '원문', 'Текст', 'Texte brut', 'Rohtext'],
-  bgChecker: ['棋盘格', '棋盤格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Шахматка', 'Damier', 'Raster'],
-  bgCheckerLight: ['浅棋盘格', '淺棋盤格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Светлая шахматка', 'Damier clair', 'Helles Raster'],
-  bgCheckerDark: ['深棋盘格', '深棋盤格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Тёмная шахматка', 'Damier sombre', 'Dunkles Raster'],
-  bgDark: ['深色底', '深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Тёмный', 'Sombre', 'Dunkel'],
-  bgLight: ['浅色底', '淺色底', '淺色底', 'Light', 'ライト', '밝게', 'Светлый', 'Clair', 'Hell'],
-  fitWin: ['适应窗口', '適應視窗', '適應視窗', 'Fit', '全体表示', '맞춤', 'По окну', 'Ajuster', 'Anpassen'],
-  zoom100: ['1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1'],
-  copySvg: ['复制 SVG', '複製 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Копировать SVG', 'Copier SVG', 'SVG kopieren'],
-  copyText: ['复制内容', '複製內容', '複製內容', 'Copy', 'コピー', '복사', 'Копировать', 'Copier', 'Kopieren'],
-  prevFrame: ['< 1帧', '< 1幀', '< 1格', '-1F', '< 1F', '-1F', '-1F', '-1F', '-1F'],
-  nextFrame: ['1帧 >', '1幀 >', '1格 >', '+1F', '1F >', '+1F', '+1F', '+1F', '+1F'],
-  playPause: ['播放 / 暂停', '播放 / 暫停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Пуск / Пауза', 'Lire / Pause', 'Wiedergabe / Pause'],
-  loopOne: ['循环', '循環', '循環', 'Loop', 'ループ', '반복', 'Повтор', 'Boucle', 'Schleife'],
-  setPointA: ['设 A 点', '設 A 點', '設 A 點', 'Set A', 'A点', 'A 지정', 'Точка A', 'Définir A', 'A setzen'],
-  setPointB: ['设 B 点', '設 B 點', '設 B 點', 'Set B', 'B点', 'B 지정', 'Точка B', 'Définir B', 'B setzen'],
-  clearAB: ['清除 A-B', '清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Сброс A-B', 'Effacer A-B', 'A-B löschen'],
-  saveFrame: ['下载帧 PNG', '下載幀 PNG', '下載格 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Сохранить кадр', 'Enregistrer l’image', 'Frame speichern'],
-  copyFrame: ['复制帧', '複製幀', '複製格', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Копировать кадр', 'Copier l’image', 'Frame kopieren'],
-  addMarker: ['+ 打点', '+ 打點', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Метка', '+ Marqueur', '+ Marker'],
-  copyMarkers: ['复制时间点', '複製時間點', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Копировать таймкоды', 'Copier les codes', 'Timecodes kopieren'],
-  vpDesktop: ['桌面 100%', '桌面 100%', '桌面 100%', 'Desktop 100%', 'デスクトップ', '데스크톱 100%', 'Десктоп 100%', 'Bureau 100%', 'Desktop 100%'],
-  vpTablet: ['平板 768px', '平板 768px', '平板 768px', 'Tablet 768px', 'タブレット 768', '태블릿 768px', 'Планшет 768px', 'Tablette 768px', 'Tablet 768px'],
-  vpMobile: ['手机 390px', '手機 390px', '手機 390px', 'Mobile 390px', 'モバイル 390', '모바일 390px', 'Смартфон 390px', 'Mobile 390px', 'Mobil 390px'],
-  reloadBtn: ['刷新', '重新整理', '重新整理', 'Reload', '再読込', '새로고침', 'Обновить', 'Recharger', 'Neu laden'],
-  filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', '搜尋過濾資料行…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Фильтр строк…', 'Filtrer les lignes…', 'Zeilen filtern…'],
-  loadMore: ['加载更多切片', '載入更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Загрузить ещё', 'Charger plus', 'Mehr laden'],
-  prevPage: ['上一页', '上一頁', '上一頁', 'Prev', '前へ', '이전', 'Назад', 'Préc.', 'Zurück'],
-  nextPage: ['下一页', '下一頁', '下一頁', 'Next', '次へ', '다음', 'Далее', 'Suiv.', 'Weiter'],
-  rowsUnit: ['行', '列', '行', 'rows', '行', '행', 'строк', 'lignes', 'Zeilen'],
-  colsUnit: ['列', '欄', '欄', 'cols', '列', '열', 'столб.', 'cols', 'Spalten'],
-  fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', '輸入測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Введите пробный текст…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
-  fontLiga: ['编程连字', '程式連字', '代碼連字', 'Ligatures', '合字', '합자', 'Лигатуры', 'Ligatures', 'Ligaturen'],
-  wrapLines: ['自动换行', '自動換行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Перенос строк', 'Retour à la ligne', 'Zeilenumbruch'],
-  copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Скопировано в буфер', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
-  savedPng: ['已导出 PNG', '已匯出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG сохранён', 'PNG exporté', 'PNG exportiert'],
-  loading: ['正在加载…', '正在載入…', '載入緊…', 'Loading…', '読み込み中…', '불러오는 중…', 'Загрузка…', 'Chargement…', 'Wird geladen…'],
-  emptyData: ['暂无可展示内容', '暫無可顯示內容', '暫時冇內容顯示', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Нет данных для показа', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
-  loadError: ['加载失败', '載入失敗', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Ошибка загрузки файла', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
-  waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', '等待傳入圖表數據…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Ожидание данных диаграммы…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
-  sandboxIsolated: ['沙盒隔离', '沙盒隔離', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Изолировано в песочнице', 'Isolé en sandbox', 'Sandbox-isoliert'],
+ viewCanvas: ['画布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Холст', 'Canevas', 'Leinwand'],
+ viewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Исходник', 'Source', 'Quelltext'],
+ viewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Просмотр', 'Aperçu', 'Vorschau'],
+ viewSplit: ['对照', '對照', 'Split', '分割', '분할', 'Раздельно', 'Scindé', 'Geteilt'],
+ viewTable: ['表格', '表格', 'Table', 'テーブル', '표', 'Таблица', 'Tableau', 'Tabelle'],
+ viewRaw: ['纯文本', '純文字', 'Raw Text', 'テキスト', '원문', 'Текст', 'Texte brut', 'Rohtext'],
+ bgChecker: ['棋盘格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Шахматка', 'Damier', 'Raster'],
+ bgCheckerLight: ['浅棋盘格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Светлая шахматка', 'Damier clair', 'Helles Raster'],
+ bgCheckerDark: ['深棋盘格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Тёмная шахматка', 'Damier sombre', 'Dunkles Raster'],
+ bgDark: ['深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Тёмный', 'Sombre', 'Dunkel'],
+ bgLight: ['浅色底', '淺色底', 'Light', 'ライト', '밝게', 'Светлый', 'Clair', 'Hell'],
+ fitWin: ['适应窗口', '適應視窗', 'Fit', '全体表示', '맞춤', 'По окну', 'Ajuster', 'Anpassen'],
+ zoom100: ['1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1'],
+ copySvg: ['复制 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Копировать SVG', 'Copier SVG', 'SVG kopieren'],
+ copyText: ['复制内容', '複製內容', 'Copy', 'コピー', '복사', 'Копировать', 'Copier', 'Kopieren'],
+ prevFrame: ['< 1帧', '< 1幀', '-1F', '< 1F', '-1F', '-1F', '-1F', '-1F'],
+ nextFrame: ['1帧 >', '1幀 >', '+1F', '1F >', '+1F', '+1F', '+1F', '+1F'],
+ playPause: ['播放 / 暂停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Пуск / Пауза', 'Lire / Pause', 'Wiedergabe / Pause'],
+ loopOne: ['循环', '循環', 'Loop', 'ループ', '반복', 'Повтор', 'Boucle', 'Schleife'],
+ setPointA: ['设 A 点', '設 A 點', 'Set A', 'A点', 'A 지정', 'Точка A', 'Définir A', 'A setzen'],
+ setPointB: ['设 B 点', '設 B 點', 'Set B', 'B点', 'B 지정', 'Точка B', 'Définir B', 'B setzen'],
+ clearAB: ['清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Сброс A-B', 'Effacer A-B', 'A-B löschen'],
+ saveFrame: ['下载帧 PNG', '下載幀 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Сохранить кадр', 'Enregistrer l’image', 'Frame speichern'],
+ copyFrame: ['复制帧', '複製幀', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Копировать кадр', 'Copier l’image', 'Frame kopieren'],
+ addMarker: ['+ 打点', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Метка', '+ Marqueur', '+ Marker'],
+ copyMarkers: ['复制时间点', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Копировать таймкоды', 'Copier les codes', 'Timecodes kopieren'],
+ vpDesktop: ['桌面 100%', '桌面 100%', 'Desktop 100%', 'デスクトップ', '데스크톱 100%', 'Десктоп 100%', 'Bureau 100%', 'Desktop 100%'],
+ vpTablet: ['平板 768px', '平板 768px', 'Tablet 768px', 'タブレット 768', '태블릿 768px', 'Планшет 768px', 'Tablette 768px', 'Tablet 768px'],
+ vpMobile: ['手机 390px', '手機 390px', 'Mobile 390px', 'モバイル 390', '모바일 390px', 'Смартфон 390px', 'Mobile 390px', 'Mobil 390px'],
+ reloadBtn: ['刷新', '重新整理', 'Reload', '再読込', '새로고침', 'Обновить', 'Recharger', 'Neu laden'],
+ filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Фильтр строк…', 'Filtrer les lignes…', 'Zeilen filtern…'],
+ loadMore: ['加载更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Загрузить ещё', 'Charger plus', 'Mehr laden'],
+ prevPage: ['上一页', '上一頁', 'Prev', '前へ', '이전', 'Назад', 'Préc.', 'Zurück'],
+ nextPage: ['下一页', '下一頁', 'Next', '次へ', '다음', 'Далее', 'Suiv.', 'Weiter'],
+ rowsUnit: ['行', '列', 'rows', '行', '행', 'строк', 'lignes', 'Zeilen'],
+ colsUnit: ['列', '欄', 'cols', '列', '열', 'столб.', 'cols', 'Spalten'],
+ fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Введите пробный текст…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
+ fontLiga: ['编程连字', '程式連字', 'Ligatures', '合字', '합자', 'Лигатуры', 'Ligatures', 'Ligaturen'],
+ wrapLines: ['自动换行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Перенос строк', 'Retour à la ligne', 'Zeilenumbruch'],
+ copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Скопировано в буфер', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
+ savedPng: ['已导出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG сохранён', 'PNG exporté', 'PNG exportiert'],
+ loading: ['正在加载…', '正在載入…', 'Loading…', '読み込み中…', '불러오는 중…', 'Загрузка…', 'Chargement…', 'Wird geladen…'],
+ emptyData: ['暂无可展示内容', '暫無可顯示內容', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Нет данных для показа', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
+ loadError: ['加载失败', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Ошибка загрузки файла', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
+ waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Ожидание данных диаграммы…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
+ sandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Изолировано в песочнице', 'Isolé en sandbox', 'Sandbox-isoliert'],
 };
-
+for (const [k, v] of Object.entries(WORKBENCH_I18N_TR)) { if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v); }
 function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+ return String(str ?? '')
+   .replace(/&/g, '&amp;')
+   .replace(/</g, '&lt;')
+   .replace(/>/g, '&gt;')
+   .replace(/"/g, '&quot;')
+   .replace(/'/g, '&#39;');
 }
-
 function serializeSafeJson(val) {
-  return JSON.stringify(val)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
+ return JSON.stringify(val)
+   .replace(/</g, '\\u003c')
+   .replace(/>/g, '\\u003e')
+   .replace(/&/g, '\\u0026')
+   .replace(/\u2028/g, '\\u2028')
+   .replace(/\u2029/g, '\\u2029');
 }
-
 function extractFileName(filePath = '') {
-  const clean = String(filePath || '').split(/[?#]/)[0];
-  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
-  return idx >= 0 ? clean.slice(idx + 1) : clean;
+ const clean = String(filePath || '').split(/[?#]/)[0];
+ const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+ return idx >= 0 ? clean.slice(idx + 1) : clean;
 }
-
 const WORKBENCH_CSS = `
 :root {
   color-scheme: dark;
@@ -587,177 +483,170 @@ html, body {
   color: var(--wb-muted); font-size: 12.5px; padding: 24px; text-align: center;
 }
 `;
-
 function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
-  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, yue: 2, en: 3, ja: 4, ko: 5, ru: 6, fr: 7, de: 8 };
-  const urlQs = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-  const readHashParams = () =>
-    new URLSearchParams(typeof location !== 'undefined' && location.hash ? location.hash.slice(1) : '');
-  const hashQs = readHashParams();
-
-  const state = {
-    baseUrl: INIT_STATE.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
-    token: INIT_STATE.token || urlQs.get('token') || '',
-    path: INIT_STATE.path || urlQs.get('path') || '',
-    name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
-    kind: INIT_STATE.kind || urlQs.get('kind') || 'auto',
-    theme: INIT_STATE.theme || urlQs.get('theme') || 'dark',
-    palette: INIT_STATE.palette || urlQs.get('palette') || 'obsidian',
-    lightPreset: INIT_STATE.lightPreset || urlQs.get('lightPreset') || 'crystal',
-    accent: INIT_STATE.accent || urlQs.get('accent') || 'follow',
-    corners: INIT_STATE.corners || urlQs.get('corners') || 'balanced',
-    lang: INIT_STATE.lang || urlQs.get('lang') || 'zh-CN',
-    rawContent: INIT_STATE.rawContent || hashQs.get('raw') || urlQs.get('raw') || '',
-    sandboxUrl: INIT_STATE.sandboxUrl || '',
-    meta: INIT_STATE.meta || null,
-    textBuffer: '',
-    truncated: false,
-    nextOffset: 0,
-    onThemeRefresh: null,
-    cleanupFn: null,
-  };
-
-  function tr(key) {
-    const row = I18N_TABLE[key];
-    if (!row) return key;
-    const idx = Object.prototype.hasOwnProperty.call(LANG_IDX, state.lang) ? LANG_IDX[state.lang] : 0;
-    return row[idx] !== undefined ? row[idx] : row[0];
-  }
-
-  function formatBytes(bytes) {
-    const n = Number(bytes);
-    if (!Number.isFinite(n) || n < 0) return '';
-    if (n < 1024) return `${n} B`;
-    if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
-    if (n < 1073741824) return `${(n / 1048576).toFixed(2)} MB`;
-    return `${(n / 1073741824).toFixed(2)} GB`;
-  }
-
-  function buildApiUrl(route, extraParams = {}) {
-    const base = String(state.baseUrl || '').replace(/\/$/, '');
-    const qs = new URLSearchParams();
-    if (state.token) qs.set('token', state.token);
-    if (state.path && extraParams.path === undefined) qs.set('path', state.path);
-    for (const [k, v] of Object.entries(extraParams)) {
-      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
-    }
-    return `${base}${route}?${qs.toString()}`;
-  }
-
-  const htmlEl = document.documentElement;
-  const badgeEl = document.getElementById('wb-kind-badge');
-  const titleEl = document.getElementById('wb-title');
-  const pillsEl = document.getElementById('wb-meta-pills');
-  const toolsEl = document.getElementById('wb-mode-tools');
-  const stageEl = document.getElementById('wb-stage');
-  const toastEl = document.getElementById('wb-toast');
-  let toastTimer = 0;
-
-  function showToast(msg) {
-    if (!toastEl) return;
-    toastEl.textContent = msg;
-    toastEl.setAttribute('data-open', '1');
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.removeAttribute('data-open');
-    }, 1800);
-  }
-
-  async function copyPlainText(txt) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(String(txt || ''));
-        showToast(tr('copiedOk'));
-        return true;
-      }
-    } catch {}
-    const ta = document.createElement('textarea');
-    ta.value = String(txt || '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand('copy');
-      showToast(tr('copiedOk'));
-    } catch {}
-    ta.remove();
-    return true;
-  }
-
-  function triggerBlobDownload(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }
-
-  function el(tag, cls, text) {
-    const node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function applyThemeAttrs() {
-    htmlEl.setAttribute('data-wb-theme', state.theme === 'light' ? 'light' : 'dark');
-    htmlEl.setAttribute('data-wb-palette', state.palette || 'obsidian');
-    htmlEl.setAttribute('data-wb-light-preset', state.lightPreset === 'alabaster' ? 'alabaster' : 'crystal');
-    htmlEl.setAttribute('data-wb-accent', state.accent || 'follow');
-    htmlEl.setAttribute('data-wb-corners', state.corners || 'balanced');
-    htmlEl.setAttribute('lang', state.lang || 'zh-CN');
-  }
-
-  function setMetaPills(items) {
-    pillsEl.replaceChildren();
-    for (const txt of items) {
-      if (!txt) continue;
-      pillsEl.appendChild(el('span', 'wb-pill', txt));
-    }
-  }
-
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-
-  const SAFE_SVG_TAG_KEYS = [
-    'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
-    'text', 'tspan', 'defs', 'marker', 'clippath', 'mask', 'pattern',
-    'lineargradient', 'radialgradient', 'stop', 'style', 'title', 'desc',
-    'use', 'image', 'symbol', 'switch', 'a', 'filter',
-    'fegaussianblur', 'feoffset', 'feblend', 'fecolormatrix', 'femerge', 'femergenode', 'fedropshadow',
-  ];
-
-  const SAFE_SVG_TAG_NAMES = [
-    'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
-    'text', 'tspan', 'defs', 'marker', 'clipPath', 'mask', 'pattern',
-    'linearGradient', 'radialGradient', 'stop', 'style', 'title', 'desc',
-    'use', 'image', 'symbol', 'switch', 'a', 'filter',
-    'feGaussianBlur', 'feOffset', 'feBlend', 'feColorMatrix', 'feMerge', 'feMergeNode', 'feDropShadow',
-  ];
-
-  const SAFE_SVG_PRESENTATION_KEYS = [
-    'version', 'id', 'class', 'viewbox', 'preserveaspectratio',
-    'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
-    'd', 'points', 'transform', 'transform-origin',
-    'fill', 'fill-opacity', 'fill-rule',
-    'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-opacity',
-    'opacity', 'color', 'stop-color', 'stop-opacity', 'offset',
-    'gradientunits', 'gradienttransform', 'spreadmethod',
-    'patternunits', 'patterncontentunits', 'patterntransform',
-    'clippathunits', 'clip-path', 'clip-rule',
-    'mask', 'maskunits', 'filter', 'filterunits',
-    'stddeviation', 'dx', 'dy', 'in', 'in2', 'result', 'mode', 'type', 'values', 'flood-color', 'flood-opacity',
-    'marker-start', 'marker-mid', 'marker-end', 'markerwidth', 'markerheight', 'markerunits', 'refx', 'refy', 'orient',
-    'font-family', 'font-size', 'font-weight', 'font-style',
-    'text-anchor', 'dominant-baseline', 'alignment-baseline', 'baseline-shift', 'letter-spacing', 'word-spacing', 'text-decoration',
-    'xml:space', 'direction', 'unicode-bidi',
+ const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, ru: 5, fr: 6, de: 7, tr: 8 };
+ const normalizeLang = (raw) => {
+   const s = String(raw || '').trim();
+   const lo = s.toLowerCase();
+   if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
+   if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+   if (lo === 'ru' || lo.startsWith('ru-') || lo === 'russian' || lo === 'русский') return 'ru';
+   if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+   return Object.prototype.hasOwnProperty.call(LANG_IDX, s) ? s : 'zh-CN';
+ };
+ const urlQs = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+ const readHashParams = () =>
+   new URLSearchParams(typeof location !== 'undefined' && location.hash ? location.hash.slice(1) : '');
+ const hashQs = readHashParams();
+ const state = {
+   baseUrl: INIT_STATE.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
+   token: INIT_STATE.token || urlQs.get('token') || '',
+   path: INIT_STATE.path || urlQs.get('path') || '',
+   name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
+   kind: INIT_STATE.kind || urlQs.get('kind') || 'auto',
+   theme: INIT_STATE.theme || urlQs.get('theme') || 'dark',
+   palette: INIT_STATE.palette || urlQs.get('palette') || 'obsidian',
+   lightPreset: INIT_STATE.lightPreset || urlQs.get('lightPreset') || 'crystal',
+   accent: INIT_STATE.accent || urlQs.get('accent') || 'follow',
+   corners: INIT_STATE.corners || urlQs.get('corners') || 'balanced',
+   lang: INIT_STATE.lang || urlQs.get('lang') || 'zh-CN',
+   rawContent: INIT_STATE.rawContent || hashQs.get('raw') || urlQs.get('raw') || '',
+   sandboxUrl: INIT_STATE.sandboxUrl || '',
+   meta: INIT_STATE.meta || null,
+   textBuffer: '',
+   truncated: false,
+   nextOffset: 0,
+   onThemeRefresh: null,
+   cleanupFn: null,
+ };
+ function tr(key) {
+   const row = I18N_TABLE[key];
+   if (!row) return key;
+   const norm = normalizeLang(state.lang);
+   const idx = Object.prototype.hasOwnProperty.call(LANG_IDX, norm) ? LANG_IDX[norm] : 0;
+   return row[idx] !== undefined ? row[idx] : row[0];
+ }
+ function formatBytes(bytes) {
+   const n = Number(bytes);
+   if (!Number.isFinite(n) || n < 0) return '';
+   if (n < 1024) return `${n} B`;
+   if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+   if (n < 1073741824) return `${(n / 1048576).toFixed(2)} MB`;
+   return `${(n / 1073741824).toFixed(2)} GB`;
+ }
+ function buildApiUrl(route, extraParams = {}) {
+   const base = String(state.baseUrl || '').replace(/\/$/, '');
+   const qs = new URLSearchParams();
+   if (state.token) qs.set('token', state.token);
+   if (state.path && extraParams.path === undefined) qs.set('path', state.path);
+   for (const [k, v] of Object.entries(extraParams)) {
+     if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+   }
+   return `${base}${route}?${qs.toString()}`;
+ }
+ const htmlEl = document.documentElement;
+ const badgeEl = document.getElementById('wb-kind-badge');
+ const titleEl = document.getElementById('wb-title');
+ const pillsEl = document.getElementById('wb-meta-pills');
+ const toolsEl = document.getElementById('wb-mode-tools');
+ const stageEl = document.getElementById('wb-stage');
+ const toastEl = document.getElementById('wb-toast');
+ let toastTimer = 0;
+ function showToast(msg) {
+   if (!toastEl) return;
+   toastEl.textContent = msg;
+   toastEl.setAttribute('data-open', '1');
+   if (toastTimer) clearTimeout(toastTimer);
+   toastTimer = setTimeout(() => {
+     toastEl.removeAttribute('data-open');
+   }, 1800);
+ }
+ async function copyPlainText(txt) {
+   try {
+     if (navigator.clipboard && navigator.clipboard.writeText) {
+       await navigator.clipboard.writeText(String(txt || ''));
+       showToast(tr('copiedOk'));
+       return true;
+     }
+   } catch {}
+   const ta = document.createElement('textarea');
+   ta.value = String(txt || '');
+   ta.style.position = 'fixed';
+   ta.style.opacity = '0';
+   document.body.appendChild(ta);
+   ta.select();
+   try {
+     document.execCommand('copy');
+     showToast(tr('copiedOk'));
+   } catch {}
+   ta.remove();
+   return true;
+ }
+ function triggerBlobDownload(blob, filename) {
+   const url = URL.createObjectURL(blob);
+   const a = document.createElement('a');
+   a.href = url;
+   a.download = filename;
+   document.body.appendChild(a);
+   a.click();
+   a.remove();
+   setTimeout(() => URL.revokeObjectURL(url), 1500);
+ }
+ function el(tag, cls, text) {
+   const node = document.createElement(tag);
+   if (cls) node.className = cls;
+   if (text !== undefined) node.textContent = text;
+   return node;
+ }
+ function applyThemeAttrs() {
+   htmlEl.setAttribute('data-wb-theme', state.theme === 'light' ? 'light' : 'dark');
+   htmlEl.setAttribute('data-wb-palette', state.palette || 'obsidian');
+   htmlEl.setAttribute('data-wb-light-preset', state.lightPreset === 'alabaster' ? 'alabaster' : 'crystal');
+   htmlEl.setAttribute('data-wb-accent', state.accent || 'follow');
+   htmlEl.setAttribute('data-wb-corners', state.corners || 'balanced');
+   htmlEl.setAttribute('lang', state.lang || 'zh-CN');
+ }
+ function setMetaPills(items) {
+   pillsEl.replaceChildren();
+   for (const txt of items) {
+     if (!txt) continue;
+     pillsEl.appendChild(el('span', 'wb-pill', txt));
+   }
+ }
+ const SVG_NS = 'http://www.w3.org/2000/svg';
+ const SAFE_SVG_TAG_KEYS = [
+   'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+   'text', 'tspan', 'defs', 'marker', 'clippath', 'mask', 'pattern',
+   'lineargradient', 'radialgradient', 'stop', 'style', 'title', 'desc',
+   'use', 'image', 'symbol', 'switch', 'a', 'filter',
+   'fegaussianblur', 'feoffset', 'feblend', 'fecolormatrix', 'femerge', 'femergenode', 'fedropshadow',
+ ];
+ const SAFE_SVG_TAG_NAMES = [
+   'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+   'text', 'tspan', 'defs', 'marker', 'clipPath', 'mask', 'pattern',
+   'linearGradient', 'radialGradient', 'stop', 'style', 'title', 'desc',
+   'use', 'image', 'symbol', 'switch', 'a', 'filter',
+   'feGaussianBlur', 'feOffset', 'feBlend', 'feColorMatrix', 'feMerge', 'feMergeNode', 'feDropShadow',
+ ];
+ const SAFE_SVG_PRESENTATION_KEYS = [
+   'version', 'id', 'class', 'viewbox', 'preserveaspectratio',
+   'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
+   'd', 'points', 'transform', 'transform-origin',
+   'fill', 'fill-opacity', 'fill-rule',
+   'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-opacity',
+   'opacity', 'color', 'stop-color', 'stop-opacity', 'offset',
+   'gradientunits', 'gradienttransform', 'spreadmethod',
+   'patternunits', 'patterncontentunits', 'patterntransform',
+   'clippathunits', 'clip-path', 'clip-rule',
+   'mask', 'maskunits', 'filter', 'filterunits',
+   'stddeviation', 'dx', 'dy', 'in', 'in2', 'result', 'mode', 'type', 'values', 'flood-color', 'flood-opacity',
+   'marker-start', 'marker-mid', 'marker-end', 'markerwidth', 'markerheight', 'markerunits', 'refx', 'refy', 'orient',
+   'font-family', 'font-size', 'font-weight', 'font-style',
+   'text-anchor', 'dominant-baseline', 'alignment-baseline', 'baseline-shift', 'letter-spacing', 'word-spacing', 'text-decoration',
+   'xml:space', 'direction', 'unicode-bidi',
     'display', 'visibility', 'overflow', 'vector-effect', 'shape-rendering', 'text-rendering', 'image-rendering', 'paint-order',
     'aria-label', 'aria-hidden', 'role',
   ];
-
   const SAFE_SVG_PRESENTATION_ATTRS = [
     'version', 'id', 'class', 'viewBox', 'preserveAspectRatio',
     'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
@@ -777,22 +666,18 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     'display', 'visibility', 'overflow', 'vector-effect', 'shape-rendering', 'text-rendering', 'image-rendering', 'paint-order',
     'aria-label', 'aria-hidden', 'role',
   ];
-
   function resolveSafeSvgTag(lowerName) {
     const idx = SAFE_SVG_TAG_KEYS.indexOf(lowerName);
     return idx >= 0 ? SAFE_SVG_TAG_NAMES[idx] : null;
   }
-
   function resolveSafeSvgPresentationAttr(lowerAttr) {
     const idx = SAFE_SVG_PRESENTATION_KEYS.indexOf(lowerAttr);
     return idx >= 0 ? SAFE_SVG_PRESENTATION_ATTRS[idx] : null;
   }
-
   const HTML_VOID_SKIP_TAGS = new Set([
     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
     'link', 'meta', 'param', 'source', 'track', 'wbr',
   ]);
-
   function decodeBasicXmlEntities(raw) {
     const str = String(raw || '');
     if (str.indexOf('&') < 0) return str;
@@ -841,7 +726,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return out;
   }
-
   function escapeXmlText(raw) {
     let out = '';
     const s = String(raw || '');
@@ -854,7 +738,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return out;
   }
-
   function escapeXmlAttr(raw) {
     let out = '';
     const s = String(raw || '');
@@ -868,7 +751,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return out;
   }
-
   function stripCssCommentsLinear(cssText) {
     const src = String(cssText || '');
     let out = '';
@@ -886,7 +768,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return out;
   }
-
   function hasOnlySafeCssUrls(valStr) {
     const lower = valStr.toLowerCase();
     if (lower.includes('image-set(') || lower.includes('-webkit-image-set(')) return false;
@@ -908,7 +789,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return true;
   }
-
   function sanitizeSvgStyleDeclarations(rawStyle) {
     const cleanInput = stripCssCommentsLinear(rawStyle);
     if (!cleanInput) return '';
@@ -941,7 +821,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return safeDecls.join('; ');
   }
-
   function sanitizeSvgStyleSheet(rawCss) {
     const stripped = stripCssCommentsLinear(rawCss);
     if (!stripped) return '';
@@ -980,11 +859,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return safeRules.join('\n');
   }
-
   function isAsciiWhitespace(code) {
     return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
   }
-
   function isTagNameChar(code) {
     return (
       (code >= 65 && code <= 90) ||
@@ -996,7 +873,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       code === 46
     );
   }
-
   function findRawScriptEnd(src, fromIdx) {
     const n = src.length;
     let p = fromIdx;
@@ -1014,7 +890,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return n;
   }
-
   function skipDeclarationOrPi(src, fromIdx) {
     const n = src.length;
     let i = fromIdx;
@@ -1037,7 +912,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return n;
   }
-
   function findSvgStartIndex(src) {
     const lower = src.toLowerCase();
     let pos = 0;
@@ -1052,10 +926,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return -1;
   }
-
   const SAFE_FRAGMENT_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:-';
   const SAFE_BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-
   function resolveSafeRasterDataPrefix(subMime) {
     if (subMime === 'png') return 'data:image/png;base64,';
     if (subMime === 'jpeg' || subMime === 'jpg') return 'data:image/jpeg;base64,';
@@ -1063,7 +935,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (subMime === 'gif') return 'data:image/gif;base64,';
     return null;
   }
-
   function rebuildSafeChars(str, alphabet) {
     if (!str) return null;
     let out = '';
@@ -1074,7 +945,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return out;
   }
-
   function sanitizeSvgHrefConstantPool(rawVal, allowRasterDataUri) {
     const trimmed = String(rawVal || '').trim();
     if (!trimmed) return null;
@@ -1095,7 +965,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return null;
   }
-
   function applySafeSvgAttribute(elNode, canonicalTag, rawAttrName, rawAttrValue) {
     const attrLower = rawAttrName.toLowerCase();
     const decodedVal = decodeBasicXmlEntities(rawAttrValue);
@@ -1138,14 +1007,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     elNode.setAttribute(canonicalAttr, decodedVal);
   }
-
   function mountSafeSvgDom(doc, rawSvg) {
     if (typeof rawSvg !== 'string' || rawSvg.length === 0 || rawSvg.length > 8 * 1024 * 1024) {
       return null;
     }
     const startIdx = findSvgStartIndex(rawSvg);
     if (startIdx < 0) return null;
-
     const createSvgEl = (canonicalTag) =>
       typeof doc.createElementNS === 'function'
         ? doc.createElementNS(SVG_NS, canonicalTag)
@@ -1166,14 +1033,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         parent.textContent = (parent.textContent || '') + textVal;
       }
     };
-
     const len = rawSvg.length;
     let i = startIdx;
     let rootSvg = null;
     const elStack = [];
     const tagStack = [];
     const skipStack = [];
-
     while (i < len) {
       const lt = rawSvg.indexOf('<', i);
       if (lt < 0) {
@@ -1186,7 +1051,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         appendSafeText(elStack[elStack.length - 1], tagStack[tagStack.length - 1], rawSvg.slice(i, lt), true);
       }
       if (lt + 1 >= len) break;
-
       if (rawSvg.startsWith('<!--', lt)) {
         const endComment = rawSvg.indexOf('-->', lt + 4);
         i = endComment < 0 ? len : endComment + 3;
@@ -1206,8 +1070,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         i = skipDeclarationOrPi(rawSvg, lt + 2);
         continue;
       }
-
-      // Closing tag </name>
+      
       if (secondChar === 47) {
         let p = lt + 2;
         while (p < len && isAsciiWhitespace(rawSvg.charCodeAt(p))) p += 1;
@@ -1217,7 +1080,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         const gt = rawSvg.indexOf('>', p);
         i = gt < 0 ? len : gt + 1;
         if (!closeLower) continue;
-
         if (skipStack.length > 0) {
           const matchIdx = skipStack.lastIndexOf(closeLower);
           if (matchIdx >= 0) {
@@ -1238,8 +1100,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         }
         continue;
       }
-
-      // Opening tag <name attr="val" ...>
+      
       let p = lt + 1;
       if (!isTagNameChar(rawSvg.charCodeAt(p))) {
         if (skipStack.length === 0 && elStack.length > 0) {
@@ -1250,7 +1111,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
       while (p < len && isTagNameChar(rawSvg.charCodeAt(p))) p += 1;
       const rawTagLower = rawSvg.slice(lt + 1, p).toLowerCase();
-
       const parsedAttrs = [];
       let selfClosing = false;
       let malformed = false;
@@ -1313,21 +1173,18 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
       i = p;
       if (malformed) break;
-
       if (rawTagLower === 'script') {
         if (!selfClosing) {
           i = findRawScriptEnd(rawSvg, i);
         }
         continue;
       }
-
       if (skipStack.length > 0) {
         if (!selfClosing && !HTML_VOID_SKIP_TAGS.has(rawTagLower)) {
           skipStack.push(rawTagLower);
         }
         continue;
       }
-
       const canonicalTag = resolveSafeSvgTag(rawTagLower);
       if (!canonicalTag) {
         if (!rootSvg) return null;
@@ -1339,7 +1196,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (!rootSvg && canonicalTag !== 'svg') {
         return null;
       }
-
       const node = createSvgEl(canonicalTag);
       for (let a = 0; a < parsedAttrs.length; a++) {
         applySafeSvgAttribute(node, canonicalTag, parsedAttrs[a][0], parsedAttrs[a][1]);
@@ -1347,13 +1203,11 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (canonicalTag === 'svg' && !node.getAttribute('xmlns')) {
         node.setAttribute('xmlns', SVG_NS);
       }
-
       if (!rootSvg) {
         rootSvg = node;
       } else if (elStack.length > 0) {
         elStack[elStack.length - 1].appendChild(node);
       }
-
       if (!selfClosing) {
         elStack.push(node);
         tagStack.push(canonicalTag);
@@ -1361,17 +1215,14 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         break;
       }
     }
-
     return rootSvg;
   }
-
   function resolveSerializableSvgAttr(lowerAttr) {
     if (lowerAttr === 'xmlns') return 'xmlns';
     if (lowerAttr === 'style') return 'style';
     if (lowerAttr === 'href') return 'href';
     return resolveSafeSvgPresentationAttr(lowerAttr);
   }
-
   function serializeSafeSvgNode(node) {
     if (!node) return '';
     if (node.nodeType === 3 || node._isText) {
@@ -1410,7 +1261,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     out += `</${canonicalTag}>`;
     return out;
   }
-
   function readSvgDimensionsFromElement(svgEl) {
     let w = 0;
     let h = 0;
@@ -1439,7 +1289,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return { width: Math.round(w * 100) / 100, height: Math.round(h * 100) / 100, viewBox };
   }
-
   function rasterizeSvgToPng(svgMarkup, scaleMul, baseName) {
     const svgEl = mountSafeSvgDom(document, svgMarkup);
     if (!svgEl) return;
@@ -1489,8 +1338,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     img.onerror = () => URL.revokeObjectURL(url);
     img.src = url;
   }
-
-  // ── Engine 2 & 5: Pan-Zoom Vector / Bitmap / Mermaid Stage ───────────────
+  
   function mountPanZoomStage({ isVector, svgMarkup, imgUrl, rawSource }) {
     let viewMode = 'canvas';
     let backdrop = 'checker';
@@ -1500,28 +1348,22 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     let natW = 800;
     let natH = 600;
     let viewBoxStr = '';
-
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     const viewport = el('div', 'wb-panzoom-viewport');
     viewport.setAttribute('data-backdrop', backdrop);
     const layer = el('div', 'wb-panzoom-layer');
     viewport.appendChild(layer);
-
     const sourcePane = el('pre', 'wb-source-pane');
     sourcePane.hidden = true;
     sourcePane.textContent = rawSource || svgMarkup || '';
-
     stageEl.appendChild(viewport);
     stageEl.appendChild(sourcePane);
-
     const zoomReadout = el('span', 'wb-mono-readout', '100%');
     const applyTransform = () => {
       layer.style.transform = `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
       zoomReadout.textContent = `${Math.round(scale * 100)}%`;
     };
-
     const fitToViewport = () => {
       const vw = viewport.clientWidth || 640;
       const vh = viewport.clientHeight || 420;
@@ -1533,7 +1375,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       panY = (vh - natH * scale) * 0.5;
       applyTransform();
     };
-
     const setZoomOneToOne = () => {
       const vw = viewport.clientWidth || 640;
       const vh = viewport.clientHeight || 420;
@@ -1542,7 +1383,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       panY = (vh - natH) * 0.5;
       applyTransform();
     };
-
     const zoomAroundPoint = (nextScaleRaw, cx, cy) => {
       const nextS = Math.max(0.1, Math.min(16, nextScaleRaw));
       const ratio = nextS / scale;
@@ -1551,7 +1391,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       scale = nextS;
       applyTransform();
     };
-
     if (isVector) {
       const svgEl = mountSafeSvgDom(document, svgMarkup);
       if (!svgEl) {
@@ -1587,8 +1426,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       img.src = imgUrl;
       layer.appendChild(img);
     }
-
-    // Build top toolbar controls
+    
     if (isVector) {
       const sandboxBadge = el('span', 'wb-sandbox-badge', tr('sandboxIsolated'));
       sandboxBadge.setAttribute('data-testid', 'wb-sandbox-badge');
@@ -1612,7 +1450,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       modeSeg.append(btnCanvas, btnSrc);
       toolsEl.appendChild(modeSeg);
     }
-
     const bgSeg = el('div', 'wb-seg');
     const bgChoices = isVector
       ? [
@@ -1640,7 +1477,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       bgSeg.appendChild(b);
     }
     toolsEl.appendChild(bgSeg);
-
     const btnOut = el('button', 'wb-btn', '−');
     const btnIn = el('button', 'wb-btn', '+');
     const btnFit = el('button', 'wb-btn', tr('fitWin'));
@@ -1651,7 +1487,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     btnFit.onclick = fitToViewport;
     btn100.onclick = setZoomOneToOne;
     toolsEl.append(btnOut, zoomReadout, btnIn, btnFit, btn100);
-
     if (isVector) {
       for (const mul of [1, 2, 4]) {
         const expBtn = el('button', 'wb-btn', `${mul}x PNG`);
@@ -1664,7 +1499,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       cpBtn.onclick = () => void copyPlainText(rawSource || svgMarkup);
       toolsEl.appendChild(cpBtn);
     }
-
     const onWheel = (ev) => {
       ev.preventDefault();
       const rect = viewport.getBoundingClientRect();
@@ -1674,7 +1508,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       zoomAroundPoint(scale * factor, cx, cy);
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
-
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
@@ -1702,18 +1535,15 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     viewport.addEventListener('pointermove', onMove);
     viewport.addEventListener('pointerup', onUp);
     viewport.addEventListener('pointercancel', onUp);
-
     requestAnimationFrame(fitToViewport);
     return () => {
       viewport.removeEventListener('wheel', onWheel);
     };
   }
-
-  // ── Engine 1: Video & Audio Streaming Stage (Frame Step, A-B, PNG, WebAudio Waveform) ─
+  
   function mountMediaStage(isAudio) {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     const streamUrl = buildApiUrl('/stream');
     const wrap = el('div', 'wb-media-wrap');
     const mediaEl = document.createElement(isAudio ? 'audio' : 'video');
@@ -1721,7 +1551,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     mediaEl.controls = true;
     mediaEl.preload = 'metadata';
     mediaEl.src = streamUrl;
-
     let pointA = null;
     let pointB = null;
     const markers = [];
@@ -1731,7 +1560,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     let analyser = null;
     let timeDomainBuf = null;
     let waveCanvas = null;
-
     if (isAudio) {
       mediaEl.className = 'wb-audio-el';
       const vp = el('div', 'wb-audio-viewport');
@@ -1747,13 +1575,10 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       vp.appendChild(mediaEl);
       wrap.appendChild(vp);
     }
-
     const deck = el('div', 'wb-media-deck');
     const row = el('div', 'wb-toolbar-row');
     const markerBar = el('div', 'wb-markers');
-
     const tcReadout = el('span', 'wb-mono-readout', '00:00.000 / 00:00.000');
-
     if (!isAudio) {
       const btnPrevF = el('button', 'wb-btn', tr('prevFrame'));
       const btnNextF = el('button', 'wb-btn', tr('nextFrame'));
@@ -1767,7 +1592,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       btnNextF.onclick = () => stepFrame(1);
       row.append(btnPrevF, btnNextF);
     }
-
     const rateSel = el('select', 'wb-select');
     for (const r of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]) {
       const opt = el('option', '', `${r}x`);
@@ -1778,14 +1602,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     rateSel.onchange = () => {
       mediaEl.playbackRate = Number(rateSel.value) || 1;
     };
-
     const btnLoop = el('button', 'wb-btn', tr('loopOne'));
     btnLoop.type = 'button';
     btnLoop.onclick = () => {
       mediaEl.loop = !mediaEl.loop;
       btnLoop.setAttribute('data-active', mediaEl.loop ? '1' : '0');
     };
-
     const btnA = el('button', 'wb-btn', tr('setPointA'));
     const btnB = el('button', 'wb-btn', tr('setPointB'));
     const btnClearAB = el('button', 'wb-btn', tr('clearAB'));
@@ -1813,9 +1635,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       pointB = null;
       syncAbUi();
     };
-
     row.append(tcReadout, rateSel, btnLoop, btnA, btnB, btnClearAB);
-
     if (!isAudio) {
       const captureFrameBlob = (cb) => {
         if ((typeof mediaEl.readyState === 'number' && mediaEl.readyState < 2) || !mediaEl.videoWidth || !mediaEl.videoHeight) {
@@ -1861,7 +1681,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       };
       row.append(btnSaveFrame, btnCopyFrame);
     }
-
     const renderMarkers = () => {
       markerBar.replaceChildren();
       for (let i = 0; i < markers.length; i++) {
@@ -1876,7 +1695,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         markerBar.appendChild(chip);
       }
     };
-
     const btnMark = el('button', 'wb-btn', tr('addMarker'));
     const btnCopyMarks = el('button', 'wb-btn', tr('copyMarkers'));
     btnMark.type = btnCopyMarks.type = 'button';
@@ -1891,11 +1709,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       void copyPlainText(list);
     };
     row.append(btnMark, btnCopyMarks);
-
     deck.append(row, markerBar);
     wrap.appendChild(deck);
     stageEl.appendChild(wrap);
-
     function drawWaveformOnce() {
       if (!isAudio || !waveCanvas) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1911,20 +1727,17 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
-
       const cs = getComputedStyle(htmlEl);
       const accentCol = cs.getPropertyValue('--wb-accent').trim() || '#669DF6';
       const mutedCol = cs.getPropertyValue('--wb-muted').trim() || '#8A8A98';
       const dur = Number.isFinite(mediaEl.duration) && mediaEl.duration > 0 ? mediaEl.duration : 0;
       const progress = dur > 0 ? Math.max(0, Math.min(1, (mediaEl.currentTime || 0) / dur)) : 0;
-
       if (dur > 0 && pointA !== null) {
         const xA = (pointA / dur) * cssW;
         const xB = pointB !== null ? (pointB / dur) * cssW : cssW;
         ctx.fillStyle = cs.getPropertyValue('--wb-accent-soft').trim() || 'rgba(102,157,246,0.15)';
         ctx.fillRect(xA, 0, Math.max(2, xB - xA), cssH);
       }
-
       if (wavePeaks && wavePeaks.length > 0) {
         const bars = wavePeaks.length;
         const step = cssW / bars;
@@ -1960,14 +1773,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-
       if (dur > 0) {
         const px = progress * cssW;
         ctx.fillStyle = accentCol;
         ctx.fillRect(Math.max(0, px - 0.75), 0, 1.5, cssH);
       }
     }
-
     function updateTimecode() {
       const cur = mediaEl.currentTime || 0;
       const dur = Number.isFinite(mediaEl.duration) ? mediaEl.duration : 0;
@@ -1976,7 +1787,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
       tcReadout.textContent = `${formatTimecodeMs(mediaEl.currentTime || 0)} / ${formatTimecodeMs(dur)}`;
     }
-
     function tickPlayLoop() {
       rafId = 0;
       if (mediaEl.paused || mediaEl.ended) {
@@ -1988,7 +1798,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       drawWaveformOnce();
       rafId = requestAnimationFrame(tickPlayLoop);
     }
-
     mediaEl.addEventListener('loadedmetadata', () => {
       const durStr = Number.isFinite(mediaEl.duration) ? formatTimecodeMs(mediaEl.duration) : '';
       const dimStr = !isAudio && mediaEl.videoWidth ? `${mediaEl.videoWidth}×${mediaEl.videoHeight}` : '';
@@ -2032,7 +1841,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       updateTimecode();
       drawWaveformOnce();
     });
-
     if (isAudio && waveCanvas) {
       let scrubbing = false;
       const seekAtClientX = (clientX) => {
@@ -2059,7 +1867,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       };
       waveCanvas.addEventListener('pointerup', stopScrub);
       waveCanvas.addEventListener('pointercancel', stopScrub);
-
       let waveAborted = false;
       const waveAbortCtl = typeof AbortController === 'function' ? new AbortController() : null;
       const maxDecodeBytes = 8 * 1024 * 1024;
@@ -2103,9 +1910,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         try { waveAbortCtl?.abort(); } catch {}
       };
     }
-
     state.onThemeRefresh = isAudio ? drawWaveformOnce : null;
-
     return () => {
       state.onThemeRefresh = null;
       if (typeof state._abortWaveDecode === 'function') {
@@ -2123,9 +1928,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
     };
   }
-
-  // ── Engine 3: HTML Responsive Sandbox & PDF Native Stream ─────────────────
-  // 严格核验目标资源确实为真实 PDF（文件后缀 .pdf 或后端确认 application/pdf），严禁显式 kind=pdf 绕过沙盒加载 HTML/SVG
+  
+  
   function isVerifiedPdfResource() {
     const cleanPath = String(state.path || '').split(/[?#]/)[0].trim().toLowerCase();
     if (/\.(?:html?|xhtml|svg)$/i.test(cleanPath)) return false;
@@ -2133,7 +1937,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (mime) return mime === 'application/pdf';
     return Boolean(cleanPath) && cleanPath.endsWith('.pdf');
   }
-
   function injectSrcdocCspMeta(rawHtml) {
     const html = String(rawHtml ?? '');
     const metaTag = '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'; form-action \'none\'">';
@@ -2149,11 +1952,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return `${metaTag}${html}`;
   }
-
   function mountHtmlOrPdfStage(isPdf) {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     if (isPdf && isVerifiedPdfResource()) {
       const frame = el('iframe', 'wb-pdf-frame');
       frame.src = buildApiUrl('/stream');
@@ -2167,11 +1968,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       stageEl.appendChild(frame);
       return () => {};
     }
-
     let vpMode = 'desktop';
     let layoutMode = 'preview';
     let sandboxUrl = '';
-
     const shell = el('div', 'wb-sandbox-shell');
     const previewPane = el('div', 'wb-sandbox-preview-pane');
     const frameWrap = el('div', 'wb-sandbox-frame-wrap');
@@ -2180,18 +1979,14 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frameWrap.appendChild(frame);
     previewPane.appendChild(frameWrap);
-
     const srcPane = el('pre', 'wb-source-pane');
     srcPane.hidden = true;
     srcPane.textContent = state.textBuffer || '';
-
     shell.append(previewPane, srcPane);
     stageEl.appendChild(shell);
-
     const sandboxBadge = el('span', 'wb-sandbox-badge', tr('sandboxIsolated'));
     sandboxBadge.setAttribute('data-testid', 'wb-sandbox-badge');
     sandboxBadge.title = tr('sandboxIsolated');
-
     const vpSeg = el('div', 'wb-seg');
     for (const [id, k, wCss] of [['desktop', 'vpDesktop', '100%'], ['tablet', 'vpTablet', '768px'], ['mobile', 'vpMobile', '390px']]) {
       const b = el('button', 'wb-seg-btn', tr(k));
@@ -2205,7 +2000,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       };
       vpSeg.appendChild(b);
     }
-
     const modeSeg = el('div', 'wb-seg');
     for (const [id, k] of [['preview', 'viewPreview'], ['split', 'viewSplit'], ['source', 'viewSource']]) {
       const b = el('button', 'wb-seg-btn', tr(k));
@@ -2228,7 +2022,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       };
       modeSeg.appendChild(b);
     }
-
     const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
     btnReload.type = 'button';
     btnReload.onclick = () => {
@@ -2239,9 +2032,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
       }
     };
-
     toolsEl.append(sandboxBadge, vpSeg, modeSeg, btnReload);
-
     if (state.rawContent && !state.path) {
       frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
       srcPane.textContent = state.rawContent;
@@ -2272,19 +2063,16 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return () => {};
   }
-
-  // ── Engine 4a: Data Table Stage (CSV / TSV / JSONL) ───────────────────────
+  
   function mountTableStage() {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     const PAGE_SIZE = 200;
     let viewMode = 'table';
     let filterQuery = '';
     let sortCol = -1;
-    let sortDir = 0; // 0: original, 1: asc, -1: desc
+    let sortDir = 0; 
     let page = 0;
-
     const cleanP = state.path.split(/[?#]/)[0];
     const ext = (cleanP.includes('.') ? cleanP.split('.').pop() || '' : '').toLowerCase();
     const isJsonl =
@@ -2305,20 +2093,16 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         ? parseJsonLinesTable(srcTxt)
         : parseDelimitedTable(srcTxt, ext === 'tsv' || ext === 'tab' ? '\t' : '');
     };
-
     let parsed = parseCurrentBuffer();
-
     const modeSeg = el('div', 'wb-seg');
     const btnTbl = el('button', 'wb-seg-btn', tr('viewTable'));
     const btnRaw = el('button', 'wb-seg-btn', tr('viewRaw'));
     btnTbl.type = btnRaw.type = 'button';
-
     const tableBar = el('div', 'wb-table-bar');
     const searchInput = el('input', 'wb-input');
     searchInput.type = 'search';
     searchInput.placeholder = tr('filterPh');
     searchInput.style.minWidth = '210px';
-
     const rightControls = el('div', 'wb-top-right');
     const countPill = el('span', 'wb-pill', '');
     const btnPrev = el('button', 'wb-btn', tr('prevPage'));
@@ -2328,17 +2112,13 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     btnPrev.type = btnNext.type = btnMore.type = 'button';
     rightControls.append(countPill, btnPrev, pageInfo, btnNext, btnMore);
     tableBar.append(searchInput, rightControls);
-
     const scrollWrap = el('div', 'wb-table-scroll');
     const tableEl = el('table', 'wb-table');
     scrollWrap.appendChild(tableEl);
-
     const rawPane = el('pre', 'wb-source-pane');
     rawPane.style.borderLeft = '0';
     rawPane.hidden = true;
-
     stageEl.append(tableBar, scrollWrap, rawPane);
-
     function renderGrid() {
       const q = filterQuery.trim().toLowerCase();
       const indexed = [];
@@ -2360,28 +2140,23 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
           return String(va).localeCompare(String(vb)) * sortDir;
         });
       }
-
       const totalPages = Math.max(1, Math.ceil(indexed.length / PAGE_SIZE));
       if (page >= totalPages) page = totalPages - 1;
       if (page < 0) page = 0;
-
       const rowLabel = q ? `${indexed.length} / ${parsed.rows.length} ${tr('rowsUnit')}` : `${parsed.rows.length} ${tr('rowsUnit')}`;
       const colLabel = `${parsed.headers.length} ${tr('colsUnit')}`;
       countPill.textContent = `${rowLabel} · ${colLabel}`;
       setMetaPills([`${parsed.rows.length} ${tr('rowsUnit')}`, colLabel, state.meta?.size ? formatBytes(state.meta.size) : '']);
-
       pageInfo.textContent = `${page + 1} / ${totalPages}`;
       btnPrev.disabled = page <= 0;
       btnNext.disabled = page >= totalPages - 1;
       btnMore.hidden = !(state.truncated && state.nextOffset > 0);
-
       tableEl.replaceChildren();
       if (parsed.headers.length === 0) {
         scrollWrap.replaceChildren(el('div', 'wb-empty', tr('emptyData')));
         return;
       }
       if (!scrollWrap.contains(tableEl)) scrollWrap.replaceChildren(tableEl);
-
       const thead = document.createElement('thead');
       const headTr = document.createElement('tr');
       headTr.appendChild(el('th', 'wb-col-idx', '#'));
@@ -2403,7 +2178,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         headTr.appendChild(th);
       });
       thead.appendChild(headTr);
-
       const tbody = document.createElement('tbody');
       const slice = indexed.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
       for (const item of slice) {
@@ -2419,7 +2193,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
       tableEl.append(thead, tbody);
     }
-
     searchInput.oninput = () => {
       filterQuery = searchInput.value || '';
       page = 0;
@@ -2443,7 +2216,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       } catch {}
       btnMore.disabled = false;
     };
-
     const syncMode = () => {
       btnTbl.setAttribute('data-active', viewMode === 'table' ? '1' : '0');
       btnRaw.setAttribute('data-active', viewMode === 'raw' ? '1' : '0');
@@ -2456,34 +2228,27 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     btnRaw.onclick = () => { viewMode = 'raw'; syncMode(); };
     modeSeg.append(btnTbl, btnRaw);
     toolsEl.appendChild(modeSeg);
-
     syncMode();
     renderGrid();
     return () => {};
   }
-
-  // ── Engine 4b: Font Waterfall Specimen Stage (TTF / OTF / WOFF2) ──────────
+  
   function mountFontStage() {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     const familyName = `PrismPreviewFont_${Date.now()}`;
     const defaultSpecimen =
       '天地玄黄 宇宙洪荒 · The quick brown fox jumps over the lazy dog · 0123456789 != === => <= ->';
     let ligaOn = true;
-
     const input = el('input', 'wb-input');
     input.type = 'text';
     input.value = defaultSpecimen;
     input.placeholder = tr('fontPh');
     input.style.minWidth = '240px';
-
     const btnLiga = el('button', 'wb-btn', tr('fontLiga'));
     btnLiga.type = 'button';
     btnLiga.setAttribute('data-active', '1');
-
     toolsEl.append(input, btnLiga);
-
     const scroll = el('div', 'wb-font-scroll');
     const sampleNodes = [];
     for (const sz of [12, 16, 24, 36, 56]) {
@@ -2496,7 +2261,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       sampleNodes.push(sp);
       scroll.appendChild(card);
     }
-
     const glyphCard = el('div', 'wb-font-row');
     glyphCard.appendChild(el('span', 'wb-font-size-tag', 'ASCII & Symbols'));
     const grid = el('div', 'wb-glyph-grid');
@@ -2509,14 +2273,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     glyphCard.appendChild(grid);
     scroll.appendChild(glyphCard);
     stageEl.appendChild(scroll);
-
     const syncLiga = () => {
       const feat = ligaOn ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0';
       for (const sp of sampleNodes) sp.style.fontFeatureSettings = feat;
       btnLiga.setAttribute('data-active', ligaOn ? '1' : '0');
     };
     syncLiga();
-
     input.oninput = () => {
       const txt = input.value || defaultSpecimen;
       for (const sp of sampleNodes) sp.textContent = txt;
@@ -2525,10 +2287,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       ligaOn = !ligaOn;
       syncLiga();
     };
-
     const ext = (state.path.split('.').pop() || 'FONT').toUpperCase();
     setMetaPills([ext, state.meta?.size ? formatBytes(state.meta.size) : '']);
-
     let loadedFontFace = null;
     let disposed = false;
     if (typeof FontFace === 'function' && document.fonts) {
@@ -2554,18 +2314,15 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
     };
   }
-
-  // ── Fallback Plain Text Stage ─────────────────────────────────────────────
+  
   function mountPlainTextStage() {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
-
     let wrapOn = true;
     const pane = el('pre', 'wb-source-pane');
     pane.style.borderLeft = '0';
     pane.setAttribute('data-wrap', '1');
     pane.textContent = state.textBuffer || state.rawContent || '';
-
     const btnWrap = el('button', 'wb-btn', tr('wrapLines'));
     btnWrap.type = 'button';
     btnWrap.setAttribute('data-active', '1');
@@ -2574,12 +2331,10 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       pane.setAttribute('data-wrap', wrapOn ? '1' : '0');
       btnWrap.setAttribute('data-active', wrapOn ? '1' : '0');
     };
-
     const btnCopy = el('button', 'wb-btn', tr('copyText'));
     btnCopy.type = 'button';
     btnCopy.onclick = () => void copyPlainText(pane.textContent || '');
     toolsEl.append(btnWrap, btnCopy);
-
     if (state.truncated && state.nextOffset > 0) {
       const btnMore = el('button', 'wb-btn', tr('loadMore'));
       btnMore.type = 'button';
@@ -2606,15 +2361,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       };
       toolsEl.appendChild(btnMore);
     }
-
     setMetaPills([state.meta?.size ? formatBytes(state.meta.size) : '']);
     stageEl.appendChild(pane);
     return () => {};
   }
-
-  // ── Master Loader & Dispatcher ────────────────────────────────────────────
+  
   let loadSeq = 0;
-
   async function mountCurrentResource() {
     const seq = ++loadSeq;
     state.onThemeRefresh = null;
@@ -2622,14 +2374,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       try { state.cleanupFn(); } catch {}
       state.cleanupFn = null;
     }
-
     applyThemeAttrs();
     const displayTitle = state.name || (state.path ? state.path.split(/[\\/]/).pop() : '') || (state.kind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench');
     titleEl.textContent = displayTitle;
     titleEl.title = state.path || displayTitle;
     if (typeof document !== 'undefined') document.title = `${displayTitle} · Prism Omni`;
-
-    // Fetch /meta when path is given and not pure in-memory payload
+    
     if (state.path && !state.rawContent) {
       stageEl.replaceChildren(el('div', 'wb-empty', tr('loading')));
       try {
@@ -2670,9 +2420,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       state.kind = state.rawContent.includes('<svg') ? 'mermaid' : detectWorkbenchKind(state.path, state.meta?.mime || '');
       if (state.kind === 'pdf') state.kind = 'text';
     }
-
     badgeEl.textContent = String(state.kind || 'FILE').toUpperCase();
-
     if (state.kind === 'video') {
       state.cleanupFn = mountMediaStage(false);
     } else if (state.kind === 'audio') {
@@ -2711,7 +2459,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     } else {
       state.cleanupFn = mountPlainTextStage();
     }
-
     try {
       if (window.parent && window.parent !== window) {
         let targetOrigin = '*';
@@ -2734,13 +2481,11 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
     } catch {}
   }
-
-  // Live theme / language / payload hot-sync via postMessage (strictly parent-frame only)
+  
   window.addEventListener('message', (ev) => {
     if (!ev || (typeof window.parent !== 'undefined' && ev.source !== window.parent)) return;
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
-
     if (d.type === 'theme-change' && d.payload) {
       if (d.payload.themeType === 'light' || d.payload.themeType === 'dark') {
         state.theme = d.payload.themeType;
@@ -2760,7 +2505,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (typeof state.onThemeRefresh === 'function') state.onThemeRefresh();
       return;
     }
-
     if (d.type === 'ag-prism-workbench-reload') {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
         if (!d.path || d.path === state.path) {
@@ -2771,7 +2515,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
       return;
     }
-
     if (d.type === 'ag-prism-workbench-sync') {
       let needRemount = false;
       const prevLang = state.lang;
@@ -2782,7 +2525,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (d.corners) state.corners = d.corners;
       if (d.lang) state.lang = d.lang;
       if (d.title) state.name = d.title;
-
       if (d.kind && d.kind !== state.kind) {
         state.kind = d.kind;
         needRemount = true;
@@ -2802,7 +2544,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         }
         needRemount = true;
       }
-
       applyThemeAttrs();
       if (needRemount || state.lang !== prevLang) {
         void mountCurrentResource();
@@ -2811,7 +2552,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       }
     }
   });
-
   window.addEventListener('hashchange', () => {
     const nextHash = readHashParams();
     const nextRaw = nextHash.get('raw') || '';
@@ -2823,10 +2563,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       void mountCurrentResource();
     }
   });
-
   void mountCurrentResource();
 }
-
 export function renderWorkbenchHtml(ctx = {}) {
   const filePath = String(ctx.path ?? ctx.filePath ?? '');
   const rawKind = String(ctx.kind || 'auto').trim().toLowerCase();
@@ -2836,7 +2574,6 @@ export function renderWorkbenchHtml(ctx = {}) {
       : ctx.rawContent && String(ctx.rawContent).includes('<svg')
       ? 'mermaid'
       : detectWorkbenchKind(filePath, ctx.mime || '');
-
   const theme = ctx.theme === 'light' ? 'light' : 'dark';
   const palette = ['obsidian', 'warm', 'claude', 'host'].includes(ctx.palette) ? ctx.palette : 'obsidian';
   const lightPreset = ctx.lightPreset === 'alabaster' ? 'alabaster' : 'crystal';
@@ -2844,10 +2581,21 @@ export function renderWorkbenchHtml(ctx = {}) {
   const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
   const rawCorners = ctx.corners || ctx.cornerStyle || 'balanced';
   const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
-  const rawLang = ctx.lang || ctx.language || 'zh-CN';
-  const lang = ['zh-CN', 'zh-TW', 'yue', 'en', 'ja', 'ko', 'ru', 'fr', 'de'].includes(rawLang) ? rawLang : 'zh-CN';
+  const rawLang = String(ctx.lang || ctx.language || 'zh-CN').trim();
+  const rawLangLow = rawLang.toLowerCase();
+  const lang =
+    rawLangLow === 'yue' || rawLangLow.startsWith('yue-') || rawLangLow === 'zh-yue' || rawLangLow.includes('cantonese')
+      ? 'zh-CN'
+      : rawLangLow === 'zh-hk' || rawLangLow === 'zh-mo' || rawLangLow === 'zh-tw' || rawLangLow.startsWith('zh-hant')
+      ? 'zh-TW'
+      : rawLangLow === 'ru' || rawLangLow.startsWith('ru-') || rawLangLow === 'russian' || rawLangLow === 'русский'
+      ? 'ru'
+      : rawLangLow === 'tr' || rawLangLow.startsWith('tr-') || rawLangLow === 'turkish' || rawLangLow === 'türkçe'
+      ? 'tr'
+      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'].includes(rawLang)
+      ? rawLang
+      : 'zh-CN';
   const fileName = String(ctx.name ?? ctx.fileName ?? (extractFileName(filePath) || (resolvedKind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench')));
-
   const explicitKind = rawKind && rawKind !== 'auto' && SUPPORTED_KINDS.has(rawKind) ? rawKind : '';
   const initKind = explicitKind
     ? explicitKind
@@ -2856,7 +2604,6 @@ export function renderWorkbenchHtml(ctx = {}) {
     : filePath || ctx.mime
     ? resolvedKind
     : '';
-
   const initPayload = {
     baseUrl: ctx.baseUrl || '',
     token: ctx.token || '',
@@ -2873,7 +2620,6 @@ export function renderWorkbenchHtml(ctx = {}) {
     sandboxUrl: typeof ctx.sandboxUrl === 'string' ? ctx.sandboxUrl : '',
     meta: ctx.meta && typeof ctx.meta === 'object' ? ctx.meta : null,
   };
-
   const inlineJs = [
     `const EXT_KIND_MAP = ${JSON.stringify(EXT_KIND_MAP)};`,
     detectWorkbenchKind.toString().replace(/^export\s+/, ''),
@@ -2883,7 +2629,6 @@ export function renderWorkbenchHtml(ctx = {}) {
     bootPrismWorkbench.toString(),
     `bootPrismWorkbench(${serializeSafeJson(initPayload)}, ${serializeSafeJson(WORKBENCH_I18N)});`,
   ].join('\n');
-
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(lang)}" data-wb-theme="${escapeHtml(theme)}" data-wb-palette="${escapeHtml(palette)}" data-wb-light-preset="${escapeHtml(lightPreset)}" data-wb-accent="${escapeHtml(accent)}" data-wb-corners="${escapeHtml(corners)}">
 <head>
@@ -2909,7 +2654,6 @@ export function renderWorkbenchHtml(ctx = {}) {
 </body>
 </html>`;
 }
-
 export default {
   WORKBENCH_I18N,
   detectWorkbenchKind,

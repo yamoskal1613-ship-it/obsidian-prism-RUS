@@ -16,13 +16,71 @@ jobs:
   build-windows:
     if: github.event.repository.private == false
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Build standalone Windows installer
+      # Default unsigned build path (active whenever SignPath Foundation repo variable is not enabled)
+      - name: Build standalone Windows installer (unsigned default)
+        if: ${{ vars.SIGNPATH_ENABLED != 'true' }}
         run: npm run build:installer
+
+      # Optional SignPath Foundation two-step code signing pipeline:
+      # Enable by setting repository variable SIGNPATH_ENABLED=true plus:
+      #   secrets.SIGNPATH_API_TOKEN, vars.SIGNPATH_ORGANIZATION_ID,
+      #   vars.SIGNPATH_PROJECT_SLUG, vars.SIGNPATH_SIGNING_POLICY_SLUG
+      # Critical order: sign watcher.exe FIRST -> embed signed watcher.exe into AGY_PAYLOAD.zip -> build & sign installer.exe.
+      - name: "[SignPath Step 1/4] Build unsigned watcher.exe"
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        run: node scripts/build-installer.mjs --watcher-only --out dist/unsigned/obsidian-prism-watcher.exe
+      - name: "[SignPath Step 1.5/4] Upload unsigned watcher.exe artifact"
+        id: upload-unsigned-watcher
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-watcher
+          path: dist/unsigned/obsidian-prism-watcher.exe
+          retention-days: 1
+      - name: "[SignPath Step 2/4] Sign watcher.exe via SignPath Foundation"
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'obsidian-prism' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'initial' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'test-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned-watcher.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed-watcher
+      - name: "[SignPath Step 3/4] Build installer.exe embedding signed watcher.exe"
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        run: node scripts/build-installer.mjs --prebuilt-watcher dist/signed-watcher/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe
+      - name: "[SignPath Step 3.5/4] Upload unsigned installer.exe artifact"
+        id: upload-unsigned-installer
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: dist/unsigned/obsidian-prism-installer.exe
+          retention-days: 1
+      - name: "[SignPath Step 4/4] Sign installer.exe via SignPath Foundation"
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'obsidian-prism' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'initial' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'test-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
@@ -66,9 +124,21 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+      - name: Build plugin zip (stable releases only)
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "${TAG_NAME#v}" != *-* ]]; then
+            node scripts/build-agy-dock-zip.mjs --out-dir artifacts/plugin-zip --version "${TAG_NAME#v}"
+          else
+            echo "Prerelease ${TAG_NAME}: skipping plugin zip"
+          fi
       - name: Generate release notes from CHANGELOG.md
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -98,6 +168,9 @@ jobs:
           - **macOS (`Universal: Apple Silicon + Intel`)**: `Obsidian-Prism-macOS-universal.dmg`
           - **Linux (`Portable Archive`)**: `obsidian-prism-linux-portable.tar.gz`
           EOF
+            if [[ "${VERSION}" != *-* ]]; then
+              printf -- '- **Plugin Package (`.zip`)**: `rmvdesi.obsidian-prism-v%s.zip`\n' "${VERSION}"
+            fi
             printf '\n**Full Changelog**: [CHANGELOG.md](https://github.com/%s/blob/%s/CHANGELOG.md) · [Commits (%s)](https://github.com/%s/commits/%s)\n' \
               "${REPO_SLUG}" "${TAG_NAME}" "${TAG_NAME}" "${REPO_SLUG}" "${TAG_NAME}"
           } > release-notes.md
@@ -105,7 +178,9 @@ jobs:
         run: |
           (
             cd artifacts
-            sha256sum -- windows-installer/* macos-dmg/* linux-portable/* | sed -E 's|^([0-9a-fA-F]{64}  ).*/|\1|' > SHA256SUMS.txt
+            shopt -s nullglob
+            FILES=(windows-installer/* macos-dmg/* linux-portable/* plugin-zip/*.zip)
+            sha256sum -- "${FILES[@]}" | sed -E 's|^([0-9a-fA-F]{64}  ).*/|\1|' > SHA256SUMS.txt
           )
           cat artifacts/SHA256SUMS.txt
       - name: Create or Update GitHub Release
@@ -115,6 +190,8 @@ jobs:
           REPO_SLUG: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
+          shopt -s nullglob
+          ASSETS=(artifacts/windows-installer/* artifacts/macos-dmg/* artifacts/linux-portable/* artifacts/plugin-zip/*.zip artifacts/SHA256SUMS.txt)
           PRERELEASE_CREATE_ARGS=()
           PRERELEASE_EDIT_ARGS=(--prerelease=false)
           if [[ "${TAG_NAME#v}" == *-* ]]; then
@@ -123,10 +200,7 @@ jobs:
           fi
           if gh release view "${TAG_NAME}" --repo "${REPO_SLUG}" >/dev/null 2>&1; then
             gh release upload "${TAG_NAME}" \
-              artifacts/windows-installer/* \
-              artifacts/macos-dmg/* \
-              artifacts/linux-portable/* \
-              artifacts/SHA256SUMS.txt \
+              "${ASSETS[@]}" \
               --clobber \
               --repo "${REPO_SLUG}"
             gh release edit "${TAG_NAME}" \
@@ -139,10 +213,7 @@ jobs:
             gh release create "${TAG_NAME}" \
               --repo "${REPO_SLUG}" \
               --target "${COMMIT_SHA}" \
-              artifacts/windows-installer/* \
-              artifacts/macos-dmg/* \
-              artifacts/linux-portable/* \
-              artifacts/SHA256SUMS.txt \
+              "${ASSETS[@]}" \
               --title "Obsidian Prism ${TAG_NAME}" \
               --notes-file release-notes.md \
               "${PRERELEASE_CREATE_ARGS[@]}"

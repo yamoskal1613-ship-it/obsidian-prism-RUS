@@ -1,5 +1,4 @@
-// Obsidian Prism — Omni Local Streaming Gateway, Scoped Sandbox Server & Native File RPC Engine
-// 仅监听 127.0.0.1 随机空闲端口，每次启动生成 64 位 hex 主鉴权令牌 + 独立 HMAC 单目录沙盒子令牌，提供 HTTP 206 Range 流、HTML 沙盒与安全文件 RPC。
+// Obsidian Prism — Omni Local Streaming Gateway & Sandbox RPC (127.0.0.1 loopback)
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -8,7 +7,16 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const OMNI_VERSION = '1.0.8-beta.3';
+function readPackageVersion(fallback = '1.0.9-beta.2') {
+  try {
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
+  } catch {}
+  return fallback;
+}
+
+export const OMNI_VERSION = readPackageVersion();
 export const OMNI_BINDING = '__agPrismOmniCall';
 
 const MAX_TEXT_SLICE_BYTES = 2 * 1024 * 1024;
@@ -30,7 +38,17 @@ const VIEWER_CSP = [
 ].join('; ');
 
 export const SANDBOX_HTML_CSP = "sandbox allow-scripts; connect-src 'none'; form-action 'none'; navigate-to 'none'";
-const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'yue', 'en', 'ja', 'ko', 'ru', 'fr', 'de']);
+const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']);
+function normalizeViewerLang(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'zh-CN';
+  const lo = s.toLowerCase();
+  if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
+  if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+  if (lo === 'ru' || lo.startsWith('ru-') || lo === 'russian' || lo === 'русский') return 'ru';
+  if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+  return SUPPORTED_VIEWER_LANGS.includes(s) ? s : 'zh-CN';
+}
 
 const MIME_BY_EXT = Object.freeze({
   '.mp4': 'video/mp4',
@@ -671,10 +689,7 @@ export class OmniServer {
       return false;
     }
     const lowOrigin = origin.toLowerCase();
-    if (/^(?:vscode-file|app):\/\/[a-z0-9._-]+(?:\/[^\s]*)?$/.test(lowOrigin)) {
-      return true;
-    }
-    if (/^file:\/\/[^\s]*$/.test(lowOrigin)) {
+    if (/^(?:vscode-file|app):\/\/[a-z0-9._-]+$/.test(lowOrigin)) {
       return true;
     }
     return /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/.test(lowOrigin);
@@ -1087,7 +1102,7 @@ export class OmniServer {
         const rawCorners = u.searchParams.get('corners') || 'balanced';
         const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
         const rawLang = u.searchParams.get('lang') || 'zh-CN';
-        const lang = SUPPORTED_VIEWER_LANGS.includes(rawLang) ? rawLang : 'zh-CN';
+        const lang = normalizeViewerLang(rawLang);
 
         const ctx = {
           baseUrl: this.baseUrl,

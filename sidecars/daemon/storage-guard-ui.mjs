@@ -47,7 +47,7 @@ export function buildStorageGuardDismissExpression() {
 }
 
 /**
- * 构建按需注入页面的温和超限提醒浮条表达式（纯 DOM API，0 innerHTML，8 语文案由调用方传入）。
+ * 构建按需注入页面的温和超限提醒浮条表达式（纯 DOM API，0 innerHTML，9 语文案由调用方传入）。
  */
 export function buildStorageGuardBannerExpression(payload = {}) {
   const safeData = serializeSafeJson({
@@ -189,7 +189,7 @@ export function buildStorageGuardBannerExpression(payload = {}) {
             if (r && r.ok !== false) setStatus(c.autoExitEnabledMsg || 'Enabled auto-archive on exit', 'ok');
             else {
               btnEnableAuto.disabled = false;
-              setStatus((r && r.error) || 'Failed', 'err');
+              setStatus((r && r.error) || c.failedMsg || 'Failed', 'err');
             }
           });
         });
@@ -257,7 +257,7 @@ export function buildStorageGuardBannerExpression(payload = {}) {
             btnArchiveRestart.disabled = false;
             const msg = r && r.code === 'HOST_BUSY'
               ? (c.busyBlockedMsg || r.error)
-              : (r && r.error) || 'Failed';
+              : (r && r.error) || c.failedMsg || 'Failed';
             setStatus(msg, 'err');
           }
         });

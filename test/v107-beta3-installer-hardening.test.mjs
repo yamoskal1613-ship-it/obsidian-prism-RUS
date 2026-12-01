@@ -172,6 +172,15 @@ test(
     const fakeBinDir = path.join(workDir, 'fake-bin');
     const outInstall = path.join(workDir, 'install.json');
     const outJunctionErr = path.join(workDir, 'junction-err.json');
+    const testEnv = {
+      ...process.env,
+      APPDATA: path.join(workDir, 'appdata'),
+      AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
+      AG_PRISM_SHORTCUT_DIRS: shortcutDir,
+      PRISM_NO_RELAUNCH_PROMPT: '1',
+    };
+    delete testEnv.NODE_ENV;
+    delete testEnv.AG_CDP_PORT;
     let readerLockChild = null;
     let lockedLnkHolder = null;
 
@@ -258,15 +267,6 @@ test(
         await new Promise((r) => setTimeout(r, 50));
       }
       assert.equal(fs.existsSync(lnkLockReady), true, 'locked shortcut holder must be active');
-
-      const testEnv = {
-        ...process.env,
-        APPDATA: path.join(workDir, 'appdata'),
-        AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
-        AG_PRISM_SHORTCUT_DIRS: shortcutDir,
-        PRISM_NO_RELAUNCH_PROMPT: '1',
-      };
-      delete testEnv.NODE_ENV;
 
       const installRun = await runExeAllowFail(
         installerExe,
@@ -364,6 +364,27 @@ test(
       if (lockedLnkHolder) {
         try { lockedLnkHolder.kill(); } catch {}
       }
+      try { execFileSync('cmd.exe', ['/c', 'rmdir', path.join(workDir, 'evil-plugin-junction')], { stdio: 'ignore' }); } catch {}
+      if (fs.existsSync(installerExe) && fs.existsSync(installDir)) {
+        try {
+          await runExeAllowFail(
+            installerExe,
+            [
+              '--uninstall',
+              '--silent',
+              '--no-autostart',
+              '--install-dir',
+              installDir,
+              '--plugin-dir',
+              pluginDir,
+              '--out',
+              path.join(workDir, 'uninstall-cleanup.json'),
+            ],
+            25000,
+            testEnv
+          );
+        } catch {}
+      }
       try {
         const wPidFile = path.join(installDir, '.watch.pid');
         if (fs.existsSync(wPidFile)) {
@@ -371,10 +392,9 @@ test(
           if (wPid) process.kill(wPid);
         }
       } catch {}
-      try { execFileSync('cmd.exe', ['/c', 'rmdir', path.join(workDir, 'evil-plugin-junction')], { stdio: 'ignore' }); } catch {}
       await new Promise((r) => setTimeout(r, 150));
       try {
-        fs.rmSync(workDir, { recursive: true, force: true });
+        fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 120 });
       } catch {}
     }
   }
@@ -570,12 +590,13 @@ test(
   }
 );
 
-test('tools/install-plugin.cjs enforces POSIX least-privilege chmod, COPYFILE_EXCL, and thought-cache symlink guard', () => {
+test('tools/install-plugin.cjs enforces POSIX least-privilege chmod, atomic upgrade engine (0 raw copyFileSync), and thought-cache symlink guard', () => {
   const src = fs.readFileSync(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'), 'utf8');
   assert.ok(src.includes('process.platform === "win32"'), 'clearReadOnlyIfRegularFile must branch on win32 vs POSIX');
   assert.ok(src.includes('(st.mode & 0o200) === 0'), 'POSIX clearReadOnlyIfRegularFile must only add owner write bit when missing');
   assert.ok(src.includes('(st.mode & 0o777) | 0o200'), 'POSIX clearReadOnlyIfRegularFile must preserve existing bits without making files world-writable');
-  assert.ok(src.includes('fs.constants.COPYFILE_EXCL'), 'safeCopyFileNoSymlink fallback tmp copy must use COPYFILE_EXCL');
+  assert.equal(src.includes('fs.copyFileSync('), false, 'tools/install-plugin.cjs must not use raw fs.copyFileSync on upgrade paths');
+  assert.ok(src.includes('applyManifestAtomicUpgrade'), 'copyDirRecursiveSync must delegate to install-manifest applyManifestAtomicUpgrade');
   assert.match(
     src,
     /obsidian-prism-thought-cache\.json[\s\S]{0,180}assertNotSymbolicLink/,
@@ -871,6 +892,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
           path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
           probeCs,
         ],

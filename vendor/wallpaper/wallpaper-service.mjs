@@ -1,4 +1,4 @@
-// Obsidian Prism — Channel 7 Local Static/Dynamic Wallpaper Service (v1.0.8-beta.3 · Beta, Zero-Dependency Node ESM)
+// Obsidian Prism — Channel 7 Local Static/Dynamic Wallpaper Service (Zero-Dependency Node ESM)
 // - Persists config atomically (0o600, symlink-safe) to ~/.gemini/config/obsidian-prism-wallpaper.json
 // - Enforces strict path security (realpathSync, no UNC/device paths, no sensitive dirs, extension + magic bytes)
 // - Lazily runs an isolated 127.0.0.1:0 read-only HTTP media server with 256-bit random token & HTTP 206 Range streaming
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveWindowsWatcherExePath } from '../../src/security/win-picker.mjs';
 
 export const WALLPAPER_CONFIG_FILENAME = 'obsidian-prism-wallpaper.json';
 export const MAX_BLOB_FALLBACK_BYTES = 8 * 1024 * 1024; // 8 MiB
@@ -25,6 +26,7 @@ export const DEFAULT_WALLPAPER_CONFIG = Object.freeze({
   opacity: 0.28,
   blurPx: 4,
   dimOverlay: 0.45,
+  convOverlay: null,
   fit: 'cover',
   pauseOnBlur: true,
 });
@@ -87,7 +89,7 @@ const WIN_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]+:/;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const ALLOWED_ORIGIN_RE =
-  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|vscode-file:\/\/[a-z0-9._-]+|app:\/\/[a-z0-9._-]+)$/i;
+  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|(?:vscode-file|app|chrome-extension):\/\/[a-z0-9._-]+)$/i;
 
 const MP4_BRANDS = new Set([
   'isom',
@@ -116,39 +118,8 @@ const MP4_BRANDS = new Set([
 
 const AVIF_BRANDS = new Set(['avif', 'avis']);
 
-// 固定无插值 PowerShell 文件选择脚本（通过 -EncodedCommand 执行，杜绝任何 shell 拼接）
-const WIN_PICK_MEDIA_PS = [
-  '$ErrorActionPreference = "Stop"',
-  '$ProgressPreference = "SilentlyContinue"',
-  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-  'Add-Type -AssemblyName System.Windows.Forms',
-  '$owner = New-Object System.Windows.Forms.Form',
-  '$owner.TopMost = $true',
-  '$owner.ShowInTaskbar = $false',
-  '$owner.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen',
-  '$owner.Opacity = 0',
-  '$owner.Width = 1',
-  '$owner.Height = 1',
-  '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
-  '$dlg.Title = "Select Wallpaper (Image / Video)"',
-  '$dlg.Filter = "Wallpapers (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.mp4;*.webm)|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.mp4;*.webm|Images (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif)|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif|Videos (*.mp4;*.webm)|*.mp4;*.webm"',
-  '$dlg.CheckFileExists = $true',
-  '$dlg.Multiselect = $false',
-  '$dlg.DereferenceLinks = $true',
-  '$dlg.RestoreDirectory = $true',
-  'try {',
-  '  $owner.Show()',
-  '  $res = $dlg.ShowDialog($owner)',
-  '  if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.FileName) {',
-  '    [Console]::Out.Write($dlg.FileName)',
-  '  }',
-  '} finally {',
-  '  try { $dlg.Dispose() } catch {}',
-  '  try { $owner.Close(); $owner.Dispose() } catch {}',
-  '}',
-].join('\n');
-
-const WIN_PICK_MEDIA_B64 = Buffer.from(WIN_PICK_MEDIA_PS, 'utf16le').toString('base64');
+const WIN_WALLPAPER_FILE_FILTER =
+  'Wallpapers (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.mp4;*.webm)|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.mp4;*.webm|Images (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif)|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif|Videos (*.mp4;*.webm)|*.mp4;*.webm';
 
 const MAC_PICK_MEDIA_SCRIPT =
   'POSIX path of (choose file with prompt "Select Wallpaper" of type {"public.jpeg", "public.png", "public.webp", "com.compuserve.gif", "public.avif", "public.mpeg-4", "org.webmproject.webm"})';
@@ -160,6 +131,13 @@ function clampNumber(val, min, max, fallback, decimals = 2) {
   if (decimals <= 0) return Math.round(clamped);
   const factor = 10 ** decimals;
   return Math.round(clamped * factor) / factor;
+}
+
+function normalizeConvOverlay(val, fallback = null) {
+  if (val === null || val === '') return null;
+  if (val === undefined) return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? clampNumber(n, 0, 1, fallback, 2) : fallback;
 }
 
 function stripTrailingSlashes(str) {
@@ -715,6 +693,7 @@ function sanitizeStoredConfig(raw) {
     opacity: clampNumber(src.opacity, 0.05, 0.85, DEFAULT_WALLPAPER_CONFIG.opacity, 2),
     blurPx: clampNumber(src.blurPx, 0, 24, DEFAULT_WALLPAPER_CONFIG.blurPx, 0),
     dimOverlay: clampNumber(src.dimOverlay, 0, 0.85, DEFAULT_WALLPAPER_CONFIG.dimOverlay, 2),
+    convOverlay: normalizeConvOverlay(src.convOverlay, null),
     fit,
     pauseOnBlur: src.pauseOnBlur === undefined ? true : Boolean(src.pauseOnBlur),
   };
@@ -965,6 +944,7 @@ export function createWallpaperService(opts = {}) {
       opacity: config.opacity,
       blurPx: config.blurPx,
       dimOverlay: config.dimOverlay,
+      convOverlay: config.convOverlay ?? null,
       fit: config.fit,
       pauseOnBlur: config.pauseOnBlur,
       rev,
@@ -1011,50 +991,36 @@ export function createWallpaperService(opts = {}) {
       'Accept-Ranges': 'bytes',
     };
 
-    // 严格来源检查：绝不输出 Access-Control-Allow-Origin: *
+    const deny = (code, msg, extra) => {
+      res.writeHead(code, { ...baseHeaders, ...(extra || {}), 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(msg);
+    };
+    const rawHost = typeof req.headers?.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+    const expectedHost = serverPort > 0 ? `127.0.0.1:${serverPort}` : '';
+    if (!rawHost || !expectedHost || rawHost !== expectedHost) return deny(403, 'Forbidden host');
+
+    // 严格来源与 Sec-Fetch-Site 检查：绝不输出 ACAO:*，放行已校验来源及无 Origin 的 video/image 媒体加载（仍受 Host + 256-bit token 保护）
     const reqOrigin = typeof req.headers?.origin === 'string' ? req.headers.origin.trim() : '';
     if (reqOrigin) {
-      if (!ALLOWED_ORIGIN_RE.test(reqOrigin)) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Forbidden origin');
-        return;
-      }
+      if (!ALLOWED_ORIGIN_RE.test(reqOrigin)) return deny(403, 'Forbidden origin');
       baseHeaders['Access-Control-Allow-Origin'] = reqOrigin;
       baseHeaders['Vary'] = 'Origin';
     }
-
-    if (method !== 'GET' && method !== 'HEAD') {
-      res.writeHead(405, { ...baseHeaders, Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Method Not Allowed');
-      return;
+    const fetchSite = typeof req.headers?.['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'].trim().toLowerCase() : '';
+    if (fetchSite) {
+      const fetchDest = typeof req.headers?.['sec-fetch-dest'] === 'string' ? req.headers['sec-fetch-dest'].trim().toLowerCase() : '';
+      const allowedSite = fetchSite === 'none' || fetchSite === 'same-origin' || fetchSite === 'same-site' || (fetchSite === 'cross-site' && (Boolean(reqOrigin) || fetchDest === 'video' || fetchDest === 'image'));
+      if (!allowedSite) return deny(403, 'Forbidden fetch site');
     }
-
+    if (method !== 'GET' && method !== 'HEAD') return deny(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     const rawUrl = String(req.url || '');
-    if (rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('..') || rawUrl.includes('\\')) {
-      res.writeHead(404, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not Found');
-      return;
-    }
-
+    if (rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('..') || rawUrl.includes('\\')) return deny(404, 'Not Found');
     const routeMatch = /^\/wallpaper\/([a-f0-9]{1,128})\/(\d{1,12})$/.exec(rawUrl);
-    if (!routeMatch) {
-      res.writeHead(404, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not Found');
-      return;
-    }
+    if (!routeMatch) return deny(404, 'Not Found');
 
     const [, reqToken, reqRev] = routeMatch;
-    if (!token || !timingSafeStrEqual(reqToken, token) || reqRev !== String(rev)) {
-      res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden');
-      return;
-    }
-
-    if (!config.enabled || !activeMedia || !activeMedia.realPath) {
-      res.writeHead(404, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('No active wallpaper');
-      return;
-    }
+    if (!token || !timingSafeStrEqual(reqToken, token) || reqRev !== String(rev)) return deny(403, 'Forbidden');
+    if (!config.enabled || !activeMedia || !activeMedia.realPath) return deny(404, 'No active wallpaper');
 
     // 读时 TOCTOU 防护：按 fd 打开并复核 native realpath、非敏感路径、fstat 大小与文件头魔数，再复用该 fd 流式输出
     const targetRealPath = activeMedia.realPath;
@@ -1068,80 +1034,23 @@ export function createWallpaperService(opts = {}) {
     let fd = null;
     let streamOwnsFd = false;
     const closeFdQuietly = () => {
-      if (fd !== null && !streamOwnsFd) {
-        const toClose = fd;
-        fd = null;
-        try {
-          fs.closeSync(toClose);
-        } catch {}
-      }
+      if (fd !== null && !streamOwnsFd) { const toClose = fd; fd = null; try { fs.closeSync(toClose); } catch {} }
     };
 
     try {
       const lst = fs.lstatSync(targetRealPath);
-      if (lst.isSymbolicLink() || !lst.isFile()) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid target');
-        return;
-      }
-
-      const preOpenRealPath = realpathNativeCleanSync(targetRealPath);
-      if (
-        preOpenRealPath !== targetRealPath ||
-        isUncOrDevicePath(preOpenRealPath) ||
-        hasWindowsShortNameSegment(preOpenRealPath) ||
-        isSensitiveSystemOrCredentialPath(preOpenRealPath, validateOpts)
-      ) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid target');
-        return;
-      }
-
+      if (lst.isSymbolicLink() || !lst.isFile()) return deny(403, 'Invalid target');
+      const isBadReal = (p) => p !== targetRealPath || isUncOrDevicePath(p) || hasWindowsShortNameSegment(p) || isSensitiveSystemOrCredentialPath(p, validateOpts);
+      if (isBadReal(realpathNativeCleanSync(targetRealPath))) return deny(403, 'Invalid target');
       fd = fs.openSync(targetRealPath, 'r');
-
-      const postOpenRealPath = realpathNativeCleanSync(targetRealPath);
-      if (
-        postOpenRealPath !== targetRealPath ||
-        isUncOrDevicePath(postOpenRealPath) ||
-        hasWindowsShortNameSegment(postOpenRealPath) ||
-        isSensitiveSystemOrCredentialPath(postOpenRealPath, validateOpts)
-      ) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid target');
-        return;
-      }
-
+      if (isBadReal(realpathNativeCleanSync(targetRealPath))) return deny(403, 'Invalid target');
       const stat = fs.fstatSync(fd);
-      if (!stat.isFile()) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid target');
-        return;
-      }
-      if (lst.ino && stat.ino && (lst.ino !== stat.ino || lst.dev !== stat.dev)) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid target');
-        return;
-      }
-
+      if (!stat.isFile() || (lst.ino && stat.ino && (lst.ino !== stat.ino || lst.dev !== stat.dev))) return deny(403, 'Invalid target');
       const fileSize = stat.size;
-      if (fileSize <= 0) {
-        res.writeHead(404, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Empty file');
-        return;
-      }
-      if (fileSize > maxBytes) {
-        res.writeHead(413, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Payload Too Large');
-        return;
-      }
-
+      if (fileSize <= 0) return deny(404, 'Empty file');
+      if (fileSize > maxBytes) return deny(413, 'Payload Too Large');
       const hdr = Buffer.alloc(64);
-      const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
-      if (!verifyMediaMagicBytes(targetExt, hdr, bytesRead)) {
-        res.writeHead(403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Invalid media signature');
-        return;
-      }
+      if (!verifyMediaMagicBytes(targetExt, hdr, fs.readSync(fd, hdr, 0, hdr.length, 0))) return deny(403, 'Invalid media signature');
 
       const rangeHeader = req.headers?.range;
       if (typeof rangeHeader === 'string' && rangeHeader.trim()) {
@@ -1291,6 +1200,9 @@ export function createWallpaperService(opts = {}) {
     if (Object.prototype.hasOwnProperty.call(src, 'dimOverlay')) {
       nextCfg.dimOverlay = clampNumber(src.dimOverlay, 0, 0.85, nextCfg.dimOverlay, 2);
     }
+    if (Object.prototype.hasOwnProperty.call(src, 'convOverlay')) {
+      nextCfg.convOverlay = normalizeConvOverlay(src.convOverlay, nextCfg.convOverlay);
+    }
     if (Object.prototype.hasOwnProperty.call(src, 'fit')) {
       nextCfg.fit = src.fit === 'contain' ? 'contain' : 'cover';
     }
@@ -1419,10 +1331,24 @@ export function createWallpaperService(opts = {}) {
 
     let pickedRaw = '';
     if (platform === 'win32') {
+      const watcherExe = resolveWindowsWatcherExePath(
+        Object.prototype.hasOwnProperty.call(opts, 'watcherExePath')
+          ? { watcherExePath: opts.watcherExePath }
+          : { env: opts.env || process.env, rootDir: opts.rootDir }
+      );
+      if (!watcherExe) {
+        return {
+          ok: false,
+          manualRequired: true,
+          code: 'manual-input-required',
+          error: 'manual-input-required',
+          config: getConfigSync(),
+        };
+      }
       try {
         const { stdout } = await execFilePromise(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', WIN_PICK_MEDIA_B64],
+          watcherExe,
+          ['--pick-file', '--title', 'Select Wallpaper (Image / Video)', '--filter', WIN_WALLPAPER_FILE_FILTER],
           { encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 },
           execFileImpl,
           trackChild

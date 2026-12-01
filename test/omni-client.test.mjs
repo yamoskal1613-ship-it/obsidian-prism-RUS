@@ -951,13 +951,18 @@ test('right-clicking file pills & thought code chips opens native workbench tab,
   assert.match(tabInputs.initialUrl, /palette=obsidian/);
   assert.match(tabInputs.initialUrl, /accent=cobalt/);
 
-  // Inline Aux switcher SEC-7 origin-locked postMessage verification
-  const switcher = binShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
+  // Inline Aux switcher mounts in #ag-prism-overlay-portal (zero React DOM mutation) & locks SEC-7 postMessage origin
+  const auxLayer = document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+  assert.ok(auxLayer, 'Aux layer must mount inside #ag-prism-overlay-portal');
+  assert.equal(binShell.children.length, 1, 'React container binShell must keep exact original child count');
+  assert.equal(binShell.hasAttribute('data-omni-aux-mounted'), false, 'React container must not receive data-omni-aux-mounted');
+  assert.equal(binLeaf.hasAttribute('data-omni-aux-mounted'), false);
+  const switcher = auxLayer.querySelector('[data-testid="ag-omni-aux-switcher"]');
   assert.ok(switcher);
   switcher.children[0].click(); // Click `检视台视图`
   await flushMicrotasks();
 
-  const auxIframe = binShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  const auxIframe = auxLayer.querySelector('[data-testid="ag-omni-aux-iframe"]');
   assert.ok(auxIframe);
   assert.equal(auxIframe._postedMessages.at(-1).origin, 'http://127.0.0.1:45120');
 
@@ -1020,7 +1025,8 @@ test('CSS.highlights engine highlights bare URLs & paths with ZERO TextNode spli
 
   setCaretHit(origTextNode, 10);
   para.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 80, clientY: 20 }));
-  assert.equal(document.documentElement.getAttribute('data-ag-omni-hover-token'), '1');
+  assert.equal(para.getAttribute('data-ag-omni-hover-token'), '1');
+  assert.equal(document.documentElement.hasAttribute('data-ag-omni-hover-token'), false, 'Hover token cursor must be scoped to local element, never <html>');
 
   // Left-clicking at token coordinates opens native host Browser Tab
   para.dispatchEvent(new FakeEvent('click', { bubbles: true, cancelable: true, button: 0, clientX: 80, clientY: 20 }));
@@ -1137,8 +1143,10 @@ test('Mermaid zoom opens native Browser Tab with #raw=<svg> hash, decorates real
   assert.match(mmdInputs.initialUrl, /^http:\/\/127\.0\.0\.1:46000\/viewer\?token=tok_mmd.*kind=mermaid/);
   assert.match(decodeURIComponent(mmdInputs.initialUrl), /#raw=<svg id="mermaid-diagram-1"/);
 
-  const binSwitcher = binShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
-  assert.ok(binSwitcher, 'Unsupported binary-file-no-preview must still get Omni rescue switcher');
+  const auxLayers = document.querySelectorAll('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+  assert.equal(auxLayers.length, 1, 'Only unsupported binary-file-no-preview must get an Omni rescue layer in portal');
+  assert.ok(auxLayers[0].querySelector('[data-testid="ag-omni-aux-switcher"]'), 'Unsupported binary-file-no-preview must mount switcher in portal layer');
+  assert.equal(binShell.children.length, 1, 'React binShell must not be mutated');
   assert.equal(csvBox.querySelectorAll('[data-testid="ag-omni-aux-switcher"]').length, 0, 'Must yield native csv-file-viewer');
   assert.equal(normalVideoShell.querySelectorAll('[data-testid="ag-omni-aux-switcher"]').length, 0, 'Must yield native <=200MB <video>');
 
@@ -1191,13 +1199,19 @@ test('auto-replaces host >20MB File Pane error (UHc without data-testid) with in
   client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46500', token: 'tok_vid' });
   await flushMicrotasks();
 
-  // Immediately auto-activates inline Workbench streaming iframe and hides the >20MB error!
-  const switcher1 = fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
-  const iframe1 = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
-  assert.ok(switcher1, 'Must mount Aux switcher on UHc >20MB error shell');
+  // Immediately auto-activates inline Workbench streaming iframe in #ag-prism-overlay-portal with zero React DOM mutation!
+  const layer1 = document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+  assert.ok(layer1, 'Must mount Aux layer in #ag-prism-overlay-portal for UHc >20MB error shell');
+  const switcher1 = layer1.querySelector('[data-testid="ag-omni-aux-switcher"]');
+  const iframe1 = layer1.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  assert.ok(switcher1, 'Must mount Aux switcher in portal layer');
   assert.ok(iframe1, 'Must auto-mount inline streaming iframe without user clicking button');
   assert.equal(iframe1.hidden, false);
-  assert.equal(scrollBox.style.display, 'none', 'Host 20MB error box must be hidden');
+  assert.equal(iframe1.style.opacity, '1', 'Workbench iframe must cover error card with solid opacity 1');
+  assert.equal(fileShell.children.length, 1, 'React fileShell must not receive injected Prism children');
+  assert.equal(fileShell.hasAttribute('data-omni-aux-mounted'), false);
+  assert.equal(fileShell.style.display, undefined, 'React fileShell.style must stay untouched');
+  assert.equal(scrollBox.style.display, undefined, 'React scrollBox.style.display must stay untouched');
   assert.match(iframe1.src, /^http:\/\/127\.0\.0\.1:46500\/viewer\?token=tok_vid.*launch-1080p60\.mp4/);
   assert.match(iframe1.src, /kind=video/);
 
@@ -1212,7 +1226,7 @@ test('auto-replaces host >20MB File Pane error (UHc without data-testid) with in
   );
   await new Promise((r) => setTimeout(r, 95));
 
-  const iframe2 = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  const iframe2 = document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]');
   assert.ok(iframe2);
   assert.match(iframe2.src, /keynote-4k\.mp4/);
 
@@ -1227,16 +1241,21 @@ test('auto-replaces host >20MB File Pane error (UHc without data-testid) with in
   scrollBox.appendChild(nativeVideo);
   await new Promise((r) => setTimeout(r, 85));
 
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'Must yield to native <=200MB video');
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null);
-  assert.equal(scrollBox.style.display, '', 'Native <=200MB video scroll box must be restored');
+  assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]'), null, 'Must yield to native <=200MB video');
+  assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]'), null);
+  assert.equal(scrollBox.style.display, undefined, 'Native <=200MB video scroll box style must remain untouched');
 
   client.destroy();
 });
 
 // ── 6c. Battle 3: Aux Auto-Preview for .html/.htm/.svg + Sandbox Badge + 8-Locale + Clean Unmount ─
-test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banner, toggles Source, unmounts on .ts, excludes native containers, and renders 8-locale 5+1 sandbox badge', async () => {
-  const env = createFakeDomEnvironment();
+test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banner, toggles Source, unmounts on .ts, excludes native containers, and renders 9-locale 5+1 sandbox badge in portal layer', async () => {
+  const env = createFakeDomEnvironment({
+    onRpc(req) {
+      if (req.action === 'resolvePath') return { ok: true, exists: true, size: 2048 };
+      return { ok: true };
+    },
+  });
   const { window, document } = env;
   mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
   document.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
@@ -1307,21 +1326,29 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
   client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46600', token: 'tok_b3' });
   await flushMicrotasks();
 
-  // 1) Excluded containers must have ZERO switchers
-  assert.equal(convShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'conversation-view must be excluded');
-  assert.equal(asideShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'aside must be excluded');
-  assert.equal(homeShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, '.agy-home must be excluded');
-  assert.equal(csvShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'csv-file-viewer must be excluded');
-  assert.equal(vidShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, '<video> container must be excluded');
+  // 1) Excluded containers must have ZERO switchers; only 1 portal layer exists for fileShell
+  const allLayers = document.querySelectorAll('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+  assert.equal(allLayers.length, 1, 'Only normal .html shell must create a portal aux layer');
+  assert.equal(convShell.children.length, 0, 'conversation-view must be excluded');
+  assert.equal(asideShell.children.length, 0, 'aside must be excluded');
+  assert.equal(homeShell.children.length, 0, '.agy-home must be excluded');
+  assert.equal(csvShell.children.length, 1, 'csv-file-viewer must be excluded');
+  assert.equal(vidShell.children.length, 1, '<video> container must be excluded');
 
-  // 2) Normal .html shell auto-activates rendered preview immediately
-  const switcher = fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
-  const iframe = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
-  const badge = fileShell.querySelector('[data-testid="ag-omni-sandbox-badge"]');
-  assert.ok(switcher, 'Normal .html shell must mount .ag-omni-aux-bar');
-  assert.ok(iframe, 'Normal .html shell must auto-activate preview iframe');
+  // 2) Normal .html shell auto-activates rendered preview in portal layer with zero React DOM mutation
+  const layer = allLayers[0];
+  const switcher = layer.querySelector('[data-testid="ag-omni-aux-switcher"]');
+  const iframe = layer.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  const badge = layer.querySelector('[data-testid="ag-omni-sandbox-badge"]');
+  assert.ok(switcher, 'Normal .html shell must mount .ag-omni-aux-bar inside portal layer');
+  assert.ok(iframe, 'Normal .html shell must auto-activate preview iframe inside portal layer');
   assert.equal(iframe.hidden, false);
-  assert.equal(editorBox.style.display, 'none', 'Native source editor must be hidden in preview mode');
+  assert.equal(iframe.style.opacity, '1');
+  assert.equal(layer.style.pointerEvents, 'none', 'Portal layer itself must keep pointer-events:none');
+  assert.equal(fileShell.children.length, 1, 'React fileShell must keep exact original children');
+  assert.equal(fileShell.hasAttribute('data-omni-aux-mounted'), false);
+  assert.equal(fileShell.style.display, undefined);
+  assert.equal(editorBox.style.display, undefined, 'Native source editor style must never be mutated');
   assert.match(iframe.src, /^http:\/\/127\.0\.0\.1:46600\/viewer\?token=tok_b3.*landing%2Findex\.html/);
   assert.match(iframe.src, /kind=html/);
   assert.equal(switcher.children[0].textContent, '预览', 'children[0] must remain Preview button');
@@ -1343,7 +1370,7 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
     assert.equal(switcher.getAttribute(attr), expected, `Aux bar must set ${attr}="${expected}"`);
   }
 
-  // 4) All 8 locales update switcher & badge cleanly with 0 CJK in non-CJK locales
+  // 4) All 9 locales update switcher & badge cleanly with 0 CJK in non-CJK locales
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const expectedBadges = {
     'zh-CN': '沙盒隔离',
@@ -1354,12 +1381,13 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
     ru: 'Изолировано в песочнице',
     fr: 'Isolé en sandbox',
     de: 'Sandbox-isoliert',
+    tr: 'Yalıtılmış sandbox',
   };
   for (const [lang, expectedBadge] of Object.entries(expectedBadges)) {
     document.documentElement.setAttribute('data-ag-cs-lang', lang);
     client.sync({ omniModule: 'on' });
     assert.equal(badge.textContent, expectedBadge, `Badge text mismatch for ${lang}`);
-    if (['en', 'ko', 'ru', 'fr', 'de'].includes(lang)) {
+    if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(lang)) {
       assert.equal(cjkRe.test(badge.textContent), false, `${lang} badge must contain 0 CJK chars`);
       assert.equal(cjkRe.test(switcher.children[0].textContent), false, `${lang} preview btn must contain 0 CJK chars`);
       assert.equal(cjkRe.test(switcher.children[1].textContent), false, `${lang} source btn must contain 0 CJK chars`);
@@ -1368,40 +1396,41 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
   document.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
   client.sync({ omniModule: 'on' });
 
-  // 5) Clicking Source button restores native editor & hides iframe; clicking Preview returns to iframe
+  // 5) Clicking Source button hides iframe without blocking pointer; clicking Preview restores iframe
   switcher.children[1].click();
   await flushMicrotasks();
   assert.equal(iframe.hidden, true, 'Iframe must hide when switched to Source');
-  assert.equal(editorBox.style.display, '', 'Native editor must be restored in Source mode');
+  assert.equal(layer.style.pointerEvents, 'none', 'Layer must keep pointer-events:none in Source mode');
+  assert.equal(editorBox.style.display, undefined, 'Native editor style must remain untouched in Source mode');
 
   switcher.children[0].click();
   await flushMicrotasks();
   assert.equal(iframe.hidden, false, 'Iframe must reappear when switched back to Preview');
-  assert.equal(editorBox.style.display, 'none');
+  assert.equal(iframe.style.pointerEvents, 'auto');
+  assert.equal(editorBox.style.display, undefined);
 
   // 6) Same-slot switch to .htm and then .svg keeps auto-preview & updates viewer kind
   fiberState.memoizedProps = { fileUri: 'file:///projects/demo/legacy/page.htm', tabId: 'file__htm_1' };
   editorBox.appendChild(document.createTextNode(' '));
   await new Promise((r) => setTimeout(r, 90));
-  assert.match(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]').src, /page\.htm/);
-  assert.match(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]').src, /kind=html/);
+  assert.match(layer.querySelector('[data-testid="ag-omni-aux-iframe"]').src, /page\.htm/);
+  assert.match(layer.querySelector('[data-testid="ag-omni-aux-iframe"]').src, /kind=html/);
 
   fiberState.memoizedProps = { fileUri: 'file:///projects/demo/icons/logo.svg', tabId: 'file__svg_1' };
   editorBox.appendChild(document.createTextNode(' '));
   await new Promise((r) => setTimeout(r, 90));
-  const svgIframe = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  const svgIframe = layer.querySelector('[data-testid="ag-omni-aux-iframe"]');
   assert.ok(svgIframe);
   assert.match(svgIframe.src, /logo\.svg/);
   assert.match(svgIframe.src, /kind=svg/);
-  assert.ok(fileShell.querySelector('[data-testid="ag-omni-sandbox-badge"]'), 'SVG preview must retain sandbox badge');
+  assert.ok(layer.querySelector('[data-testid="ag-omni-sandbox-badge"]'), 'SVG preview must retain sandbox badge');
 
-  // 7) Switching same slot to a normal source file (.ts) cleanly unmounts overlay & restores native editor
+  // 7) Switching same slot to a normal source file (.ts) cleanly unmounts portal layer
   fiberState.memoizedProps = { fileUri: 'file:///projects/demo/src/app.ts', tabId: 'file__ts_1' };
   editorBox.appendChild(document.createTextNode(' '));
   await new Promise((r) => setTimeout(r, 90));
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'Switching to .ts must unmount aux bar');
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'Switching to .ts must unmount preview iframe');
-  assert.equal(editorBox.style.display, '', 'Native editor must be cleanly restored after switching to .ts');
+  assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]'), null, 'Switching to .ts must unmount portal aux layer');
+  assert.equal(editorBox.style.display, undefined, 'Native editor style remains untouched after switching to .ts');
 
   client.destroy();
 });
@@ -1451,11 +1480,13 @@ test('pointermove takes 0-rAF fast path over non-highlighted DOM, ignores [role=
   hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 80, clientY: 20 }));
   assert.equal(rafCalls, 1, 'Pointer over highlighted parent element must schedule 1 rAF');
   await new Promise((r) => queueMicrotask(r));
-  assert.equal(document.documentElement.getAttribute('data-ag-omni-hover-token'), '1');
+  assert.equal(hlPara.getAttribute('data-ag-omni-hover-token'), '1');
+  assert.equal(document.documentElement.hasAttribute('data-ag-omni-hover-token'), false, 'Hover token cursor must never pollute <html>');
 
   // Moving back onto plain element clears hover cursor synchronously with 0 new rAF
   plainPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 40, clientY: 30 }));
   assert.equal(rafCalls, 1, 'Leaving highlighted element to ordinary region must not schedule extra rAF');
+  assert.equal(hlPara.getAttribute('data-ag-omni-hover-token'), null);
   assert.equal(document.documentElement.getAttribute('data-ag-omni-hover-token'), null);
 
   // 2) Unmarked [role="dialog"], #ag-cs-settings-sec, sidebar rows, smooth caret & mascot nodes are ignored
@@ -1564,5 +1595,513 @@ test('omni-client.js has zero persist:ag-prism-omni or custom dock creation, ali
     assert.equal(res.ok, true);
     assert.equal(env.window.__agPrismOmni?.getState().highlightMode, 'css-highlights');
     env.window.__agPrismOmni.destroy();
+  }
+});
+
+// ── 8. domBus Zero characterData, 6ms Time-Sliced Incremental Queue, and Pointer >=3px / Range-Rect Cache ─
+test('omni-client omits domBus characterData:true, time-slices scheduleIncrementalScan at 6ms, and caches pointer >=3px jitter + last hit Range rect', async () => {
+  const env = createFakeDomEnvironment({ enableCssHighlights: true });
+  const { window, document, FakeEvent, setCaretHit } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const domBusSubs = [];
+  let domBusCallback = null;
+  window.__agDomBus = {
+    subscribe(id, cb, opts) {
+      domBusSubs.push({ id, opts });
+      if (id === 'omni-dom') domBusCallback = cb;
+      return () => {};
+    },
+  };
+
+  // Provide Range.getClientRects for Range rect caching verification
+  const origCreateRange = document.createRange.bind(document);
+  document.createRange = () => {
+    const r = origCreateRange();
+    r.getClientRects = () => [{ left: 70, right: 190, top: 12, bottom: 28, width: 120, height: 16 }];
+    return r;
+  };
+
+  let caretCalls = 0;
+  const origCaret = document.caretRangeFromPoint.bind(document);
+  document.caretRangeFromPoint = (x, y) => {
+    caretCalls++;
+    return origCaret(x, y);
+  };
+
+  let rafSeq = 1;
+  const rafs = [];
+  window.requestAnimationFrame = (cb) => {
+    const id = rafSeq++;
+    rafs.push(cb);
+    return id;
+  };
+  window.cancelAnimationFrame = () => {};
+
+  const resp = document.createElement('div');
+  resp.setAttribute('data-testid', 'agent-response');
+  const hlPara = document.createElement('p');
+  const hlText = document.createTextNode('Visit https://cache-hit.example.com/guide now');
+  hlPara.appendChild(hlText);
+  resp.appendChild(hlPara);
+  document.body.appendChild(resp);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on', linkTarget: 'builtin' }, { baseUrl: 'http://127.0.0.1:47000', token: 'tok_slice' });
+
+    // 1) domBus subscription omits global characterData:true
+    const omniSub = domBusSubs.find((s) => s.id === 'omni-dom');
+    assert.ok(omniSub, 'omni-client must subscribe omni-dom via __agDomBus');
+    assert.notEqual(omniSub.opts?.observeOptions?.characterData, true, 'omni-dom must not enable global characterData:true on domBus');
+    assert.notEqual(omniSub.opts?.characterData, true);
+
+    // 2) Pointer >=3px debounce + last-hit Range rect cache avoids redundant caretRangeFromPoint calls
+    setCaretHit(hlText, 10);
+    caretCalls = 0;
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 80, clientY: 20 }));
+    while (rafs.length) rafs.shift()(16);
+    assert.equal(caretCalls, 1, 'First pointer hit inside highlighted paragraph invokes caretRangeFromPoint once');
+    assert.equal(hlPara.getAttribute('data-ag-omni-hover-token'), '1');
+
+    // <3px jitter schedules 0 rAF and 0 caretRangeFromPoint
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 81, clientY: 20 }));
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 82, clientY: 21 }));
+    assert.equal(rafs.length, 0, '<3px pointer jitter must be debounced before scheduling rAF');
+    assert.equal(caretCalls, 1);
+
+    // Larger moves (>=3px) inside cached Range rect [70..190, 12..28] hit lastHitCache with 0 extra caretRangeFromPoint
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 110, clientY: 20 }));
+    while (rafs.length) rafs.shift()(32);
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 150, clientY: 22 }));
+    while (rafs.length) rafs.shift()(48);
+    assert.equal(caretCalls, 1, 'Moves inside cached Range bounding rect must reuse lastHitCache with 0 extra caretRangeFromPoint');
+    assert.equal(hlPara.getAttribute('data-ag-omni-hover-token'), '1');
+
+    // Moving outside cached Range rect re-queries caretRangeFromPoint
+    hlPara.dispatchEvent(new FakeEvent('mousemove', { bubbles: true, clientX: 240, clientY: 20 }));
+    while (rafs.length) rafs.shift()(64);
+    assert.equal(caretCalls, 2, 'Moving outside cached Range rect must re-evaluate caretRangeFromPoint');
+
+    // 3) scheduleIncrementalScan time-slices large batches at 6ms budget across yields instead of blocking one turn
+    const origPerfNow = performance.now;
+    let fakePerfNow = 1000;
+    let perfReads = 0;
+    performance.now = () => {
+      perfReads++;
+      // Advance simulated clock by 4ms on each budget check so batch yields after 2 items (>=6ms)
+      fakePerfNow += 4;
+      return fakePerfNow;
+    };
+    const origSetT = globalThis.setTimeout;
+    let sliceYields = 0;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms === 0) sliceYields++;
+      return origSetT(fn, ms, ...args);
+    };
+    try {
+      const addedNodes = [];
+      for (let i = 0; i < 8; i++) {
+        const p = document.createElement('p');
+        p.appendChild(document.createTextNode(`Batch link https://slice-${i}.example.com/item`));
+        resp.appendChild(p);
+        addedNodes.push(p);
+      }
+      domBusCallback([{ type: 'childList', target: resp, addedNodes, removedNodes: [] }]);
+      const deadline = Date.now() + 1500;
+      while (Date.now() < deadline && ((window.CSS.highlights.get('ag-omni-url')?.size || 0) < 9 || sliceYields < 2)) {
+        await new Promise((r) => origSetT(r, 20));
+      }
+      assert.ok(sliceYields >= 2, `Expected 6ms time-sliced incremental queue to yield via setTimeout(..., 0) >=2 times, got ${sliceYields}`);
+      assert.equal(window.CSS.highlights.get('ag-omni-url').size, 9, 'All 8 sliced incremental paragraphs plus initial link must finish highlighting');
+    } finally {
+      performance.now = origPerfNow;
+      globalThis.setTimeout = origSetT;
+    }
+  } finally {
+    client.destroy();
+  }
+});
+
+test('omni-client throttles pruneDisconnectedHighlights even at >=256 tracked nodes and deduplicates scanWorkQueue in O(1)', async () => {
+  const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const resp = document.createElement('div');
+  resp.setAttribute('data-testid', 'agent-response');
+  for (let i = 0; i < 264; i++) {
+    const p = document.createElement('p');
+    p.appendChild(document.createTextNode(`Link https://item-${i}.example.com/doc`));
+    resp.appendChild(p);
+  }
+  document.body.appendChild(resp);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on', linkTarget: 'builtin' }, { baseUrl: 'http://127.0.0.1:45123', token: 'tok' });
+    assert.equal(window.CSS.highlights.get('ag-omni-url').size, 264, 'All 264 links must be highlighted');
+
+    // Disconnect one node and immediately rescan within <1200ms: throttled prune must NOT rescan all 264 nodes yet
+    const firstP = resp.children[0];
+    resp.removeChild(firstP);
+    client._scanRoot(resp);
+    assert.equal(
+      window.CSS.highlights.get('ag-omni-url').size,
+      264,
+      'Prune must remain throttled (<1200ms) even when trackedHighlightNodes.size >= 256'
+    );
+  } finally {
+    client.destroy();
+  }
+});
+
+// ── 9. Issue #220 Regression: Zero React DOM Mutation, ResizeObserver Sync, Async Race Guard, Shallow Probe & >128KB Circuit Breaker ─
+test('aux portal layer never mutates React hostEl, syncs rect via ResizeObserver/resize/scroll, and hides when rect<=0 or disconnected', async () => {
+  const env = createFakeDomEnvironment({
+    onRpc(req) {
+      if (req.action === 'resolvePath') return { ok: true, exists: true, size: 1024 };
+      return { ok: true };
+    },
+  });
+  const { window, document, FakeEvent } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const resizeObservers = [];
+  window.ResizeObserver = class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.targets = new Set(); resizeObservers.push(this); }
+    observe(el) { this.targets.add(el); }
+    unobserve(el) { this.targets.delete(el); }
+    disconnect() { this.targets.clear(); }
+  };
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const fileShell = document.createElement('div');
+  fileShell.className = 'relative h-full w-full';
+  fileShell._rect = { left: 640, top: 48, width: 500, height: 700, x: 640, y: 48 };
+  fileShell.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///projects/demo/small.html' } } };
+  const editorBox = document.createElement('div');
+  editorBox.textContent = '<h1>Small HTML</h1>';
+  fileShell.appendChild(editorBox);
+  auxSplit.appendChild(fileShell);
+  document.body.appendChild(auxSplit);
+
+  // Guard every mutating DOM operation on React-owned fileShell & editorBox
+  const origInsert = fileShell.insertBefore.bind(fileShell);
+  const origAppend = fileShell.appendChild.bind(fileShell);
+  const origRemove = fileShell.removeChild.bind(fileShell);
+  const origSetAttr = fileShell.setAttribute.bind(fileShell);
+  let reactMutations = 0;
+  fileShell.insertBefore = (...a) => { reactMutations++; return origInsert(...a); };
+  fileShell.appendChild = (...a) => { reactMutations++; return origAppend(...a); };
+  fileShell.removeChild = (...a) => { reactMutations++; return origRemove(...a); };
+  fileShell.setAttribute = (...a) => { reactMutations++; return origSetAttr(...a); };
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46700', token: 'tok_220a' });
+    await flushMicrotasks();
+
+    assert.equal(reactMutations, 0, 'Omni must execute 0 insertBefore/appendChild/removeChild/setAttribute on React hostEl');
+    assert.deepEqual(Object.keys(fileShell.style), [], 'Omni must not mutate React hostEl.style');
+    assert.deepEqual(Object.keys(editorBox.style), [], 'Omni must not mutate React child style');
+
+    const layer = document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+    assert.ok(layer, 'Aux layer must mount inside #ag-prism-overlay-portal');
+    assert.equal(layer.getAttribute('data-ag-prism-omni-owned'), '1');
+    assert.equal(layer.style.display, 'flex');
+    assert.equal(layer.style.left, '640px');
+    assert.equal(layer.style.top, '48px');
+    assert.equal(layer.style.width, '500px');
+    assert.equal(layer.style.height, '700px');
+    assert.equal(resizeObservers.length, 1);
+    assert.equal(resizeObservers[0].targets.has(fileShell), true);
+
+    // ResizeObserver update moves layer
+    fileShell._rect = { left: 720, top: 64, width: 420, height: 610 };
+    resizeObservers[0].cb();
+    assert.equal(layer.style.left, '720px');
+    assert.equal(layer.style.width, '420px');
+
+    // Zero width hides layer
+    fileShell._rect = { left: 720, top: 64, width: 0, height: 610 };
+    window.dispatchEvent(new FakeEvent('resize'));
+    assert.equal(layer.style.display, 'none', 'Layer must hide when hostEl rect width <= 0');
+
+    // Restore positive rect & then disconnect hostEl -> hides cleanly
+    fileShell._rect = { left: 700, top: 50, width: 480, height: 600 };
+    window.dispatchEvent(new FakeEvent('resize'));
+    assert.equal(layer.style.display, 'flex');
+    fileShell.remove();
+    resizeObservers[0].cb();
+    assert.equal(layer.style.display, 'none', 'Layer must hide when hostEl is disconnected');
+  } finally {
+    client.destroy();
+  }
+});
+
+test('async ensureServerMeta disconnect race and userToggled manual override are safely guarded', async () => {
+  const pendingReplies = [];
+  const env = createFakeDomEnvironment({
+    onRpc(req) {
+      if (req.action === 'getServerInfo') {
+        pendingReplies.push(req);
+        return undefined; // hold until manually resolved
+      }
+      return { ok: true, exists: true, size: 1024 };
+    },
+  });
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const binShell = document.createElement('div');
+  binShell.className = 'relative h-full w-full';
+  const binLeaf = document.createElement('div');
+  binLeaf.setAttribute('data-testid', 'binary-file-no-preview');
+  binLeaf.setAttribute('data-file-uri', 'file:///projects/demo/media/big.mp4');
+  binShell.appendChild(binLeaf);
+  auxSplit.appendChild(binShell);
+  document.body.appendChild(auxSplit);
+
+  // Case A: hostEl disconnects while ensureServerMeta() is in flight
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' });
+  assert.equal(pendingReplies.length, 1);
+  binShell.remove();
+  window.__agPrismOmniResolve(pendingReplies.shift().id, { ok: true, baseUrl: 'http://127.0.0.1:46701', token: 'tok_race1' });
+  await flushMicrotasks();
+  assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]'), null, 'Disconnected hostEl must not spawn orphan iframe after async resolve');
+  client.destroy();
+
+  // Case B: User clicks Raw/Source while auto-activation ensureServerMeta() is still pending
+  const binShell2 = document.createElement('div');
+  binShell2.className = 'relative h-full w-full';
+  const binLeaf2 = document.createElement('div');
+  binLeaf2.setAttribute('data-testid', 'binary-file-no-preview');
+  binLeaf2.setAttribute('data-file-uri', 'file:///projects/demo/media/big2.mp4');
+  binShell2.appendChild(binLeaf2);
+  auxSplit.appendChild(binShell2);
+
+  const client2 = omniMod.createOmniClient({ window, document });
+  try {
+    client2.sync({ omniModule: 'on' });
+    assert.equal(pendingReplies.length, 1);
+    const switcher = document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-switcher"]');
+    assert.ok(switcher);
+    // User explicitly clicks Raw view before auto-activation resolves
+    switcher.children[1].click();
+    window.__agPrismOmniResolve(pendingReplies.shift().id, { ok: true, baseUrl: 'http://127.0.0.1:46702', token: 'tok_race2' });
+    await flushMicrotasks();
+    assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]'), null, 'Auto-activation must not overwrite manual user toggle');
+    assert.equal(switcher.children[1].getAttribute('data-active'), '1');
+  } finally {
+    client2.destroy();
+  }
+});
+
+test('matchesShallowHostError short-circuits large subtrees, commentable-content, monaco-editor and >4096 text without reading .textContent', () => {
+  const { window, document } = createFakeDomEnvironment();
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const poisonTextContent = (el) => {
+    Object.defineProperty(el, 'textContent', {
+      configurable: true,
+      get() { throw new Error('FORBIDDEN_FULL_SUBTREE_TEXTCONTENT_READ'); },
+    });
+  };
+
+  // 1) Container with >12 child elements
+  const bigShell = document.createElement('div');
+  bigShell.className = 'relative h-full w-full';
+  for (let i = 0; i < 15; i++) {
+    const p = document.createElement('p');
+    p.appendChild(document.createTextNode('Failed to read file content'));
+    bigShell.appendChild(p);
+  }
+  poisonTextContent(bigShell);
+  assert.equal(omniMod.matchesShallowHostError(bigShell), false, '>12 children must short-circuit to false');
+
+  // 2) commentable-content & monaco-editor & <pre> skipped even if containing error-like strings
+  const commentWrap = document.createElement('div');
+  commentWrap.className = 'relative h-full w-full';
+  const commentBox = document.createElement('div');
+  commentBox.setAttribute('data-testid', 'commentable-content');
+  commentBox.appendChild(document.createTextNode('Failed to read file content inside user file'));
+  const preBox = document.createElement('pre');
+  preBox.appendChild(document.createTextNode('Preview is not available for this file type'));
+  const monacoBox = document.createElement('div');
+  monacoBox.className = 'monaco-editor';
+  monacoBox.appendChild(document.createTextNode('Unable to display'));
+  commentWrap.appendChild(commentBox);
+  commentWrap.appendChild(preBox);
+  commentWrap.appendChild(monacoBox);
+  poisonTextContent(commentWrap);
+  poisonTextContent(commentBox);
+  assert.equal(omniMod.matchesShallowHostError(commentWrap), false, 'commentable-content / pre / monaco-editor must be skipped');
+
+  // 3) Single text node > 4096 chars aborts immediately
+  const longTextShell = document.createElement('div');
+  longTextShell.className = 'relative h-full w-full';
+  longTextShell.appendChild(document.createTextNode('x'.repeat(5000) + ' Failed to read file content'));
+  poisonTextContent(longTextShell);
+  assert.equal(omniMod.matchesShallowHostError(longTextShell), false, '>4096 char text node must abort to false');
+
+  // 4) Shallow real host error card (<=12 elements, <=4096 chars) matches without calling .textContent
+  const shallowErr = document.createElement('div');
+  shallowErr.className = 'relative h-full w-full';
+  const card = document.createElement('div');
+  const title = document.createElement('p');
+  title.appendChild(document.createTextNode('Failed to read file content'));
+  const detail = document.createElement('p');
+  detail.appendChild(document.createTextNode('File exceeds the 20MB display limit (36MB).'));
+  card.appendChild(title);
+  card.appendChild(detail);
+  shallowErr.appendChild(card);
+  poisonTextContent(shallowErr);
+  poisonTextContent(card);
+  assert.equal(omniMod.matchesShallowHostError(shallowErr), true, 'Shallow host error card must match safely');
+
+  // 5) Full client scan over poisoned big containers never triggers .textContent getter
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  auxSplit.appendChild(bigShell);
+  auxSplit.appendChild(commentWrap);
+  auxSplit.appendChild(longTextShell);
+  document.body.appendChild(auxSplit);
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    assert.doesNotThrow(() => client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46703', token: 'tok_shallow' }));
+    assert.equal(document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]'), null);
+  } finally {
+    client.destroy();
+  }
+});
+
+test('auto-preview circuit breaker skips >128KB HTML/SVG via sync hint, resolvePath RPC, and /meta fetch fallback with 9-locale notice, manual override & slot reset', async () => {
+  assert.equal(omniMod.AUTO_PREVIEW_MAX_BYTES, 131072);
+
+  // Case 1: Async resolvePath returns >128KB -> stays raw with 9-locale notice, manual Preview click activates, switching to small file resets & auto-activates
+  let rpcSize = 200 * 1024;
+  const env1 = createFakeDomEnvironment({
+    onRpc(req) {
+      if (req.action === 'resolvePath') return { ok: true, exists: true, size: rpcSize };
+      return { ok: true };
+    },
+  });
+  mountMockHostRoot(env1.document, { withBrowserCtx: true, withV2: true });
+  env1.document.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+
+  const auxSplit1 = env1.document.createElement('div');
+  auxSplit1.setAttribute('data-testid', 'aux-pane-split');
+  const fileShell1 = env1.document.createElement('div');
+  fileShell1.className = 'relative h-full w-full';
+  const fiber1 = { memoizedProps: { fileUri: 'file:///projects/demo/huge-report.html' } };
+  fileShell1.__reactFiber$host = { return: fiber1 };
+  const editor1 = env1.document.createElement('div');
+  editor1.appendChild(env1.document.createTextNode('<html><body>huge</body></html>'));
+  fileShell1.appendChild(editor1);
+  auxSplit1.appendChild(fileShell1);
+  env1.document.body.appendChild(auxSplit1);
+
+  const client1 = omniMod.createOmniClient({ window: env1.window, document: env1.document });
+  try {
+    client1.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46704', token: 'tok_big1' });
+    await flushMicrotasks();
+
+    const layer1 = env1.document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-layer"]');
+    assert.ok(layer1);
+    assert.equal(layer1.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, '>128KB HTML must NOT auto-activate iframe');
+    const notice = layer1.querySelector('[data-testid="ag-omni-large-file-notice"]');
+    assert.ok(notice, 'Top bar must display large-file circuit-breaker notice');
+    assert.match(notice.textContent, /128KB/);
+
+    // Verify all 9 locales render valid notice with 0 CJK in non-CJK locales
+    const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
+      env1.document.documentElement.setAttribute('data-ag-cs-lang', lang);
+      client1.sync({ omniModule: 'on' });
+      assert.ok(notice.textContent.includes('128KB'), `${lang} notice must mention 128KB`);
+      if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(lang)) {
+        assert.equal(cjkRe.test(notice.textContent), false, `${lang} notice must have 0 CJK chars`);
+      }
+    }
+
+    // Manual click on Preview button activates iframe even when >128KB
+    const switcher1 = layer1.querySelector('[data-testid="ag-omni-aux-switcher"]');
+    switcher1.children[0].click();
+    await flushMicrotasks();
+    const manualIframe = layer1.querySelector('[data-testid="ag-omni-aux-iframe"]');
+    assert.ok(manualIframe, 'Manual Preview click must activate iframe for >128KB HTML');
+    assert.equal(manualIframe.hidden, false);
+
+    // Same-slot switch to another >128KB HTML resets manual override and returns to raw circuit-breaker state
+    fiber1.memoizedProps = { fileUri: 'file:///projects/demo/huge-report-2.html' };
+    editor1.appendChild(env1.document.createTextNode(' '));
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(manualIframe.hidden, true, 'Switching to another >128KB HTML must reset to raw mode');
+    assert.ok(layer1.querySelector('[data-testid="ag-omni-large-file-notice"]'));
+
+    // Same-slot switch to small <=128KB SVG auto-activates preview cleanly
+    rpcSize = 4096;
+    fiber1.memoizedProps = { fileUri: 'file:///projects/demo/icon-small.svg' };
+    editor1.appendChild(env1.document.createTextNode(' '));
+    await new Promise((r) => setTimeout(r, 95));
+    assert.equal(manualIframe.hidden, false, 'Switching to <=128KB SVG must auto-activate preview');
+    assert.match(manualIframe.src, /icon-small\.svg/);
+    assert.equal(layer1.querySelector('[data-testid="ag-omni-large-file-notice"]'), null);
+  } finally {
+    client1.destroy();
+  }
+
+  // Case 2: Sync Fiber/attribute size hint >128KB short-circuits with 0 RPC calls
+  const env2 = createFakeDomEnvironment();
+  mountMockHostRoot(env2.document, { withBrowserCtx: true, withV2: true });
+  const auxSplit2 = env2.document.createElement('div');
+  auxSplit2.setAttribute('data-testid', 'aux-pane-split');
+  const fileShell2 = env2.document.createElement('div');
+  fileShell2.className = 'relative h-full w-full';
+  fileShell2.setAttribute('data-omni-file-size', String(180 * 1024));
+  fileShell2.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///projects/demo/sync-big.html' } } };
+  auxSplit2.appendChild(fileShell2);
+  env2.document.body.appendChild(auxSplit2);
+  const client2 = omniMod.createOmniClient({ window: env2.window, document: env2.document });
+  try {
+    client2.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46705', token: 'tok_big2' });
+    await flushMicrotasks();
+    assert.equal(env2.rpcCalls.length, 0, 'Sync data-omni-file-size must skip RPC');
+    assert.equal(env2.document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]'), null);
+    assert.ok(env2.document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-large-file-notice"]'));
+  } finally {
+    client2.destroy();
+  }
+
+  // Case 3: No RPC bridge -> /meta?token=...&path=...&headBytes=1 fetch fallback detects >128KB
+  const env3 = createFakeDomEnvironment();
+  delete env3.window.__agPrismOmniCall;
+  const fetchedUrls = [];
+  env3.window.fetch = async (url) => {
+    fetchedUrls.push(String(url));
+    return { ok: true, json: async () => ({ ok: true, size: 256 * 1024 }) };
+  };
+  mountMockHostRoot(env3.document, { withBrowserCtx: true, withV2: true });
+  const auxSplit3 = env3.document.createElement('div');
+  auxSplit3.setAttribute('data-testid', 'aux-pane-split');
+  const fileShell3 = env3.document.createElement('div');
+  fileShell3.className = 'relative h-full w-full';
+  fileShell3.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///projects/demo/fetch-big.html' } } };
+  auxSplit3.appendChild(fileShell3);
+  env3.document.body.appendChild(auxSplit3);
+  const client3 = omniMod.createOmniClient({ window: env3.window, document: env3.document });
+  try {
+    client3.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46706', token: 'tok_big3' });
+    await flushMicrotasks();
+    assert.equal(fetchedUrls.length, 1);
+    assert.match(fetchedUrls[0], /\/meta\?token=tok_big3&path=.*fetch-big\.html&headBytes=1$/);
+    assert.equal(env3.document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-aux-iframe"]'), null);
+    assert.ok(env3.document.querySelector('#ag-prism-overlay-portal [data-testid="ag-omni-large-file-notice"]'));
+  } finally {
+    client3.destroy();
   }
 });

@@ -5,6 +5,7 @@ import { BackgroundStatistics } from './background-statistics.mjs';
 import { dirname, join } from 'node:path';
 import { collectionFailure } from './collection-state.mjs';
 import { createHash } from 'node:crypto';
+import { quotaAccountHash, quotaContextKey } from '../../../../src/daemon/quota-guard.mjs';
 import { AntigravityClient } from './client.mjs';
 import { quotaMetrics, trajectoryMetrics } from './metrics.mjs';
 import { SessionHistory, usableMetrics, reconcileMetrics, safeMetrics } from './history.mjs';
@@ -118,18 +119,19 @@ export class MetricsStore {
     const cdpPort = opts.cdpPort ?? opts.debugPort ?? null;
     const client = isClientInstance
       ? clientOrOpts
-      : (opts.client || new AntigravityClient({ ...(cdpPort ? { cdpPort } : {}), ...(typeof opts.rendererRpc === 'function' ? { rendererRpc: opts.rendererRpc } : {}), ...(opts.dataDir ? { paths: () => platformPaths({ dataDir: resolvedDataDir }) } : {}) }));
+      : (opts.client || new AntigravityClient({ quotaGuard: opts.quotaGuard, ...(cdpPort ? { cdpPort } : {}), ...(typeof opts.rendererRpc === 'function' ? { rendererRpc: opts.rendererRpc } : {}), ...(opts.dataDir ? { paths: () => platformPaths({ dataDir: resolvedDataDir }) } : {}) }));
     if (cdpPort && typeof client.setCdpPort === 'function') client.setCdpPort(cdpPort);
 
     const history = opts.history || new SessionHistory(join(resolvedDataDir, 'history-v1'));
     const onTrajectory = opts.onTrajectory || null;
     const onBackgroundResult = opts.onBackgroundResult || null;
     const background = opts.background;
-    const transcripts = opts.transcripts !== undefined ? opts.transcripts : new TranscriptReader();
+    const transcripts = opts.transcripts;
     const owns = opts.owns || (() => true);
 
     this.dataDir = resolvedDataDir;
     this.client = client;
+    this.quotaScopeKey = opts.quotaScopeKey;
     this.history = history;
     this.onTrajectory = onTrajectory;
     this.onBackgroundResult = onBackgroundResult;
@@ -239,13 +241,13 @@ export class MetricsStore {
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
     if (!force && this.quota && Date.now() - this.quotaAt < 60000) return;
     if (this.quotaPending) return this.quotaPending;
-    const epoch = this.epoch;
+    let epoch = this.epoch;
     this.quotaPending = (async () => {
       const user = await this.client.call('GetUserStatus');
       if (!this.owned() || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
-      const email = user.userStatus?.email;
-      const identity = email ? createHash('sha256').update(email).digest('hex') : null;
+      const identity = quotaAccountHash(user.userStatus?.email);
       if (identity !== this.identity) {
+        epoch = ++this.epoch;
         this.background?.reset();
         this.delegated.reset();
         this.transcripts?.reset();
@@ -258,11 +260,13 @@ export class MetricsStore {
         this.clearUsagePersistenceErrors();
       }
       this.identity = identity;
+      let fetchedAt;
       let primaryQuota = null;
       let quotaErr = null;
       try {
         const response = await this.client.call('RetrieveUserQuotaSummary', force ? { forceRefresh: true } : {});
         if (!this.owned() || epoch !== this.epoch || identity !== this.identity) throw new Error('后台已重新连接，请等待刷新');
+        fetchedAt = response?.fetchedAt ?? Date.now();
         primaryQuota = quotaMetrics(response);
       } catch (err) {
         if (!this.owned() || epoch !== this.epoch || identity !== this.identity) throw new Error('后台已重新连接，请等待刷新');
@@ -281,7 +285,7 @@ export class MetricsStore {
         if (quotaErr) throw quotaErr;
       }
       this.quota = Array.isArray(primaryQuota) ? primaryQuota : [];
-      this.quotaAt = Date.now();
+      this.quotaAt = fetchedAt ?? Date.now();
     })().finally(() => { this.quotaPending = null; });
     return this.quotaPending;
   }
@@ -400,19 +404,27 @@ export class MetricsStore {
     return started;
   }
 
-  async session(id, force = false) {
+  async session(id, force = false, opts = null) {
     if (!GUID.test(id)) throw new Error('会话标识无效');
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
     id = id.toLowerCase();
+    const freshContext = Boolean(opts?.freshContext);
     const identity = this.identity, scope = this.storageScope(identity), epoch = this.epoch;
     let entry = this.sessions.get(id);
-    if (entry?.pending) return entry.pending;
-    if (!force && entry?.data && Date.now() - entry.updatedAt < 4500) return entry.data;
+    if (entry?.pending) {
+      if (!freshContext || entry.pendingFreshContext) return entry.pending;
+      try { await entry.pending; } catch {}
+      if (!this.owned() || identity !== this.identity || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
+      entry = this.sessions.get(id);
+      if (entry?.pending) return entry.pending;
+    }
+    if (!force && !freshContext && entry?.data && Date.now() - entry.updatedAt < 4500) return entry.data;
     entry ||= {};
     this.sessions.delete(id);
     this.sessions.set(id, entry);
     this.evictSessions(id);
     const current = () => this.owned() && identity === this.identity && epoch === this.epoch && this.sessions.get(id) === entry;
+    entry.pendingFreshContext = freshContext;
     entry.pending = (async () => {
       if (!entry.data) {
         const saved = await this.history.load(scope, id);
@@ -428,19 +440,33 @@ export class MetricsStore {
         if (state?.state === 'processing') return entry.data || null;
         if (entry.backgroundReady) {
           const age = Date.now() - (entry.backgroundCompletedAt || 0);
-          if (force && age < BACKGROUND_MANUAL_COOLDOWN_MS) return entry.data;
-          if (!force && Date.now() - entry.backgroundCheckedAt < 30000) return entry.data;
-          const summary = await this.client.reader.summary(id, null, force);
+          if (force && !freshContext && age < BACKGROUND_MANUAL_COOLDOWN_MS) return entry.data;
+          if (!force && !freshContext && Date.now() - entry.backgroundCheckedAt < 30000) return entry.data;
+          const summary = await this.client.reader.summary(id, null, force, freshContext);
           if (!current()) throw Error('后台已重新连接，请等待刷新');
           entry.backgroundCheckedAt = Date.now();
           const revision = JSON.stringify([summary.stepCount ?? null, summary.lastModifiedTime ?? null, summary.status ?? null, summary.lastUserInputStepIndex ?? null]);
-          if (revision === entry.backgroundRevision && age < (force ? BACKGROUND_MANUAL_COOLDOWN_MS : BACKGROUND_RECHECK_MS)) return entry.data;
+          if (revision === entry.backgroundRevision && age < (force || freshContext ? BACKGROUND_MANUAL_COOLDOWN_MS : BACKGROUND_RECHECK_MS)) return entry.data;
         }
         this.startBackground(scope, id, entry, current);
         return entry.data || null;
       }
-      const raw = await this.client.trajectory(id, { force, isCurrent: current });
+      const useIncremental = !force && Boolean(entry.data && entry.lastStepSig && Number.isInteger(entry.lastStepCount));
+      const raw = await this.client.trajectory(id, {
+        force,
+        freshContext,
+        isCurrent: current,
+        ...(useIncremental ? { lastStepCount: entry.lastStepCount, lastStepSig: entry.lastStepSig } : {}),
+      });
       if (!current()) throw new Error('后台已重新连接，请等待刷新');
+      if (raw && raw.unchanged === true && entry.data) {
+        entry.collection = null;
+        entry.updatedAt = Date.now();
+        entry.lastSuccessAt = new Date().toISOString();
+        if (Number.isInteger(raw.numTotalSteps) && raw.numTotalSteps >= 0) entry.lastStepCount = raw.numTotalSteps;
+        if (typeof raw.lastStepSig === 'string' && raw.lastStepSig) entry.lastStepSig = raw.lastStepSig;
+        return entry.data;
+      }
       if (this.onTrajectory) {
         try {
           const result = await this.onTrajectory(scope, id, raw, { isCurrent: current, guardKey: entry });
@@ -452,6 +478,9 @@ export class MetricsStore {
       if (!current()) throw new Error('后台已重新连接，请等待刷新');
       entry.collection = null;
       entry.lastSuccessAt = new Date().toISOString();
+      const rawStepsCount = Number(raw?.numTotalSteps ?? raw?.trajectory?.steps?.length);
+      if (Number.isSafeInteger(rawStepsCount) && rawStepsCount >= 0) entry.lastStepCount = rawStepsCount;
+      if (typeof raw?.lastStepSig === 'string' && raw.lastStepSig) entry.lastStepSig = raw.lastStepSig;
       const fresh = trajectoryMetrics(raw);
       fresh.delegatedConversations = [...new Set([...delegatedIds(id, raw, this.client.reader?.summaries || {}), ...(entry.data?.delegatedConversations || [])])].slice(0, 128);
       fresh.taskUsage = this.delegated.request(scope, id, raw, { saved: entry.data?.taskUsage, knownIds: fresh.delegatedConversations, force, isCurrent: current });
@@ -482,11 +511,11 @@ export class MetricsStore {
         }
         throw error;
       })
-      .finally(() => { entry.pending = null; });
+      .finally(() => { entry.pending = null; entry.pendingFreshContext = false; });
     return entry.pending;
   }
 
-  async snapshot({ conversationId, force = false, quotaRefresh = false, selectLatest = true, cdpPort = null } = {}) {
+  async snapshot({ conversationId, force = false, freshContext = false, quotaRefresh = false, selectLatest = true, cdpPort = null, includeConversations = true } = {}) {
     if (cdpPort) this.setCdpPort(cdpPort);
     let connection = 'live', error = null, speed = null, sessionError = null, collection = null;
     try {
@@ -525,7 +554,7 @@ export class MetricsStore {
       const selected = conversationId || (selectLatest !== false ? summaries[0]?.id : null);
       if (selected) {
         try {
-          speed = await this.session(selected, force);
+          speed = await this.session(selected, force, { freshContext });
         } catch (e) {
           sessionError = e.message;
         }
@@ -551,10 +580,11 @@ export class MetricsStore {
       sessionError,
       collection,
       serverTime: new Date().toISOString(),
+      quotaContext: quotaContextKey(this.quotaScopeKey || this.client.server?.scopeKey || 'local', this.identity),
       quotaUpdatedAt: this.quotaAt ? new Date(this.quotaAt).toISOString() : null,
       groups: this.quota || [],
       speed,
-      conversations: this.summaries,
+      conversations: includeConversations === false ? [] : this.summaries,
       persistenceError: this.persistenceError,
       source: 'Antigravity local API',
     };

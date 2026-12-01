@@ -255,6 +255,21 @@ function estimatePostCompactionTokens(compaction, totalSteps, prevUsed, maxToken
   return Math.max(0, Math.round(est));
 }
 
+function chatUsageContextTokens(chat) {
+  const usage = chat?.usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const input = tokenCount(usage.inputTokens);
+  const read = tokenCount(usage.cacheReadTokens);
+  const write = tokenCount(usage.cacheWriteTokens);
+  if (input === null && read === null && write === null) return null;
+  const output = tokenCount(usage.outputTokens);
+  const visible = tokenCount(usage.responseOutputTokens);
+  const thinking = tokenCount(usage.thinkingOutputTokens);
+  const nonThinkingOutput = visible ?? (output !== null && thinking !== null ? Math.max(0, output - thinking) : output);
+  const total = (input ?? 0) + (read ?? 0) + (write ?? 0) + (nonThinkingOutput ?? 0);
+  return Number.isSafeInteger(total) && total >= 0 ? total : null;
+}
+
 function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastChatWithCw, lastActiveAt) {
   const lastChat = lastChatInfo?.chat || null;
   const lastChatCw = lastChat?.chatStartMetadata?.contextWindowMetadata || null;
@@ -271,6 +286,17 @@ function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastCh
     '';
 
   const latestCompaction = findPostChatCompaction(response, trajectory, steps, lastChatInfo, lastActiveAt);
+  // 防非主对话请求污染：仅采纳携带 contextWindowMetadata 且非纯 CHECKPOINT 的主请求 usage；
+  // 缺失 contextWindowMetadata 时仅回退至绑定 PLANNER_RESPONSE 的记录。
+  const usageChat =
+    lastChatInfo && !lastChatInfo.isCheckpointOnly && (lastChatInfo.hasCw || lastChatInfo.hasPlanner)
+      ? lastChatInfo.chat
+      : (lastChatWithCw && !lastChatWithCw.isCheckpointOnly ? lastChatWithCw.chat : null);
+  const rawUsageTokens = chatUsageContextTokens(usageChat);
+  const capUsage = (limit) => {
+    if (rawUsageTokens === null) return null;
+    return limit > 0 ? Math.min(rawUsageTokens, limit) : rawUsageTokens;
+  };
 
   // 1) Host-reported live ContextWindowUsage (Antigravity v2.34+ AgentState.contextWindowUsage)
   const rawCwu = response?.contextWindowUsage || trajectory?.contextWindowUsage || null;
@@ -287,17 +313,26 @@ function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastCh
       cwuLastStepIdx !== null &&
       lastChatInfo.anchorStepIndex > cwuLastStepIdx;
     const chatStrictlyNewer = Boolean(chatNewerByGm || chatNewerByStep);
-    const lastChatHasCw = tokenCount(lastChatCw?.estimatedTokensUsed) !== null;
+    const prevChatUsed = tokenCount(lastChatCw?.estimatedTokensUsed);
+    const lastChatHasCw = prevChatUsed !== null;
     const cwuNewerStep =
       lastChatInfo &&
       lastChatInfo.anchorStepIndex !== null &&
       cwuLastStepIdx !== null &&
       cwuLastStepIdx > lastChatInfo.anchorStepIndex;
+    const cwuSharpDrop = Boolean(
+      prevChatUsed !== null &&
+      prevChatUsed >= 20000 &&
+      cwuUsed < prevChatUsed * 0.65 &&
+      prevChatUsed - cwuUsed >= 10000
+    );
 
-    if (!chatStrictlyNewer && (cwuAfterCompact || !lastChatHasCw || latestCompaction !== null || cwuNewerStep)) {
-      const isCompacted = cwuAfterCompact || Boolean(latestCompaction);
+    if (!chatStrictlyNewer && (cwuAfterCompact || !lastChatHasCw || latestCompaction !== null || cwuNewerStep || cwuSharpDrop)) {
+      const isCompacted = cwuAfterCompact || Boolean(latestCompaction) || cwuSharpDrop;
+      const calibratedUsage = !isCompacted ? capUsage(cwuMax) : null;
+      const used = calibratedUsage !== null ? Math.max(cwuUsed, calibratedUsage) : cwuUsed;
       return contextMetrics(
-        { estimatedTokensUsed: cwuUsed, maxContextTokens: cwuMax },
+        { estimatedTokensUsed: used, maxContextTokens: cwuMax },
         {
           model,
           sampledAt: latestCompaction?.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
@@ -342,7 +377,20 @@ function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastCh
     }
   }
 
-  // 3) Default: latest chatModel's chatStartMetadata.contextWindowMetadata
+  // 3) Default: latest chatModel's chatStartMetadata.contextWindowMetadata (calibrated with real multimodal usage)
+  const cwUsed = tokenCount(lastChatCw?.estimatedTokensUsed);
+  const cwMax = tokenCount(lastChatCw?.maxContextTokens) || fallbackMax;
+  const calibratedUsage = capUsage(cwMax);
+  if (cwUsed !== null || (calibratedUsage !== null && cwMax !== null)) {
+    const finalUsed =
+      cwUsed !== null && calibratedUsage !== null
+        ? Math.max(cwUsed, calibratedUsage)
+        : (cwUsed ?? calibratedUsage);
+    return contextMetrics(
+      { estimatedTokensUsed: finalUsed, maxContextTokens: cwMax },
+      { model, sampledAt: lastChatInfo?.createdAt || null }
+    );
+  }
   return contextMetrics(lastChatCw, {
     model,
     sampledAt: lastChatInfo?.createdAt || null,
@@ -370,6 +418,17 @@ export function trajectoryMetrics(response, storage = null) {
         ? generator.stepIndices.map(safeNonNegInt).filter(i => i !== null)
         : [];
       const maxStepIndex = gSteps.length ? Math.max(...gSteps) : null;
+      const genStepObjs = gSteps.map(i => (i < steps.length ? steps[i] : null)).filter(Boolean);
+      const isCheckpointOnly =
+        genStepObjs.length > 0 &&
+        genStepObjs.every(
+          s =>
+            /CHECKPOINT|COMPACT/i.test(String(s.type || '')) ||
+            s.stepCase === 'checkpoint' ||
+            Boolean(s.checkpoint && typeof s.checkpoint === 'object')
+        );
+      const hasPlanner = genStepObjs.some(s => /PLANNER_RESPONSE/.test(String(s.type || '')));
+      const hasCw = Boolean(chat.chatStartMetadata?.contextWindowMetadata && typeof chat.chatStartMetadata.contextWindowMetadata === 'object');
       const startStepIndex = safeNonNegInt(chat.chatStartMetadata?.startStepIndex);
       const checkpointIndex = safeNonNegInt(chat.chatStartMetadata?.checkpointIndex);
       const createdAt = firstValidIso(chat.chatStartMetadata?.createdAt);
@@ -384,8 +443,11 @@ export function trajectoryMetrics(response, storage = null) {
         checkpointIndex,
         createdAt,
         createdMs,
+        isCheckpointOnly,
+        hasPlanner,
+        hasCw,
       };
-      if (chat.chatStartMetadata?.contextWindowMetadata && typeof chat.chatStartMetadata.contextWindowMetadata === 'object') {
+      if (hasCw && !isCheckpointOnly) {
         lastChatWithCw = lastChatInfo;
       }
     }

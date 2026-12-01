@@ -236,7 +236,7 @@ function createMiniDom() {
   };
 }
 
-test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required languages + yue migration', () => {
+test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 9 required languages + yue migration', () => {
   assert.deepEqual(
     i18nCore.LANG_OPTIONS.map((o) => [o.id, o.label]),
     [
@@ -248,6 +248,7 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
       ['ru', 'Русский'],
       ['fr', 'Français'],
       ['de', 'Deutsch'],
+      ['tr', 'Türkçe'],
     ]
   );
 
@@ -267,22 +268,25 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
   assert.equal(i18nCore.normalizeLanguage('russian'), 'ru');
   assert.equal(i18nCore.normalizeLanguage('русский'), 'ru');
   assert.equal(i18nCore.normalizeLanguage('es', 'en'), 'en');
-  assert.equal(i18nCore.SUPPORTED_LANG_IDS.length, 8);
+  assert.equal(i18nCore.SUPPORTED_LANG_IDS.length, 9);
   assert.equal(i18nCore.intlLocale('ru'), 'ru-RU');
   assert.equal(i18nCore.htmlLangAttr('ru'), 'ru');
   assert.equal(i18nLocales.getUiStrings('ru').showMoreN(5), 'Показать ещё 5');
   assert.equal(i18nCore.normalizeLanguage('fr-FR'), 'fr');
   assert.equal(i18nCore.normalizeLanguage('de-DE'), 'de');
+  assert.equal(i18nCore.normalizeLanguage('tr-TR'), 'tr');
+  assert.equal(i18nCore.normalizeLanguage('turkish'), 'tr');
+  assert.equal(i18nCore.normalizeLanguage('türkçe'), 'tr');
   assert.equal(i18nCore.normalizeLanguage(true), 'zh-CN');
   assert.equal(i18nCore.normalizeLanguage(false), 'en');
   for (const cjkLang of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjkLang), true, `isCjkLanguage(${cjkLang}) must be true`);
   }
-  for (const nonCjkLang of ['en', 'ru', 'fr', 'de']) {
+  for (const nonCjkLang of ['en', 'ru', 'fr', 'de', 'tr']) {
     assert.equal(i18nCore.isCjkLanguage(nonCjkLang), false, `isCjkLanguage(${nonCjkLang}) must be false`);
   }
 
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.setLanguageTitle);
     assert.ok(ui.setLanguageDesc);
@@ -293,6 +297,9 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 8 required langu
     assert.ok(ui.tabModels);
     assert.ok(ui.studioPlaceholder);
   }
+  const trUi = i18nLocales.getUiStrings('tr');
+  assert.equal(trUi.showMoreN(11), '11 tane daha göster');
+  assert.equal(trUi.swarmSplitSub(72, 28), 'Ana 72% · Swarm 28%');
 
   assert.deepEqual(i18nLocales.DICT_ROWS, []);
   const zhBundle = i18nLocales.resolveLocaleBundle('zh-CN');
@@ -401,7 +408,7 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
     'permAutoDesc',
     'permTurboDesc',
   ];
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const k of requiredNewKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} for language ${lang}`);
@@ -411,18 +418,20 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
     }
   }
   for (const [k, arr] of Object.entries(i18nLocales.UI_TABLE)) {
-    assert.equal(Array.isArray(arr) && arr.length, 8, `UI_TABLE.${k} must have 8 entries`);
+    assert.equal(Array.isArray(arr) && arr.length, 9, `UI_TABLE.${k} must have 9 entries`);
     assert.ok(typeof arr[5] === 'string' && arr[5].trim().length > 0, `UI_TABLE.${k}[5] (ru) must be non-empty`);
   }
 });
 
 test('settings-panel schema, scene presets, strict apiKey-stripping JSON export, and allowlist-validated JSON import', () => {
-  // Verify all 39 global config keys (including darkAura, darkAuraStyle, convRipple, effortMemory, periodicModelPicker, contextMenu, sidebarNavFold, scrollBottomMotion, hostLocalization, omniModule, linkTarget, sidebarStudio, autoUpdate, updateChannel & autoArchiveOnExit) match exact contract
+  // Verify all 47 global config keys match exact contract
   const { PRISM_SETTINGS_SCHEMA, SCENE_PRESETS, buildSanitizedConfigExport, validateImportedConfigJson, getDefaultSettingsPatch } =
     settingsPanel;
-  assert.equal(Object.keys(PRISM_SETTINGS_SCHEMA).length, 39);
+  assert.equal(Object.keys(PRISM_SETTINGS_SCHEMA).length, 47);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.homeRipple.allowed, [true, false]);
   assert.equal(PRISM_SETTINGS_SCHEMA.homeRipple.default, true);
+  assert.deepEqual(PRISM_SETTINGS_SCHEMA.homeGlow.allowed, [true, false]);
+  assert.equal(PRISM_SETTINGS_SCHEMA.homeGlow.default, true);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.convRipple.allowed, ['off', 'subtle', 'medium', 'full']);
   assert.equal(PRISM_SETTINGS_SCHEMA.convRipple.default, 'off');
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.darkAura.allowed, ['subtle', 'balanced', 'vivid']);
@@ -433,9 +442,9 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(PRISM_SETTINGS_SCHEMA.autoArchiveOnExit.default, false);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.effortMemory.allowed, ['on', 'off']);
   assert.equal(PRISM_SETTINGS_SCHEMA.effortMemory.default, 'on');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.periodicModelPicker.allowed, ['on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.periodicModelPicker.default, 'on');
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
+  assert.deepEqual(PRISM_SETTINGS_SCHEMA.periodicModelPicker.allowed, ['standard', 'keyboard3d', 'off']);
+  assert.equal(PRISM_SETTINGS_SCHEMA.periodicModelPicker.default, 'standard');
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(typeof ui.setPeriodicPickerTitle === 'string' && ui.setPeriodicPickerTitle.trim().length > 0, `Missing setPeriodicPickerTitle for ${lang}`);
     assert.ok(typeof ui.setPeriodicPickerDesc === 'string' && ui.setPeriodicPickerDesc.trim().length > 0, `Missing setPeriodicPickerDesc for ${lang}`);
@@ -448,7 +457,7 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(PRISM_SETTINGS_SCHEMA.hostLocalization.default, 'auto');
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.accentTone.allowed, ['follow', 'cobalt', 'iris', 'amber', 'mono']);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.cornerStyle.allowed, ['sharp', 'balanced', 'soft']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.codeFont.allowed, ['default', 'jetbrains', 'cascadia', 'sfmono']);
+  assert.deepEqual(PRISM_SETTINGS_SCHEMA.codeFont.allowed, ['default', 'jetbrains', 'cascadia', 'sfmono', 'custom']);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.codeLigatures.allowed, [true, false]);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.ambientIntensity.allowed, ['0', '35', '70', '100']);
   assert.deepEqual(PRISM_SETTINGS_SCHEMA.thoughtView.allowed, ['immersive', 'bilingual']);
@@ -542,14 +551,15 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   assert.equal(validateImportedConfigJson('not-json').ok, false);
   assert.equal(validateImportedConfigJson('{"unknownOnly": 1}').ok, false);
   const defaultPatch = getDefaultSettingsPatch();
-  assert.equal(Object.keys(defaultPatch).length, 39);
+  assert.equal(Object.keys(defaultPatch).length, 47);
   assert.equal(defaultPatch.homeRipple, true);
+  assert.equal(defaultPatch.homeGlow, true);
   assert.equal(defaultPatch.convRipple, 'off');
   assert.equal(defaultPatch.darkAura, 'balanced');
   assert.equal(defaultPatch.darkAuraStyle, 'prism');
   assert.equal(defaultPatch.autoArchiveOnExit, false);
   assert.equal(defaultPatch.effortMemory, 'on');
-  assert.equal(defaultPatch.periodicModelPicker, 'on');
+  assert.equal(defaultPatch.periodicModelPicker, 'standard');
   assert.equal(defaultPatch.sidebarNavFold, 'off');
   assert.equal(defaultPatch.scrollBottomMotion, 'smooth');
 
@@ -912,4 +922,32 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     assert.equal(prefs.language, 'en');
     fbCtrl.destroy();
   });
+});
+
+test('i18n-ext-beta4 9-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
+  const i18nExt = require('../src/runtime/i18n-ext-beta4.js');
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const NON_CJK = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  const LOW_POWER_RE = /低功耗|low[\s-]?power|省電力|저전력|bajo\s+consumo|basse\s+conso|sparsam|düşük\s+güç/i;
+
+  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 9 canonical locales (0 yue)');
+  assert.equal(i18nExt.LOCALES.includes('yue'), false, 'i18n-ext-beta4 must not include standalone yue');
+
+  for (const loc of CANONICAL_9) {
+    const s = i18nExt.getStrings(loc);
+    for (const k of ['setPeriodicPickerDesc', 'optPeriodicOff', 'optPeriodicStandard', 'optPeriodic3d']) {
+      assert.ok(typeof s[k] === 'string' && s[k].trim().length > 0, `i18n-ext-beta4[${loc}].${k} must be non-empty`);
+      assert.equal(LOW_POWER_RE.test(s[k]), false, `i18n-ext-beta4[${loc}].${k} must not contain low-power wording: "${s[k]}"`);
+      if (NON_CJK.has(loc)) {
+        assert.equal(CJK_RE.test(s[k]), false, `i18n-ext-beta4[${loc}].${k} must contain 0 CJK chars: "${s[k]}"`);
+      }
+    }
+    assert.ok(s.optPeriodic3d.includes('3D'), `optPeriodic3d[${loc}] must retain 3D identifier`);
+  }
+
+  assert.equal(i18nExt.getStrings('zh-CN').optPeriodicStandard, '标准（默认）');
+  assert.equal(i18nExt.getStrings('zh-CN').optPeriodic3d, '3D 键盘（高占用）');
+  assert.equal(i18nExt.getStrings('en').optPeriodicStandard, 'Standard (Default)');
+  assert.equal(i18nExt.getStrings('en').optPeriodic3d, '3D Keyboard (High Load)');
 });

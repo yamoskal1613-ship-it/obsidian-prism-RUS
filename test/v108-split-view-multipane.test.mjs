@@ -447,6 +447,7 @@ test('Issue #62 Multi-Pane Telemetry & Single-Vial Follow: independent bars/RO/c
     autoPoll: false,
     vialCore: {
       mountPhysicalWaterVial() {
+        assert.equal(vialMounts, vialDisposes, 'dispose the previous vial before allocating its replacement');
         vialMounts += 1;
         return {
           step() {}, impulse() {}, wake() {},
@@ -458,14 +459,27 @@ test('Issue #62 Multi-Pane Telemetry & Single-Vial Follow: independent bars/RO/c
     },
   });
   await pvb.sync();
-  assert.equal(pvb.getActiveHost(), bars[0]);
+  assert.ok(pvb.getActiveHost() === bars[0]);
+
+  const staticSkin = bar => bar.shadowRoot.querySelector('style[data-pv-static="1"]');
+  assert.ok(!staticSkin(bars[0]));
+  assert.match(staticSkin(bars[1]).textContent, /--capsule-fill:40\.0%/);
+  assert.ok(!bars[1].shadowRoot.querySelector('canvas'));
+  sb.__agPulseExternalBridge({ event: 'render', host: bars[1], data: { speed: { context: { usedFraction: .92 } } } });
+  assert.ok(pvb.getActiveHost() === bars[0], 'background telemetry must not steal focus');
+  assert.match(staticSkin(bars[1]).textContent, /--capsule-fill:92\.0%/);
+  assert.match(staticSkin(bars[1]).textContent, /--capsule-tint:#f59e0b/);
 
   const card2 = bars[1].shadowRoot.getElementById('context-card');
   card2.hidden = false;
   pvb.setActiveHost(p2.cv);
   await pvb.sync();
-  assert.equal(pvb.getActiveHost(), bars[1], 'Vial bridge must dynamically re-attach to Pane 2 bar');
+  assert.ok(pvb.getActiveHost() === bars[1], 'Vial bridge must dynamically re-attach to Pane 2 bar');
   assert.equal(vialMounts - vialDisposes, 1, 'Exactly 1 active vial resource after re-attach');
+
+  assert.ok(!staticSkin(bars[1]));
+  assert.ok(staticSkin(bars[0]));
+  assert.ok(!bars[0].shadowRoot.querySelector('canvas'));
 
   // Switch open card back to Pane 1 -> old vial disposed, still strictly 1 active
   card2.hidden = true;
@@ -473,10 +487,13 @@ test('Issue #62 Multi-Pane Telemetry & Single-Vial Follow: independent bars/RO/c
   card1.hidden = false;
   pvb.setActiveHost(bars[0]);
   await pvb.sync();
-  assert.equal(pvb.getActiveHost(), bars[0]);
+  assert.ok(pvb.getActiveHost() === bars[0]);
   assert.equal(vialMounts - vialDisposes, 1, 'Never allocate >1 concurrent vial WebGL/2D instance');
 
+  assert.ok(!staticSkin(bars[0]));
+  assert.ok(staticSkin(bars[1]));
   pvb.destroy();
+  assert.ok(bars.every(bar => !staticSkin(bar)));
   assert.equal(vialMounts - vialDisposes, 0, 'destroy() must release all vial resources');
 
   // Remove Pane 2 -> bar 2 & its RO cleanly torn down

@@ -18,33 +18,49 @@
   const HIGHLIGHT_NAMES = [0, 1, 2, 3, 4].map((i) => 'ag-stream-f' + i);
   const TABLE_TAGS = new Set('TABLE|THEAD|TBODY|TFOOT|TR|TH|TD'.split('|'));
   const INLINE_TAGS = new Set('SPAN|STRONG|EM|B|I|A|CODE|MARK|DEL|SUB|SUP'.split('|'));
-  const K_PE = 'parentElement';
-  const K_CL = 'classList';
-  const K_IC = 'isConnected';
+  const K_PE = 'parentElement', K_CL = 'classList', K_IC = 'isConnected';
+  const A_TID = 'data-testid', A_EXP = 'aria-expanded', A_SB = 'data-ag-cs-sidebar', A_RR = 'data-ag-cs-row-running';
+  const A_AU = 'data-ag-cs-auto-unfolded', A_OO = 'data-ag-cs-outer-open', A_TS = 'data-ag-cs-thought-streaming';
+  const S_SUB = '[data-testid="subagent-tab-conversation"]', S_CV = '[data-testid="conversation-view"]', S_TKT = '[data-testid="thinking-collapsible-trigger"]';
+  const S_WF = '[data-testid="worked-for-collapsible"]', S_SBR = '[data-testid="conversation-row-sidebar"]', S_IB = '[data-testid="agent-input-box"]', S_SLS = '[data-testid="status-loading-spinner"]';
+  const S_VP = '[data-testid="autoscroll-viewport"]', S_UMB = '[data-testid="user-message-bubble"]', S_CFH = '[data-testid="changed-files-card-header"]', S_OVP = '[data-testid="overview-panel"]', S_SC = '.surface-composer-card';
 
-  const isEl = (n) => Boolean(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
+  const isEl = (n) => !!(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
   const tagOf = (n) => String(n?.tagName || '').toUpperCase();
-  const peOf = (n) => n?.[K_PE] || null;
-  const clHas = (e, c) => Boolean(e?.[K_CL]?.contains?.(c));
+  const peOf = (n) => n?.[K_PE] || null, fec = (e) => e?.firstElementChild, nes = (e) => e?.nextElementSibling, pes = (e) => e?.previousElementSibling;
+  const cnOf = (e) => e?.childNodes, ac = (p, c) => p?.appendChild?.(c), gt = (e, t) => (isF(e?.getElementsByTagName) ? e.getElementsByTagName(t) : null);
+  const clHas = (e, c) => !!(e?.[K_CL]?.contains?.(c));
   const clRm = (e, c) => e?.[K_CL]?.remove?.(c);
   const isConn = (e) => !!(e && e[K_IC] !== false);
   const ga = (e, k) => e?.getAttribute?.(k);
   const sa = (e, k, v) => e?.setAttribute?.(k, v);
   const ra = (e, k) => e?.removeAttribute?.(k);
-  const ha = (e, k) => Boolean(e?.hasAttribute?.(k));
+  const ha = (e, k) => !!(e?.hasAttribute?.(k));
   const qs = (e, s) => e?.querySelector?.(s) || null;
   const qsa = (e, s) => e?.querySelectorAll?.(s) || [];
   const closestOf = (e, s) => e?.closest?.(s) || null;
-  const rectOf = (e) => (typeof e?.getBoundingClientRect === 'function' ? e.getBoundingClientRect() : null);
+  const isF = (v) => typeof v === 'function', T = (f) => { try { return f(); } catch {} }, isTxt = (n) => n?.nodeType === 3, txtOf = (n) => n?.data ?? n?.nodeValue ?? '';
+  const isSub = (e) => !!closestOf(e, S_SUB), rmAll = (d, s) => { if (d) for (const n of qsa(d, s)) n.remove(); }, raAll = (d, a) => { if (d) for (const n of qsa(d, `[${a}]`)) ra(n, a); };
+  const TH_STOP = new Set('planner-response-text|background-task-command|tool-group-collapsible|conversation-view|autoscroll-viewport'.split('|'));
+  const rectOf = (e) => (isF(e?.getBoundingClientRect) ? e.getBoundingClientRect() : null);
   const setProp = (e, k, v) => e?.style?.setProperty?.(k, v);
-  const docOf = () => (typeof document !== 'undefined' ? document : null);
-  const nowOf = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+  const docOf = () => (typeof document !== 'undefined' ? document : null), deOf = () => docOf()?.documentElement;
+  const nowOf = () => (typeof performance !== 'undefined' && isF(performance.now) ? performance.now() : Date.now());
   const rAF = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : 0);
-  const cAF = (id) => {
-    if (id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+  const cAF = (id) => { if (id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); return 0; };
+  const ST = (fn, ms) => setTimeout(fn, ms), CT = (id) => clearTimeout(id), cT = (id) => { if (id) clearTimeout(id); return 0; }, AF = Array.from, isFin = Number.isFinite;
+  const PO = 'ag-prism-overlay-portal';
+  const mkTag = (d, t, c) => { const e = d.createElement(t); if (c) { e.className = c; sa(e, 'aria-hidden', 'true'); } sa(e, 'data-ag-owned', '1'); sa(e, 'data-ag-no-i18n', ''); return e; };
+  const mkOv = (d, c) => mkTag(d, 'div', c);
+  const portalOf = (d) => {
+    let p = d?.getElementById?.(PO);
+    if (!p && d?.body) {
+      p = mkOv(d); p.id = PO; sa(p, 'translate', 'no'); sa(p, 'data-no-translate', 'true');
+      if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';
+      ac(d.body, p);
+    }
+    return p || d?.body;
   };
-  const ST = (fn, ms) => setTimeout(fn, ms);
-  const CT = (id) => clearTimeout(id), AF = Array.from, isFin = Number.isFinite;
 
   const createStreamChoreographyController = ({
     motionEngine,
@@ -75,6 +91,10 @@
     let convEntrySeq = 0;
     const transientTimers = new Set();
 
+    // 会话进入贴底窗口状态（1400ms 覆盖工作详情与宽表格展开）
+    const ENTRY_PIN_MS = 1400, ENTRY_PIN_NEAR_PX = 140;
+    let pinVp = null, lastPinVp = null, pinRo = null, pinTimer = 0, pinRaf = 0, pinDeadline = 0, pinDetach = null, pinAborted = false;
+
     const heroState = {
       routeInitialized: false,
       wasInHome: false,
@@ -86,7 +106,10 @@
     };
     let lastHomeRect = null;
     let liftoffBubbleUntil = 0;
+    let sentBubbleUntil = 0;
+    const seenSentBubbles = new WeakSet();
     let suppressEntryMotionUntil = 0;
+    let convDipEl = null, convSwapSeq = 0, convSwapExitTm = 0, swapAnims = [], splitAnims = [];
     let runInit = false;
     let wasRunning = false;
     let runStartAt = 0;
@@ -123,174 +146,97 @@
     const expirableClasses = new Map();
     let sweepTimer = 0;
 
-    const canStreamMotion = () => {
-      const d = docOf();
-      if (ga(d?.documentElement, 'data-ag-cs-motion') === 'off') return false;
-      return typeof isMotionStandardOrUltra === 'function' ? Boolean(isMotionStandardOrUltra()) : Boolean(isMotionUltra());
+    const guardMut = (fn) => {
+      const p = streamMutating; streamMutating = true;
+      try { return isF(runGuardedMut) ? runGuardedMut(fn) : fn(); } finally {
+        if (!p && streamObs?.takeRecords) T(() => streamObs.takeRecords());
+        streamMutating = p;
+      }
     };
 
+    const canStreamMotion = () => ga(deOf(), 'data-ag-cs-motion') !== 'off' && !!(isF(isMotionStandardOrUltra) ? isMotionStandardOrUltra() : isMotionUltra());
+    const isPerfOff = () => { const pm = ga(deOf(), 'data-ag-cs-perf-mode'); return pm === 'performance' || pm === 'eco'; };
+    const canGpuMotion = () => canStreamMotion() && !isPerfOff();
+    const isSbOff = () => ga(deOf(), A_SB) === 'off';
+    const tA = (e, k, on) => { if (on) setAttrIfChanged(e, k, '1'); else if (ha(e, k)) ra(e, k); };
+    const setAttrSafe = (el, k, v) => (isF(setAttrIfChanged) ? setAttrIfChanged(el, k, v) : ga(el, k) !== v && sa(el, k, v));
+    const tAS = (e, k, on) => (on ? setAttrSafe(e, k, '1') : ha(e, k) && ra(e, k));
+
     const getHlBuckets = () => {
-      const cssObj = typeof CSS !== 'undefined' ? CSS : G.CSS;
-      const HlCtor = typeof Highlight === 'function' ? Highlight : G.Highlight;
-      const d = docOf();
-      if (!cssObj?.highlights?.set || typeof HlCtor !== 'function' || typeof d?.createRange !== 'function') return null;
-      if (!hlBuckets) {
-        hlBuckets = HIGHLIGHT_NAMES.map((n) => {
-          const h = cssObj.highlights.get?.(n) || new HlCtor();
-          cssObj.highlights.set(n, h);
-          return h;
-        });
-      } else {
-        for (let i = 0; i < 5; i++) {
-          const n = HIGHLIGHT_NAMES[i];
-          const cur = cssObj.highlights.get?.(n);
-          if (cur && cur !== hlBuckets[i]) hlBuckets[i] = cur;
-          else if (!cur) cssObj.highlights.set(n, hlBuckets[i]);
-        }
-      }
+      const cssObj = typeof CSS !== 'undefined' ? CSS : G.CSS, HlCtor = typeof Highlight === 'function' ? Highlight : G.Highlight, d = docOf();
+      if (!cssObj?.highlights?.set || !isF(HlCtor) || !isF(d?.createRange)) return null;
+      if (!hlBuckets) hlBuckets = HIGHLIGHT_NAMES.map((n) => { const h = cssObj.highlights.get?.(n) || new HlCtor(); cssObj.highlights.set(n, h); return h; });
+      else for (let i = 0; i < 5; i++) { const n = HIGHLIGHT_NAMES[i], cur = cssObj.highlights.get?.(n); if (cur && cur !== hlBuckets[i]) hlBuckets[i] = cur; else if (!cur) cssObj.highlights.set(n, hlBuckets[i]); }
       return hlBuckets;
     };
 
-    const dropBucketItem = (it) => {
-      if (hlBuckets && it.b >= 0 && it.b < 5) {
-        try {
-          hlBuckets[it.b].delete(it.r);
-        } catch {}
-      }
-      it.b = -1;
-    };
-
-    const clearFadeTimer = () => {
-      if (fadeTimer) {
-        CT(fadeTimer);
-        fadeTimer = 0;
-      }
-    };
+    const dropBucketItem = (it) => { if (hlBuckets && it.b >= 0 && it.b < 5) T(() => hlBuckets[it.b].delete(it.r)); it.b = -1; };
+    const clearFadeTimer = () => { fadeTimer = cT(fadeTimer); };
 
     const clearHighlightFade = () => {
-      clearFadeTimer();
-      cAF(fadeRaf);
-      fadeRaf = 0;
-      nextFadeDueAt = 0;
-      for (let i = 0; i < fadeItems.length; i++) dropBucketItem(fadeItems[i]);
+      clearFadeTimer(); fadeRaf = cAF(fadeRaf); nextFadeDueAt = 0;
+      for (const it of fadeItems) dropBucketItem(it);
       fadeItems.length = 0;
     };
 
     const scheduleFadeStep = (now, useTimer) => {
-      if (isDestroyed() || fadeItems.length === 0) return;
-      if (docOf()?.hidden) {
-        clearHighlightFade();
-        return;
-      }
+      if (isDestroyed() || !fadeItems.length) return;
+      if (docOf()?.hidden) return clearHighlightFade();
       if (fadeRaf) return;
       const delay = nextFadeDueAt > 0 ? nextFadeDueAt - now : 0;
       if (useTimer && delay > 18 && typeof setTimeout === 'function') {
         if (fadeTimer) return;
         fadeTimer = ST(() => {
           fadeTimer = 0;
-          if (isDestroyed() || !canStreamMotion() || fadeItems.length === 0 || docOf()?.hidden) {
-            clearHighlightFade();
-            return;
-          }
-          if (!fadeRaf) {
-            fadeRaf = rAF(stepHighlightFade);
-            if (!fadeRaf) clearHighlightFade();
-          }
+          if (isDestroyed() || !canStreamMotion() || !fadeItems.length || docOf()?.hidden) return clearHighlightFade();
+          if (!fadeRaf && !(fadeRaf = rAF(stepHighlightFade))) clearHighlightFade();
         }, M.max(8, M.round(delay - 6)));
         return;
       }
       clearFadeTimer();
-      fadeRaf = rAF(stepHighlightFade);
-      if (!fadeRaf) clearHighlightFade();
+      if (!(fadeRaf = rAF(stepHighlightFade))) clearHighlightFade();
     };
 
     function stepHighlightFade(ts) {
-      clearFadeTimer();
-      fadeRaf = 0;
-      if (isDestroyed() || !canStreamMotion() || fadeItems.length === 0 || docOf()?.hidden) {
-        clearHighlightFade();
-        return;
-      }
+      clearFadeTimer(); fadeRaf = 0;
+      if (isDestroyed() || !canStreamMotion() || !fadeItems.length || docOf()?.hidden) return clearHighlightFade();
       const now = typeof ts === 'number' && isFin(ts) ? ts : nowOf();
-      if (nextFadeDueAt > 0 && now < nextFadeDueAt - 1) {
-        scheduleFadeStep(now, true);
-        return;
-      }
+      if (nextFadeDueAt > 0 && now < nextFadeDueAt - 1) return scheduleFadeStep(now, true);
       const buckets = getHlBuckets();
-      if (!buckets) {
-        clearHighlightFade();
-        return;
-      }
-      let w = 0;
-      let earliestDue = Infinity;
-      for (let i = 0; i < fadeItems.length; i++) {
-        const it = fadeItems[i];
-        const tn = it.n;
-        const val = tn ? tn.data ?? tn.nodeValue ?? '' : '';
-        const age = M.max(0, now - it.t);
-        if (!isConn(tn) || val.length < it.e || age >= STREAM_FADE_MS) {
-          dropBucketItem(it);
-          continue;
-        }
+      if (!buckets) return clearHighlightFade();
+      let w = 0, earliestDue = Infinity;
+      for (const it of fadeItems) {
+        const tn = it.n, age = M.max(0, now - it.t);
+        if (!isConn(tn) || txtOf(tn).length < it.e || age >= STREAM_FADE_MS) { dropBucketItem(it); continue; }
         const nb = M.min(4, (age / STREAM_FADE_STEP_MS) | 0);
-        if (it.b !== nb) {
-          dropBucketItem(it);
-          try {
-            buckets[nb].add(it.r);
-            it.b = nb;
-          } catch {
-            continue;
-          }
-        }
+        if (it.b !== nb) { dropBucketItem(it); try { buckets[nb].add(it.r); it.b = nb; } catch { continue; } }
         const due = it.t + (it.b + 1) * STREAM_FADE_STEP_MS;
         if (due < earliestDue) earliestDue = due;
         fadeItems[w++] = it;
       }
       fadeItems.length = w;
-      if (w > 0) {
-        nextFadeDueAt = isFin(earliestDue) ? earliestDue : 0;
-        scheduleFadeStep(now, false);
-      } else {
-        clearHighlightFade();
-      }
+      if (w > 0) { nextFadeDueAt = isFin(earliestDue) ? earliestDue : 0; scheduleFadeStep(now, false); }
+      else clearHighlightFade();
     }
 
+    const hasNonWs = (s, i, e) => { for (; i < e; i++) { const c = s.charCodeAt(i); if (c > 32 && c !== 160 && c !== 8203 && c !== 65279) return true; } return false; };
     const enqueueFadeRange = (tn, sOff, eOff, now) => {
       if (!tn || eOff <= sOff) return false;
-      const d = docOf();
-      if (!d || d.hidden) return false;
-      const buckets = getHlBuckets();
+      const d = docOf(), buckets = d && !d.hidden ? getHlBuckets() : null;
       if (!buckets) return false;
-      const raw = tn.data ?? tn.nodeValue ?? '';
-      if (eOff > raw.length || !/\S/.test(raw.slice(sOff, eOff))) return false;
-
-      const prev = fadeItems.length > 0 ? fadeItems[fadeItems.length - 1] : null;
-      if (prev && prev.n === tn && prev.e === sOff && now - prev.t <= 64) {
-        try {
-          prev.r.setEnd(tn, eOff);
-          prev.e = eOff;
-          return true;
-        } catch {}
-      }
-      if (fadeItems.length >= MAX_FADE_RANGES) {
-        const old = fadeItems.shift();
-        if (old) dropBucketItem(old);
-      }
-      try {
-        const r = d.createRange();
-        r.setStart(tn, sOff);
-        r.setEnd(tn, eOff);
-        buckets[0].add(r);
+      const raw = txtOf(tn);
+      if (eOff > raw.length || !hasNonWs(raw, sOff, eOff)) return false;
+      const prev = fadeItems[fadeItems.length - 1];
+      if (prev && prev.n === tn && prev.e === sOff && now - prev.t <= 64 && T(() => (prev.r.setEnd(tn, eOff), prev.e = eOff, true))) return true;
+      if (fadeItems.length >= MAX_FADE_RANGES) { const old = fadeItems.shift(); if (old) dropBucketItem(old); }
+      return !!T(() => {
+        const r = d.createRange(); r.setStart(tn, sOff); r.setEnd(tn, eOff); buckets[0].add(r);
         fadeItems.push({ n: tn, s: sOff, e: eOff, r, b: 0, t: now });
         const due = now + STREAM_FADE_STEP_MS;
-        const earlier = !nextFadeDueAt || due < nextFadeDueAt;
-        if (earlier) nextFadeDueAt = due;
-        if (earlier && fadeTimer) clearFadeTimer();
+        if (!nextFadeDueAt || due < nextFadeDueAt) { nextFadeDueAt = due; clearFadeTimer(); }
         scheduleFadeStep(now, false);
         return true;
-      } catch {
-        return false;
-      }
+      });
     };
 
     const snapTextLens = (node, limit = 24) => {
@@ -298,143 +244,129 @@
       let c = 0;
       const walk = (n) => {
         if (!n || c >= limit) return;
-        if (n.nodeType === 3) {
-          textLenMap.set(n, (n.data ?? n.nodeValue ?? '').length);
-          c++;
-          return;
-        }
-        const ks = n.childNodes;
-        if (!ks) return;
-        for (let i = ks.length - 1; i >= 0 && c < limit; i--) walk(ks[i]);
+        if (isTxt(n)) { textLenMap.set(n, txtOf(n).length); c++; return; }
+        const ks = cnOf(n);
+        if (ks) for (let i = ks.length - 1; i >= 0 && c < limit; i--) walk(ks[i]);
       };
       walk(node);
     };
 
     const flushExpiredClasses = () => {
       sweepTimer = 0;
-      if (expirableClasses.size === 0) return;
+      if (!expirableClasses.size) return;
       const now = Date.now();
       let nextDue = Infinity;
-      runGuardedMut(() => {
+      guardMut(() => {
         for (const [el, map] of expirableClasses.entries()) {
           for (const [cls, expAt] of map.entries()) {
-            if (now >= expAt - 2) {
-              clRm(el, cls);
-              map.delete(cls);
-            } else if (expAt < nextDue) nextDue = expAt;
+            if (now >= expAt - 2) { clRm(el, cls); map.delete(cls); }
+            else if (expAt < nextDue) nextDue = expAt;
           }
-          if (map.size === 0) expirableClasses.delete(el);
+          if (!map.size) expirableClasses.delete(el);
         }
       });
-      if (!isDestroyed() && expirableClasses.size > 0 && isFin(nextDue)) {
-        sweepTimer = ST(flushExpiredClasses, M.max(16, M.ceil(nextDue - Date.now())));
-      }
+      if (!isDestroyed() && expirableClasses.size && isFin(nextDue)) sweepTimer = ST(flushExpiredClasses, M.max(16, M.ceil(nextDue - Date.now())));
     };
 
     const scheduleTransient = (fn, ms) => {
-      const id = ST(() => {
-        transientTimers.delete(id);
-        if (!isDestroyed()) {
-          try {
-            fn();
-          } catch {}
-        }
-      }, ms);
+      const id = ST(() => { transientTimers.delete(id); if (!isDestroyed()) T(() => guardMut(fn)); }, ms);
       transientTimers.add(id);
       return id;
     };
 
+    const vpMaxScrollTop = (vp) => M.max(0, (vp?.scrollHeight || 0) - (vp?.clientHeight || 0));
+    const isConvEntryPinActive = (vp) => Boolean(pinVp && (!vp || pinVp === vp) && !pinAborted && !isDestroyed());
+    const clearConvEntryPin = () => {
+      pinTimer = cT(pinTimer); pinRaf = cAF(pinRaf);
+      T(() => pinRo?.disconnect?.()); T(() => pinDetach?.());
+      pinRo = pinDetach = pinVp = null; pinDeadline = 0;
+    };
+    const pinVpToBottom = (vp) => {
+      if (!vp || !isConn(vp) || pinAborted || isDestroyed()) return;
+      const maxTop = vpMaxScrollTop(vp);
+      if ((vp.scrollTop || 0) < maxTop - 1) vp.scrollTop = maxTop;
+    };
+    const armPinQuietClose = (delayMs = 320) => {
+      if (!isConvEntryPinActive()) return;
+      pinTimer = cT(pinTimer);
+      const rem = pinDeadline - nowOf();
+      if (rem <= 0) return clearConvEntryPin();
+      pinTimer = ST(() => {
+        pinTimer = 0;
+        if (isConvEntryPinActive() && unfoldQueue.length && nowOf() < pinDeadline) armPinQuietClose(240);
+        else clearConvEntryPin();
+      }, M.min(delayMs, M.max(16, M.round(rem))));
+    };
+    // 进入会话开启 1400ms 贴底窗口：局部 ResizeObserver 跟底、用户输入立即让权、中段历史不误跳底
+    const armConvEntryBottomPin = (convEl) => {
+      clearConvEntryPin();
+      const vp = convEl ? (ga(convEl, A_TID) === 'autoscroll-viewport' ? convEl : qs(convEl, S_VP)) : null;
+      if (!vp || !isConn(vp) || isDestroyed()) return false;
+      const maxTop = vpMaxScrollTop(vp), curTop = vp.scrollTop || 0;
+      if (maxTop > 240 && curTop > 40 && maxTop - curTop > 220) return false;
+      pinVp = lastPinVp = vp; pinAborted = false; pinDeadline = nowOf() + ENTRY_PIN_MS;
+      const onUserInput = () => { pinAborted = true; clearConvEntryPin(); };
+      const bindEv = (fn, opts) => { for (const ev of ['wheel', 'pointerdown', 'touchstart']) vp[fn]?.(ev, onUserInput, opts); };
+      bindEv('addEventListener', { passive: true, once: true });
+      pinDetach = () => bindEv('removeEventListener');
+      if (typeof ResizeObserver === 'function') {
+        try {
+          pinRo = new ResizeObserver(() => {
+            if (!isConvEntryPinActive() || !isConn(pinVp)) clearConvEntryPin();
+            else { pinVpToBottom(pinVp); armPinQuietClose(260); }
+          });
+          pinRo.observe(fec(vp) || vp);
+        } catch { pinRo = null; }
+      }
+      pinVpToBottom(vp);
+      pinRaf = rAF(() => { pinRaf = 0; if (isConvEntryPinActive(vp)) pinVpToBottom(vp); });
+      armPinQuietClose(680);
+      return true;
+    };
+
     const clearTransientTimers = () => {
-      convEntrySeq++;
-      if (convEntryTimer) {
-        CT(convEntryTimer);
-        convEntryTimer = 0;
-      }
-      if (convEntryRaf) {
-        cAF(convEntryRaf);
-        convEntryRaf = 0;
-      }
-      if (wfClickTimer) {
-        CT(wfClickTimer);
-        wfClickTimer = 0;
-      }
-      if (sweepTimer) {
-        CT(sweepTimer);
-        sweepTimer = 0;
-      }
-      if (runHoldTimer) {
-        CT(runHoldTimer);
-        runHoldTimer = 0;
-      }
-      runningCidMap.clear();
-      expirableClasses.clear();
+      convEntrySeq++; convSwapSeq++;
+      clearConvEntryPin();
+      if (isDestroyed()) lastPinVp = null;
+      convEntryTimer = cT(convEntryTimer); convEntryRaf = cAF(convEntryRaf);
+      wfClickTimer = cT(wfClickTimer); sweepTimer = cT(sweepTimer); runHoldTimer = cT(runHoldTimer);
+      convSwapExitTm = cT(convSwapExitTm); convDipEl = null; sentBubbleUntil = 0;
+      clrAnims(swapAnims); clrAnims(splitAnims);
+      runningCidMap.clear(); expirableClasses.clear();
       for (const id of transientTimers) CT(id);
       transientTimers.clear();
     };
-
     const cancelDeferredHydration = () => {
       convEntrySeq++;
-      if (convEntryTimer) {
-        CT(convEntryTimer);
-        convEntryTimer = 0;
-      }
-      if (convEntryRaf) {
-        cAF(convEntryRaf);
-        convEntryRaf = 0;
-      }
-      cAF(hydrateRaf);
-      hydrateRaf = 0;
-      cAF(unfoldRaf);
-      unfoldRaf = 0;
-      sparkQueue = [];
-      iconQueue = [];
-      unfoldQueue = [];
+      clearConvEntryPin();
+      convEntryTimer = cT(convEntryTimer); convEntryRaf = cAF(convEntryRaf);
+      hydrateRaf = cAF(hydrateRaf); unfoldRaf = cAF(unfoldRaf);
+      sparkQueue = []; iconQueue = []; unfoldQueue = [];
     };
 
     const applySingleSpark = (trig, brand, st) => {
       const d = docOf();
       if (!d || !isConn(trig)) return;
-      if (st === 'streaming') setAttrIfChanged(trig, 'data-ag-cs-spark-streaming', '1');
-      else if (ha(trig, 'data-ag-cs-spark-streaming')) ra(trig, 'data-ag-cs-spark-streaming');
-      let spark = clHas(trig.firstElementChild, 'ag-cs-thinking-spark') ? trig.firstElementChild : qs(trig, '.ag-cs-thinking-spark');
-      if (!spark) {
-        spark = d.createElement('span');
-        spark.className = 'ag-cs-thinking-spark';
-        sa(spark, 'aria-hidden', 'true');
-        sa(spark, 'data-ag-no-i18n', '');
-        sa(spark, 'data-ag-owned', '1');
-        trig.insertBefore(spark, trig.firstChild);
-      }
-      const isMono = ga(d.documentElement, 'data-ag-cs-accent') === 'mono';
-      const mv = isMono ? '1' : '0';
+      tA(trig, 'data-ag-cs-spark-streaming', st === 'streaming');
+      let spark = clHas(fec(trig), 'ag-cs-thinking-spark') ? fec(trig) : qs(trig, '.ag-cs-thinking-spark');
+      if (!spark) trig.insertBefore((spark = mkTag(d, 'span', 'ag-cs-thinking-spark')), trig.firstChild);
+      const isMono = ga(deOf(), 'data-ag-cs-accent') === 'mono', mv = isMono ? '1' : '0';
       if (ga(spark, 'data-brand') !== brand || ga(spark, 'data-state') !== st || ga(spark, 'data-mono') !== mv) {
-        sa(spark, 'data-brand', brand);
-        sa(spark, 'data-state', st);
-        sa(spark, 'data-mono', mv);
-        const svgStr = buildBrandMarkSvg(brand, 13, 'auto', isMono);
-        const cloned = cloneCachedSvgElement(`spark:${brand}:${mv}`, svgStr);
-        if (cloned && typeof spark.replaceChildren === 'function') spark.replaceChildren(cloned);
-        else spark.innerHTML = svgStr;
+        sa(spark, 'data-brand', brand); sa(spark, 'data-state', st); sa(spark, 'data-mono', mv);
+        const c = cloneCachedSvgElement(`spark:${brand}:${mv}`, buildBrandMarkSvg(brand, 13, 'auto', isMono));
+        if (c) (G.__agPrismSvgUtil ? G.__agPrismSvgUtil.mount(spark, c) : spark.replaceChildren?.(c));
       }
     };
 
     const stepHydration = () => {
       hydrateRaf = 0;
       if (isDestroyed()) return;
-      runGuardedMut(() => {
-        let budget = 18;
-        while (budget > 0 && sparkQueue.length > 0) {
-          const it = sparkQueue.pop();
-          applySingleSpark(it.trig, it.brand, it.st);
-          budget--;
-        }
-        while (budget > 0 && iconQueue.length > 0) {
-          const it = iconQueue.pop();
-          if (!ga(it.btn, 'data-ag-cs-icon-injected')) applySingleHostIcon(it.btn, it.iconName, it.origSvg, it.size);
-          budget--;
-        }
+      guardMut(() => {
+        let b = 18;
+        for (; b > 0 && sparkQueue.length; b--) { const [t, br, s, il, sg] = sparkQueue.pop(); applySingleSpark(t, br, s); if (s === 'done' && !il) doneSparkCache.set(t, sg); }
+        for (; b > 0 && iconQueue.length; b--) { const it = iconQueue.pop(); if (!ga(it.btn, 'data-ag-cs-icon-injected')) applySingleHostIcon(it.btn, it.iconName, it.origSvg, it.size); }
       });
-      if (sparkQueue.length > 0 || iconQueue.length > 0) hydrateRaf = rAF(stepHydration);
+      if (sparkQueue.length || iconQueue.length) hydrateRaf = rAF(stepHydration);
     };
 
     const enqueueDeferredIcons = (items) => {
@@ -450,256 +382,196 @@
     };
 
     const resolveScopeBrand = (scope, primaryModelInfo, paneModelMap) => {
-      const mapped = paneModelMap && typeof paneModelMap.get === 'function' ? paneModelMap.get(scope)?.brand : '';
+      const mapped = isF(paneModelMap?.get) ? paneModelMap.get(scope)?.brand : '';
       if (mapped) return mapped;
-      const paneAttr =
-        (scope && scope !== docOf() && ga(scope, 'data-ag-cs-pane-camp')) ||
-        (scope && typeof scope.closest === 'function' && ga(scope.closest('[data-tiling-pane]'), 'data-ag-cs-pane-camp')) ||
-        '';
-      if (paneAttr) return paneAttr;
-      const glyphBrand =
-        scope && scope !== docOf()
-          ? ga(qs(scope, '[data-testid="model-selector-trigger"] .ag-cs-model-glyph'), 'data-brand')
-          : '';
-      if (glyphBrand) return glyphBrand;
-      return primaryModelInfo?.brand || 'gemini';
+      const d = docOf();
+      return (scope && scope !== d && (ga(scope, 'data-ag-cs-pane-camp') || (isF(scope.closest) && ga(scope.closest('[data-tiling-pane]'), 'data-ag-cs-pane-camp')) || ga(qs(scope, '[data-testid="model-selector-trigger"] .ag-cs-model-glyph'), 'data-brand'))) || primaryModelInfo?.brand || 'gemini';
     };
 
     const syncThinkingSparks = (primaryModelInfo, paneModelMap = null) => {
       const d = docOf();
       if (isDestroyed() || !d) return;
-      const views = findFormalConvViews();
-      const scopes = views.length > 0 ? views : [d];
-      const mv = ga(d.documentElement, 'data-ag-cs-accent') === 'mono' ? '1' : '0';
-      const pending = [];
-      for (let s = 0; s < scopes.length; s++) {
-        const scope = scopes[s];
-        const brand = resolveScopeBrand(scope, primaryModelInfo, paneModelMap);
-        const cacheSig = `${brand}:${mv}`;
-        const triggers = qsa(scope, '[data-testid="thinking-collapsible-trigger"]');
-        const len = triggers.length;
+      const views = findFormalConvViews(), scopes = views.length ? views : [d], mv = ga(deOf(), 'data-ag-cs-accent') === 'mono' ? '1' : '0', pending = [];
+      for (const scope of scopes) {
+        const brand = resolveScopeBrand(scope, primaryModelInfo, paneModelMap), cacheSig = `${brand}:${mv}`, triggers = qsa(scope, S_TKT), len = triggers.length;
         for (let i = 0; i < len; i++) {
-          const trig = triggers[i];
-          const isLast = i === len - 1;
-          const explicitStreaming = ga(trig, 'data-op-thought-state') === 'streaming';
-          if (!explicitStreaming && !isLast && doneSparkCache.get(trig) === cacheSig) continue;
-          const spark = clHas(trig.firstElementChild, 'ag-cs-thinking-spark') ? trig.firstElementChild : qs(trig, '.ag-cs-thinking-spark');
-          if (
-            !explicitStreaming &&
-            !isLast &&
-            spark &&
-            ga(spark, 'data-state') === 'done' &&
-            ga(spark, 'data-brand') === brand &&
-            ga(spark, 'data-mono') === mv &&
-            !ha(trig, 'data-ag-cs-spark-streaming')
-          ) {
-            doneSparkCache.set(trig, cacheSig);
-            continue;
-          }
-          const st = explicitStreaming || isStreamingThoughtTrigger(trig, isLast) ? 'streaming' : 'done';
-          if (
-            spark &&
-            ga(spark, 'data-brand') === brand &&
-            ga(spark, 'data-state') === st &&
-            ga(spark, 'data-mono') === mv &&
-            (st === 'streaming') === ha(trig, 'data-ag-cs-spark-streaming')
-          ) {
-            if (st === 'done' && !isLast) doneSparkCache.set(trig, cacheSig);
-            else doneSparkCache.delete(trig);
+          const trig = triggers[i], isLast = i === len - 1, expSt = ga(trig, 'data-op-thought-state') === 'streaming';
+          if (!expSt && !isLast && doneSparkCache.get(trig) === cacheSig) continue;
+          const spark = clHas(fec(trig), 'ag-cs-thinking-spark') ? fec(trig) : qs(trig, '.ag-cs-thinking-spark');
+          const st = expSt || isStreamingThoughtTrigger(trig, isLast) ? 'streaming' : 'done';
+          if (spark && ga(spark, 'data-brand') === brand && ga(spark, 'data-state') === st && ga(spark, 'data-mono') === mv && (st === 'streaming') === ha(trig, 'data-ag-cs-spark-streaming')) {
+            if (st === 'done' && !isLast) doneSparkCache.set(trig, cacheSig); else doneSparkCache.delete(trig);
             continue;
           }
           if (st !== 'done') doneSparkCache.delete(trig);
-          pending.push({ trig, brand, st, isLast, cacheSig });
+          pending.push([trig, brand, st, isLast, cacheSig]);
         }
       }
-      const runApply = (it) => {
-        applySingleSpark(it.trig, it.brand, it.st);
-        if (it.st === 'done' && !it.isLast) doneSparkCache.set(it.trig, it.cacheSig);
-      };
-      if (pending.length <= 16 || typeof requestAnimationFrame !== 'function') {
-        for (let i = 0; i < pending.length; i++) runApply(pending[i]);
-      } else {
-        const syncStart = pending.length - 12;
-        for (let i = syncStart; i < pending.length; i++) runApply(pending[i]);
-        sparkQueue = pending.slice(0, syncStart);
+      const runApply = ([t, br, s, il, sg]) => { applySingleSpark(t, br, s); if (s === 'done' && !il) doneSparkCache.set(t, sg); };
+      if (pending.length <= 16 || typeof requestAnimationFrame !== 'function') for (const it of pending) runApply(it);
+      else {
+        const s0 = pending.length - 12;
+        for (let i = s0; i < pending.length; i++) runApply(pending[i]);
+        sparkQueue = pending.slice(0, s0);
         if (!hydrateRaf) hydrateRaf = rAF(stepHydration);
       }
     };
 
-    const clearWorkedForAutoUnfoldAttrs = () => {
-      const d = docOf();
-      if (!d) return;
-      for (const el of qsa(d, '[data-ag-cs-auto-unfolded]')) ra(el, 'data-ag-cs-auto-unfolded');
-      for (const el of qsa(d, '[data-ag-cs-outer-open]')) ra(el, 'data-ag-cs-outer-open');
-    };
+    const clearWorkedForAutoUnfoldAttrs = () => { const d = docOf(); raAll(d, A_AU); raAll(d, A_OO); };
 
+    // 批量展开工具组并保护滚动：先读后写、防焦点抢滚 blur、同步+rAF 贴底或上方展开 delta 补偿
+    const clickGroupWithScrollSync = (buttons) => {
+      if (!buttons?.length) return;
+      const d = docOf(), prevActive = d?.activeElement || null, validBtns = [], snaps = new Map();
+      for (const btn of buttons) {
+        if (!btn || !isConn(btn) || ga(btn, A_EXP) !== 'false' || !isF(btn.click)) continue;
+        validBtns.push(btn);
+        const vp = closestOf(btn, S_VP);
+        if (!vp || !isConn(vp)) continue;
+        let snap = snaps.get(vp);
+        if (!snap) {
+          const prevMax = vpMaxScrollTop(vp), prevTop = vp.scrollTop || 0;
+          snap = { prevMax, prevTop, pin: isConvEntryPinActive(vp) || prevMax - prevTop <= ENTRY_PIN_NEAR_PX, vr: rectOf(vp), above: 0, doneDelta: 0 };
+          snaps.set(vp, snap);
+        }
+        const br = rectOf(btn);
+        if (snap.vr?.height > 0 && br && br.top < snap.vr.top + snap.vr.height * 0.45) snap.above++;
+      }
+      if (!validBtns.length) return;
+      for (const btn of validBtns) T(() => btn.click());
+      const curActive = d?.activeElement || null;
+      if (curActive && curActive !== prevActive && validBtns.includes(curActive)) T(() => curActive.blur?.());
+      if (!snaps.size) return;
+      const syncScroll = () => {
+        if (isDestroyed()) return;
+        const writes = [];
+        for (const [vp, s] of snaps) {
+          if (!isConn(vp)) continue;
+          const nextMax = vpMaxScrollTop(vp), curTop = vp.scrollTop || 0, delta = nextMax - s.prevMax;
+          if (s.pin && !(pinAborted && lastPinVp === vp)) {
+            if (curTop < nextMax - 1) writes.push([vp, nextMax, true, null, 0]);
+            else if (isConvEntryPinActive(vp)) writes.push([vp, null, true, null, 0]);
+          } else if (delta > s.doneDelta && s.above > 0) {
+            writes.push([vp, s.prevTop + delta, false, s, delta]);
+          }
+        }
+        for (const [vp, nextTop, extend, snapRef, nextDelta] of writes) {
+          if (nextTop !== null) vp.scrollTop = nextTop;
+          if (snapRef) snapRef.doneDelta = nextDelta;
+          if (extend && isConvEntryPinActive(vp)) armPinQuietClose(260);
+        }
+      };
+      syncScroll();
+      if (typeof requestAnimationFrame === 'function') rAF(syncScroll);
+    };
     const pumpUnfoldQueue = () => {
       unfoldRaf = 0;
-      if (isDestroyed() || unfoldQueue.length === 0) {
-        unfoldQueue = [];
-        return;
-      }
-      let budget = 2;
-      while (unfoldQueue.length > 0 && budget > 0) {
+      if (isDestroyed() || !unfoldQueue.length) { unfoldQueue = []; return; }
+      const batch = [];
+      while (unfoldQueue.length && batch.length < 2) {
         const cb = unfoldQueue.pop();
-        if (!cb || !isConn(cb)) continue;
-        if (ga(cb, 'aria-expanded') === 'false' && typeof cb.click === 'function') {
-          try {
-            cb.click();
-          } catch {}
-          budget--;
-        }
+        if (cb && isConn(cb) && ga(cb, A_EXP) === 'false' && isF(cb.click)) batch.push(cb);
       }
-      if (unfoldQueue.length > 0 && !isDestroyed()) {
-        unfoldRaf = rAF(pumpUnfoldQueue);
-      }
+      if (batch.length) clickGroupWithScrollSync(batch);
+      if (unfoldQueue.length && !isDestroyed()) unfoldRaf = rAF(pumpUnfoldQueue);
     };
-
     const processOuterWf = (btn, pendingClicks) => {
       if (!isConn(btn)) return;
-      const expanded = ga(btn, 'aria-expanded') === 'true';
-      let scope = btn.nextElementSibling;
-      if (!scope) {
-        let sib = btn.nextSibling;
-        while (sib && sib.nodeType && sib.nodeType !== 1) sib = sib.nextSibling;
-        scope = sib || null;
-      }
+      const expanded = ga(btn, A_EXP) === 'true';
+      let scope = nes(btn);
+      if (!scope) { let sib = btn.nextSibling; while (sib && sib.nodeType && sib.nodeType !== 1) sib = sib.nextSibling; scope = sib || null; }
       if (!scope) scope = peOf(btn);
       const innerBtns = qsa(scope, '[data-testid="tool-group-collapsible"]');
       if (expanded) {
-        setAttrIfChanged(btn, 'data-ag-cs-outer-open', '1');
-        for (const cb of innerBtns) {
-          if (cb !== btn && ga(cb, 'data-ag-cs-auto-unfolded') !== '1') {
-            sa(cb, 'data-ag-cs-auto-unfolded', '1');
-            if (ga(cb, 'aria-expanded') === 'false' && typeof cb.click === 'function') {
-              pendingClicks.push(cb);
-            }
-          }
+        setAttrIfChanged(btn, A_OO, '1');
+        for (const cb of innerBtns) if (cb !== btn && ga(cb, A_AU) !== '1') {
+          sa(cb, A_AU, '1');
+          if (ga(cb, A_EXP) === 'false' && isF(cb.click)) pendingClicks.push(cb);
         }
-      } else if (ga(btn, 'data-ag-cs-outer-open') === '1') {
-        ra(btn, 'data-ag-cs-outer-open');
-        for (const cb of innerBtns) ra(cb, 'data-ag-cs-auto-unfolded');
+      } else if (ga(btn, A_OO) === '1') {
+        ra(btn, A_OO);
+        for (const cb of innerBtns) ra(cb, A_AU);
         const p = peOf(btn);
-        if (p && p !== scope) {
-          for (const el of qsa(p, '[data-ag-cs-auto-unfolded]')) ra(el, 'data-ag-cs-auto-unfolded');
-        }
+        if (p && p !== scope) for (const el of qsa(p, '[data-ag-cs-auto-unfolded]')) ra(el, A_AU);
       }
     };
-
     const flushPendingUnfoldClicks = (pendingClicks) => {
       if (!pendingClicks.length) return;
       if (pendingClicks.length <= 2 || typeof requestAnimationFrame !== 'function') {
-        for (let i = 0; i < pendingClicks.length; i++) {
-          const cb = pendingClicks[i];
-          if (isConn(cb) && ga(cb, 'aria-expanded') === 'false') {
-            try {
-              cb.click();
-            } catch {}
-          }
-        }
+        clickGroupWithScrollSync(pendingClicks);
         return;
       }
-      // 优先同步展开最新的 2 个工具组，其余历史组按帧每帧展开 2 个，避免切换长会话同步连环点击阻塞主线程
-      for (let k = 0; k < 2 && pendingClicks.length > 0; k++) {
-        const cb = pendingClicks.pop();
-        if (isConn(cb) && ga(cb, 'aria-expanded') === 'false') {
-          try {
-            cb.click();
-          } catch {}
-        }
-      }
-      for (let i = 0; i < pendingClicks.length; i++) unfoldQueue.push(pendingClicks[i]);
-      if (!unfoldRaf && unfoldQueue.length > 0) unfoldRaf = rAF(pumpUnfoldQueue);
+      const immediateBatch = [];
+      for (let k = 0; k < 2 && pendingClicks.length; k++) immediateBatch.push(pendingClicks.pop());
+      clickGroupWithScrollSync(immediateBatch);
+      unfoldQueue.push(...pendingClicks);
+      if (!unfoldRaf && unfoldQueue.length) unfoldRaf = rAF(pumpUnfoldQueue);
     };
 
     const syncWorkedForAutoUnfold = (dirtyTargets = null) => {
       const d = docOf();
-      if (isDestroyed()) {
-        clearWorkedForAutoUnfoldAttrs();
-        return;
-      }
+      if (isDestroyed()) { clearWorkedForAutoUnfoldAttrs(); return; }
       if (!d) return;
       const pendingClicks = [];
       if (dirtyTargets && dirtyTargets.size > 0) {
         const outers = new Set();
         for (const node of dirtyTargets) {
           if (!isConn(node)) continue;
-          if (ga(node, 'data-testid') === 'worked-for-collapsible') {
-            outers.add(node);
-            continue;
-          }
-          const prev = node.previousElementSibling;
-          if (prev && ga(prev, 'data-testid') === 'worked-for-collapsible') outers.add(prev);
-          for (const b of qsa(node, '[data-testid="worked-for-collapsible"]')) outers.add(b);
-          let cur = peOf(node);
-          while (cur && cur !== d.body) {
-            const sib = cur.previousElementSibling;
-            if (sib && ga(sib, 'data-testid') === 'worked-for-collapsible') {
-              outers.add(sib);
-              break;
-            }
-            cur = peOf(cur);
+          if (ga(node, A_TID) === 'worked-for-collapsible') { outers.add(node); continue; }
+          const prev = pes(node);
+          if (prev && ga(prev, A_TID) === 'worked-for-collapsible') outers.add(prev);
+          for (const b of qsa(node, S_WF)) outers.add(b);
+          for (let cur = peOf(node); cur && cur !== d.body; cur = peOf(cur)) {
+            const sib = pes(cur);
+            if (sib && ga(sib, A_TID) === 'worked-for-collapsible') { outers.add(sib); break; }
           }
         }
         for (const btn of outers) processOuterWf(btn, pendingClicks);
-        flushPendingUnfoldClicks(pendingClicks);
-        return;
+        return flushPendingUnfoldClicks(pendingClicks);
       }
-      for (const btn of qsa(d, '[data-testid="worked-for-collapsible"]')) processOuterWf(btn, pendingClicks);
+      for (const btn of qsa(d, S_WF)) processOuterWf(btn, pendingClicks);
       flushPendingUnfoldClicks(pendingClicks);
     };
 
     const scheduleWorkedForClickSync = () => {
       if (isDestroyed()) return;
       if (wfClickTimer) CT(wfClickTimer);
-      wfClickTimer = ST(() => {
-        wfClickTimer = 0;
-        if (!isDestroyed()) syncWorkedForAutoUnfold();
-      }, 28);
+      wfClickTimer = ST(() => { wfClickTimer = 0; if (!isDestroyed()) syncWorkedForAutoUnfold(); }, 28);
     };
 
     function findFormalConvViews() {
-      const d = docOf(), out = [];
-      for (const cv of qsa(d, '[data-testid="conversation-view"]')) {
-        if (closestOf(cv, '[data-testid="subagent-tab-conversation"]')) continue;
-        if (closestOf(cv, '.agy-home') || qs(cv, '.agy-home')) continue;
-        if (cv.hidden === true || cv.style?.display === 'none') continue;
-        out.push(cv);
-      }
+      const out = [];
+      for (const cv of qsa(docOf(), S_CV)) if (!isSub(cv) && !closestOf(cv, '.agy-home') && !qs(cv, '.agy-home') && cv.hidden !== true && cv.style?.display !== 'none') out.push(cv);
       return out;
     }
 
     function findFormalConvView() {
       const d = docOf(), views = findFormalConvViews();
       if (views.length <= 1) return views[0] || null;
-      const actCv = closestOf(d?.activeElement, '[data-testid="conversation-view"]');
+      const actCv = closestOf(d?.activeElement, S_CV);
       return actCv && views.includes(actCv) ? actCv : views[0];
     }
 
     const sampleHomeComposerRect = () => {
       const home = qs(docOf(), '.agy-home');
       if (!home) return null;
-      const r = rectOf(qs(home, '[data-testid="agent-input-box"]') || qs(home, '.surface-composer-card'));
-      if (r && r.width > 0 && r.height > 0) {
-        lastHomeRect = { left: r.left, top: r.top, width: r.width, height: r.height };
-      }
+      const r = rectOf(qs(home, S_IB) || qs(home, S_SC));
+      if (r && r.width > 0 && r.height > 0) lastHomeRect = { left: r.left, top: r.top, width: r.width, height: r.height };
       return lastHomeRect;
     };
 
     const triggerHomeLiftoffRippleBurst = () => {
-      const home = qs(docOf(), '.agy-home');
-      if (!home) return;
+      if (!qs(docOf(), '.agy-home')) return;
       const r = sampleHomeComposerRect();
       if (isMotionUltra() && rippleCtl) rippleCtl.triggerLiftoffBurst(r);
     };
 
+    const clrA = (el, a, ms) => scheduleTransient(() => { if (isConn(el)) ra(el, a); }, ms);
     const markLiftoffBubble = (conv) => {
-      const bubble = qs(conv, '[data-testid="user-message-bubble"]');
+      const bubble = qs(conv, S_UMB);
       if (!bubble) return false;
       sa(bubble, 'data-ag-cs-liftoff-bubble', '1');
-      scheduleTransient(() => {
-        if (isConn(bubble)) ra(bubble, 'data-ag-cs-liftoff-bubble');
-      }, 500);
+      clrA(bubble, 'data-ag-cs-liftoff-bubble', 500);
       return true;
     };
 
@@ -707,40 +579,23 @@
       const d = docOf();
       if (!isMotionUltra() || !formalConv || !d) return;
       const now = nowOf();
-      for (const n of qsa(d, '.ag-cs-liftoff-veil')) n.remove();
-      const veil = d.createElement('div');
-      veil.className = 'ag-cs-liftoff-veil';
-      sa(veil, 'aria-hidden', 'true');
-      sa(veil, 'data-ag-no-i18n', '');
-      sa(veil, 'data-ag-owned', '1');
+      rmAll(d, '.ag-cs-liftoff-veil');
+      const veil = mkOv(d, 'ag-cs-liftoff-veil');
       const r = lastHomeRect;
-      setProp(veil, '--ag-lift-x', r && r.width > 0 ? `${Math.round(r.left + r.width / 2)}px` : '50%');
-      setProp(veil, '--ag-lift-y', r && r.height > 0 ? `${Math.round(r.top + r.height / 2)}px` : '58%');
+      setProp(veil, '--ag-lift-x', r && r.width > 0 ? `${M.round(r.left + r.width / 2)}px` : '50%');
+      setProp(veil, '--ag-lift-y', r && r.height > 0 ? `${M.round(r.top + r.height / 2)}px` : '58%');
       const ring = d.createElement('div');
       ring.className = 'ag-cs-liftoff-ring';
-      veil.appendChild(ring);
-      d.body?.appendChild(veil);
+      ac(veil, ring);
+      ac(portalOf(d), veil);
       scheduleTransient(() => veil.remove(), 540);
 
-      const inputBox = qs(formalConv, '[data-testid="agent-input-box"]') || qs(d, '[data-testid="agent-input-box"]');
-      if (inputBox && typeof motionEngine?.spring === 'function') {
-        const nr = measuredRect || rectOf(inputBox);
-        const rawDelta = r && nr ? M.round(r.top - nr.top) : -160;
-        const hostFade = Boolean(
-          closestOf(inputBox, '.animate-fade-in, .no-transitions') ||
-            closestOf(formalConv, '.no-transitions') ||
-            clHas(formalConv, 'no-transitions')
-        );
-        const dy = hostFade
-          ? M.max(-24, M.min(0, rawDelta === 0 ? -10 : M.round(rawDelta * 0.08)))
-          : M.max(-420, M.min(-24, rawDelta === 0 ? -140 : rawDelta));
-        try {
-          motionEngine.spring(
-            inputBox,
-            [{ transform: `translateY(${dy}px) scale(${hostFade ? 0.996 : 0.985})` }, { transform: 'translateY(0) scale(1)' }],
-            { durationMs: hostFade ? 220 : 480, stiffness: hostFade ? 360 : 310, damping: hostFade ? 32 : 28, slot: 'liftoff-dock' }
-          );
-        } catch {}
+      const inputBox = qs(formalConv, S_IB) || qs(d, S_IB);
+      if (inputBox && isF(motionEngine?.spring)) {
+        const nr = measuredRect || rectOf(inputBox), rawDelta = r && nr ? M.round(r.top - nr.top) : -160;
+        const hostFade = !!(closestOf(inputBox, '.animate-fade-in, .no-transitions') || closestOf(formalConv, '.no-transitions') || clHas(formalConv, 'no-transitions'));
+        const dy = hostFade ? M.max(-24, M.min(0, rawDelta === 0 ? -10 : M.round(rawDelta * 0.08))) : M.max(-420, M.min(-24, rawDelta === 0 ? -140 : rawDelta));
+        T(() => motionEngine.spring(inputBox, [{ transform: `translateY(${dy}px) scale(${hostFade ? 0.996 : 0.985})` }, { transform: 'translateY(0) scale(1)' }], { durationMs: hostFade ? 220 : 480, stiffness: hostFade ? 360 : 310, damping: hostFade ? 32 : 28, slot: 'liftoff-dock' }));
       }
       liftoffBubbleUntil = markLiftoffBubble(formalConv) ? 0 : now + 900;
       convAuraCtl?.triggerLiftoffEbb?.(now);
@@ -751,49 +606,32 @@
       const home = qs(docOf(), '.agy-home');
       if (!home) return;
       rippleCtl?.triggerTideSwell?.();
-      if (typeof motionEngine?.stagger === 'function') {
-        const items = [qs(home, '[data-testid="home-greeting"]'), qs(home, '.ag-cs-home-panel'), qs(home, '[data-testid="agent-input-box"]')].filter(
-          Boolean
-        );
-        if (items.length > 0) {
-          try {
-            motionEngine.stagger(items, [{ transform: 'translateY(8px)' }, { transform: 'translateY(0px)' }], {
-              durationMs: 200,
-              delayStep: 20,
-              stepMs: 20,
-              stiffness: 360,
-              damping: 32,
-              slot: 'home-return',
-            });
-          } catch {}
-        }
+      if (isF(motionEngine?.stagger)) {
+        const items = [qs(home, '[data-testid="home-greeting"]'), qs(home, '.ag-cs-home-panel'), qs(home, S_IB)].filter(Boolean);
+        if (items.length) T(() => motionEngine.stagger(items, [{ transform: 'translateY(8px)' }, { transform: 'translateY(0px)' }], { durationMs: 200, delayStep: 20, stepMs: 20, stiffness: 360, damping: 32, slot: 'home-return' }));
       }
     };
 
-    const guardMut = (fn) => (typeof runGuardedMut === 'function' ? runGuardedMut(fn) : fn());
-    const setAttrSafe = (el, k, v) =>
-      typeof setAttrIfChanged === 'function' ? setAttrIfChanged(el, k, v) : ga(el, k) !== v && sa(el, k, v);
+    const getSidebarRowCid = (row) => String(ga(row, 'data-cascade-id') || ga(qs(row, 'a[href]'), 'href') || ga(row, 'data-conversation-id') || '').trim();
 
-    const getSidebarRowCid = (row) =>
-      String(ga(row, 'data-cascade-id') || ga(qs(row, 'a[href]'), 'href') || ga(row, 'data-conversation-id') || '').trim();
-
-    const isSidebarRowRunning = (row) => {
-      if (!row) return false;
-      if (qs(row, '[data-testid="status-loading-spinner"]')) return true;
-      const btns = qsa(row, 'button, [role="button"]');
-      for (let i = 0; i < btns.length; i++) {
-        const b = btns[i];
-        if (!b || b.hidden === true || ga(b, 'aria-hidden') === 'true') continue;
-        if (ga(b, 'aria-haspopup') || ga(b, 'role') === 'checkbox') continue;
-        const rawTid = String(ga(b, 'data-testid') || '').trim();
-        const label = String(ga(b, 'aria-label') || ga(b, 'title') || '').trim();
-        if (NON_STOP_RE.test(rawTid + ' ' + label)) continue;
-        if (rawTid && (STOP_TID_RE.test(rawTid) || STOP_CAMEL_RE.test(rawTid))) return true;
-        if (label && STOP_LABEL_RE.test(label)) return true;
-        if (qs(b, '.lucide-square, .lucide-circle-stop')) return true;
-      }
-      return false;
-    };
+const isStopBtn = (b) => {
+if (!b || b.hidden === true || ga(b, 'aria-hidden') === 'true' || ga(b, 'aria-haspopup') || ga(b, 'role') === 'checkbox') return false;
+const tid = String(ga(b, A_TID) || '').trim(), lbl = String(ga(b, 'aria-label') || ga(b, 'title') || '').trim();
+if (NON_STOP_RE.test(tid + ' ' + lbl)) return false;
+return !!((tid && (STOP_TID_RE.test(tid) || STOP_CAMEL_RE.test(tid))) || (lbl && STOP_LABEL_RE.test(lbl)) || qs(b, '.lucide-square,.lucide-circle-stop'));
+};
+const isSidebarRowRunning = (row) => {
+if (!row) return false;
+if (qs(row, S_SLS)) return true;
+const bs = gt(row, 'button');
+if (bs) {
+for (const b of bs) if (isStopBtn(b)) return true;
+for (const b of qsa(row, '[role="button"]')) if (isStopBtn(b)) return true;
+return false;
+}
+for (const b of qsa(row, 'button, [role="button"]')) if (isStopBtn(b)) return true;
+return false;
+};
 
     const pruneRunningCidMap = (now) => {
       for (const [k, ts] of runningCidMap) {
@@ -808,58 +646,37 @@
       }
     };
 
+    const heldAtOf = (r, cid) => M.max(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(r) || 0);
+    const markRun = (r, cid, now) => { runningRowMap.set(r, now); if (cid) runningCidMap.set(cid, now); };
     const scheduleRunningHoldExpiry = (delayMs) => {
       if (isDestroyed() || runHoldTimer) return;
-      const wait = M.max(24, M.min(SIDEBAR_RUN_HOLD_MS + 40, M.ceil(delayMs) + 16));
       runHoldTimer = ST(() => {
         runHoldTimer = 0;
-        if (isDestroyed()) return;
         const d = docOf();
-        if (!d || ga(d.documentElement, 'data-ag-cs-sidebar') === 'off') return;
+        if (isDestroyed() || !d || isSbOff()) return;
         const now = nowOf();
         pruneRunningCidMap(now);
         let minRem = Infinity;
         guardMut(() => {
-          const rows = qsa(d, '[data-testid="conversation-row-sidebar"]');
-          for (let i = 0; i < rows.length; i++) {
-            const r = rows[i];
+          for (const r of qsa(d, S_SBR)) {
             const cid = getSidebarRowCid(r);
-            if (isSidebarRowRunning(r)) {
-              runningRowMap.set(r, now);
-              if (cid) runningCidMap.set(cid, now);
-              setAttrSafe(r, 'data-ag-cs-row-running', '1');
-              continue;
-            }
-            const lastAt = M.max(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(r) || 0);
-            const rem = lastAt > 0 ? SIDEBAR_RUN_HOLD_MS - (now - lastAt) : -1;
-            if (rem > 0) {
-              if (rem < minRem) minRem = rem;
-              setAttrSafe(r, 'data-ag-cs-row-running', '1');
-            } else {
-              if (cid && runningCidMap.get(cid) === lastAt) runningCidMap.delete(cid);
-              runningRowMap.delete(r);
-              if (ha(r, 'data-ag-cs-row-running')) ra(r, 'data-ag-cs-row-running');
-            }
+            if (isSidebarRowRunning(r)) { markRun(r, cid, now); tAS(r, A_RR, true); continue; }
+            const lastAt = heldAtOf(r, cid), rem = lastAt > 0 ? SIDEBAR_RUN_HOLD_MS - (now - lastAt) : -1;
+            if (rem > 0) { if (rem < minRem) minRem = rem; tAS(r, A_RR, true); }
+            else { if (cid && runningCidMap.get(cid) === lastAt) runningCidMap.delete(cid); runningRowMap.delete(r); tAS(r, A_RR, false); }
           }
         });
         if (isFin(minRem)) scheduleRunningHoldExpiry(minRem);
-      }, wait);
+      }, M.max(24, M.min(SIDEBAR_RUN_HOLD_MS + 40, M.ceil(delayMs) + 16)));
     };
 
     const resolveSidebarRowRunning = (row, domRunning, now) => {
       const cid = getSidebarRowCid(row);
-      if (domRunning) {
-        runningRowMap.set(row, now);
-        if (cid) runningCidMap.set(cid, now);
-        return true;
-      }
-      const lastAt = M.max(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(row) || 0);
+      if (domRunning) { markRun(row, cid, now); return true; }
+      const lastAt = heldAtOf(row, cid);
       if (lastAt > 0) {
-        const elapsed = now - lastAt;
-        if (elapsed >= 0 && elapsed <= SIDEBAR_RUN_HOLD_MS) {
-          scheduleRunningHoldExpiry(SIDEBAR_RUN_HOLD_MS - elapsed);
-          return true;
-        }
+        const el = now - lastAt;
+        if (el >= 0 && el <= SIDEBAR_RUN_HOLD_MS) { scheduleRunningHoldExpiry(SIDEBAR_RUN_HOLD_MS - el); return true; }
         if (cid && runningCidMap.get(cid) === lastAt) runningCidMap.delete(cid);
         runningRowMap.delete(row);
       }
@@ -867,191 +684,202 @@
     };
 
     const lockSidebarRowRunningOnPointerDown = (row) => {
-      const d = docOf();
-      if (!row || !d || ga(d.documentElement, 'data-ag-cs-sidebar') === 'off') return false;
-      const now = nowOf();
-      const cid = getSidebarRowCid(row);
-      const heldAt = M.max(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(row) || 0);
-      const isRun =
-        ha(row, 'data-ag-cs-row-running') ||
-        isSidebarRowRunning(row) ||
-        (heldAt > 0 && now - heldAt <= SIDEBAR_RUN_HOLD_MS);
-      if (!isRun) return false;
-      runningRowMap.set(row, now);
-      if (cid) runningCidMap.set(cid, now);
-      guardMut(() => setAttrSafe(row, 'data-ag-cs-row-running', '1'));
+      if (!row || !docOf() || isSbOff()) return false;
+      const now = nowOf(), cid = getSidebarRowCid(row), heldAt = heldAtOf(row, cid);
+      if (!(ha(row, A_RR) || isSidebarRowRunning(row) || (heldAt > 0 && now - heldAt <= SIDEBAR_RUN_HOLD_MS))) return false;
+      markRun(row, cid, now);
+      guardMut(() => tAS(row, A_RR, true));
       scheduleRunningHoldExpiry(SIDEBAR_RUN_HOLD_MS);
       return true;
     };
 
     const stampSidebarRowRunningImmediate = (row) => {
-      const d = docOf();
-      if (!row || !d || ga(d.documentElement, 'data-ag-cs-sidebar') === 'off') return false;
-      const now = nowOf();
-      const run = resolveSidebarRowRunning(row, isSidebarRowRunning(row), now);
-      if (run) guardMut(() => setAttrSafe(row, 'data-ag-cs-row-running', '1'));
+      if (!row || !docOf() || isSbOff()) return false;
+      const run = resolveSidebarRowRunning(row, isSidebarRowRunning(row), nowOf());
+      if (run) guardMut(() => tAS(row, A_RR, true));
       return run;
     };
 
-    const measureSidebarSelectionSnapshot = () => {
-      const rows = qsa(docOf(), '[data-testid="conversation-row-sidebar"]');
-      if (!rows.length) return { e: true };
-      const now = nowOf();
-      pruneRunningCidMap(now);
-      let selIdx = -1;
-      let selRow = null;
-      let selRun = false;
-      const states = [];
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        const run = resolveSidebarRowRunning(r, isSidebarRowRunning(r), now);
-        if (selIdx < 0 && ga(r, 'data-selected') === 'true') {
-          selIdx = i;
-          selRow = r;
-          selRun = run;
-        }
-        states.push([r, run]);
-      }
+const measureSidebarSelectionSnapshot = () => {
+const rows = qsa(docOf(), S_SBR);
+if (!rows.length) return { e: true };
+const now = nowOf();
+pruneRunningCidMap(now);
+let selIdx = -1, selRow = null, selRun = false, batchRun = null;
+const states = [], listP = rows.length > 1 ? peOf(rows[0]) : null;
+const pBtns = listP && AF(rows).every((r) => peOf(r) === listP) ? gt(listP, 'button') : null;
+if (pBtns) {
+batchRun = new Set();
+const mr = (n) => { const r = closestOf(n, S_SBR); if (r) batchRun.add(r); };
+for (const sp of qsa(listP, S_SLS)) mr(sp);
+for (const b of pBtns) if (isStopBtn(b)) mr(b);
+for (const rb of qsa(listP, '[role="button"]')) if (isStopBtn(rb)) mr(rb);
+}
+for (let i = 0; i < rows.length; i++) {
+const r = rows[i], run = resolveSidebarRowRunning(r, batchRun ? batchRun.has(r) : isSidebarRowRunning(r), now);
+if (selIdx < 0 && ga(r, 'data-selected') === 'true') { selIdx = i; selRow = r; selRun = run; }
+states.push([r, run]);
+}
       if (!selRow) return { e: false, i: -1, cid: '', r: null, rn: false, s: null, l: null, t: 0, st: states };
       const curCid = getSidebarRowCid(selRow);
       if (sbInit && sbRect && (curCid && sbCid ? curCid === sbCid : selIdx === sbIndex)) return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: sbRect, st: states };
       const list = peOf(selRow);
-      const rr = rectOf(selRow);
-      const lr = rectOf(list);
-      const stTop = list ? list.scrollTop || 0 : 0;
-      const snap = rr
-        ? {
-            left: rr.left,
-            top: rr.top,
-            width: rr.width,
-            height: rr.height,
-            ry: lr ? rr.top - lr.top + stTop : rr.top,
-            rx: lr ? rr.left - lr.left : rr.left,
-          }
-        : null;
+      if (getBus()?.isSkipped?.(selRow)) return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: sbRect, st: states };
+      const rr = rectOf(selRow), lr = rectOf(list), stTop = list ? list.scrollTop || 0 : 0;
+      const snap = rr ? { left: rr.left, top: rr.top, width: rr.width, height: rr.height, ry: lr ? rr.top - lr.top + stTop : rr.top, rx: lr ? rr.left - lr.left : rr.left } : null;
       return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: snap, l: lr, t: stTop, st: states };
     };
 
+    const SP = 'cubic-bezier(.22,1,.36,1)';
+    const kf = (x, y, s, o) => {
+      const r = { transform: s === 1 || s == null ? `translate3d(${x}px,${y}px,0)` : `translate3d(${x}px,${y}px,0) scale(${s})` };
+      if (o != null) r.opacity = o;
+      return r;
+    };
+    const K0 = kf(0, 0, 1), K1 = kf(0, 0, 1, 1);
+    const wa = (el, k, d, e = SP, f = 'none', dl = 0) => (isF(el?.animate) ? T(() => el.animate(k, { duration: d, easing: e, fill: f, delay: dl })) : null);
+    const wO = (el, d, dl = 0) => wa(el, [{ opacity: 0 }, { opacity: 1 }], d, 'ease-out', 'backwards', dl);
+    const clrAnims = (list = swapAnims) => {
+      for (const a of list) T(() => a?.cancel?.());
+      list.length = 0;
+    };
+    const trackA = (a, list = swapAnims) => {
+      if (a) list.push(a);
+      return a;
+    };
+    const deferPlay = (hs, trackList) => {
+      const list = hs.filter(Boolean);
+      if (!list.length) return;
+      for (const a of list) T(() => a.pause());
+      let done = false;
+      const go = () => {
+        if (done) return;
+        done = true;
+        if (!isDestroyed()) for (const a of list) if (!trackList || trackList.includes(a)) T(() => a.play());
+      };
+      if (!rAF(go)) go(); else scheduleTransient(go, 120);
+    };
+    const clearSwapGuards = () => { convDipEl = null; convSwapExitTm = cT(convSwapExitTm); clrAnims(swapAnims); };
+    const activeVp = (row) => {
+      if (!row || !canGpuMotion() || ga(row, 'data-selected') === 'true') return null;
+      const cv = findFormalConvView();
+      if (!cv) return null;
+      const v = qs(cv, S_VP), p = peOf(v), i = AF(qsa(docOf(), S_SBR)).indexOf(row);
+      return [(v && p !== cv ? p : v) || cv, sbIndex >= 0 && i >= 0 && i < sbIndex ? -1 : 1];
+    };
+    const prepareConvPressDip = (row) => {
+      if (!row) {
+        const el = convDipEl; convDipEl = null;
+        if (!el) return;
+        clrAnims();
+        if (isConn(el)) wa(el, [kf(0, 1, .988, .78), K1], 110);
+        return;
+      }
+      if (!canGpuMotion() || ga(row, 'data-selected') === 'true') return;
+      clrAnims();
+      trackA(wa((convDipEl = row), [K1, kf(0, 1, .988, .78)], 90, SP, 'forwards'));
+    };
+    const prepareConvSwitchExit = (row) => {
+      const c = activeVp(row);
+      if (!c) return;
+      const [w, dr] = c, seq = ++convSwapSeq, y = dr * -22;
+      convDipEl = null; convSwapExitTm = cT(convSwapExitTm); clrAnims();
+      trackA(wa(w, [K1, kf(0, y, 1, .04)], 150, 'cubic-bezier(.4,0,1,1)', 'forwards'));
+      convSwapExitTm = ST(() => {
+        convSwapExitTm = 0;
+        if (seq !== convSwapSeq || isDestroyed()) return;
+        clrAnims();
+        if (isConn(w)) wa(w, [{ opacity: .04 }, K1], 160, 'ease-out');
+      }, 380);
+    };
+    const triggerSplitTransition = (splitEl, toDual) => {
+      clrAnims(splitAnims);
+      if (!toDual) return;
+      const ks = splitEl?.children, n = ks?.length || 0;
+      if (n < 2 || !canGpuMotion() || suppressEntryMotionUntil > nowOf()) return;
+      const l = ks[0], r = ks[n - 1], s = n > 2 ? ks[1] : null, hs = [];
+      if (r && r !== l) hs.push(trackA(wa(r, [kf(32, 0, 1, 0), K1], 240, SP, 'backwards'), splitAnims));
+      if (s) hs.push(trackA(wO(s, 180), splitAnims));
+      deferPlay(hs, splitAnims);
+    };
+    const markFreshSentBubble = (conv) => {
+      if (!conv || !canGpuMotion()) return false;
+      const bs = qsa(conv, S_UMB), last = bs[bs.length - 1];
+      if (!last || seenSentBubbles.has(last)) return false;
+      seenSentBubbles.add(last);
+      wa(last, [kf(0, 18, .982, 0), K1], 340);
+      return true;
+    };
+    const triggerSendLaunch = (scopeEl, btn) => {
+      if (!canGpuMotion()) return;
+      const card = closestOf(scopeEl, S_SC) || qs(closestOf(scopeEl, S_IB) || docOf(), S_SC);
+      if (card) wa(card, [K0, kf(0, 3, .994), K0], 240);
+      if (btn) wa(btn, [K0, kf(0, -5, 1.14), K0], 260);
+      const cv = closestOf(scopeEl, S_CV) || findFormalConvView();
+      if (cv) for (const b of qsa(cv, S_UMB)) seenSentBubbles.add(b);
+      sentBubbleUntil = nowOf() + 950;
+    };
+
+    const rstSb = () => { sbInit = sbRunning = false; sbIndex = -1; sbCid = ''; sbRect = null; };
     const syncSidebarSelectionGlide = (snap) => {
       const d = docOf();
       if (!snap || !d) return;
-      if (ga(d.documentElement, 'data-ag-cs-sidebar') === 'off') {
-        for (const n of qsa(d, '.ag-cs-sidebar-glide-pill')) n.remove();
-        if (snap.st) {
-          for (const [row] of snap.st) if (ha(row, 'data-ag-cs-row-running')) ra(row, 'data-ag-cs-row-running');
-        }
-        if (runHoldTimer) {
-          CT(runHoldTimer);
-          runHoldTimer = 0;
-        }
-        runningCidMap.clear();
-        sbInit = false;
-        sbIndex = -1;
-        sbCid = '';
-        sbRect = null;
-        sbRunning = false;
-        return;
+      if (isSbOff()) {
+        rmAll(d, '.ag-cs-sidebar-glide-pill');
+        if (snap.st) for (const [row] of snap.st) tAS(row, A_RR, false);
+        runHoldTimer = cT(runHoldTimer); runningCidMap.clear(); clearSwapGuards();
+        return rstSb();
       }
-      if (snap.st) {
-        for (const [row, run] of snap.st) {
-          if (run) setAttrSafe(row, 'data-ag-cs-row-running', '1');
-          else if (ha(row, 'data-ag-cs-row-running')) ra(row, 'data-ag-cs-row-running');
-        }
-      }
-      if (snap.e) {
-        sbInit = false;
-        sbIndex = -1;
-        sbCid = '';
-        sbRect = null;
-        sbRunning = false;
-        return;
-      }
-      const { i: selIdx, cid: curCid, r: selRow, rn: selRun, s: curSnap, l: listRect, t: scrollTop } = snap;
+      if (snap.st) for (const [row, run] of snap.st) tAS(row, A_RR, run);
+      if (snap.e) { clearSwapGuards(); return rstSb(); }
+      const selIdx = snap.i, curCid = snap.cid, selRow = snap.r, cs = snap.s, lr = snap.l, st = snap.t;
       if (!selRow) return;
-      const targetRun = Boolean(selRun || ha(selRow, 'data-ag-cs-row-running'));
-      if (!sbInit) {
-        sbInit = true;
-        sbIndex = selIdx;
-        sbCid = curCid;
-        sbRect = curSnap;
-        sbRunning = targetRun;
-        return;
-      }
-      // 虚拟滚动增删上下行会让同一会话的 DOM 下标 selIdx 漂移；仅在真实切换会话 ID 时触发滑条与主区转场，消除滚动闪烁
+      const targetRun = !!(snap.rn || ha(selRow, A_RR));
+      if (!sbInit) { sbInit = true; sbIndex = selIdx; sbCid = curCid; sbRect = cs; sbRunning = targetRun; return; }
       const sessionChanged = curCid && sbCid ? curCid !== sbCid : selIdx !== sbIndex;
-      if (sbIndex >= 0 && selIdx >= 0 && sessionChanged && sbRect && curSnap && !(suppressEntryMotionUntil > nowOf())) {
-        const fromRect = listRect
-          ? { left: listRect.left + sbRect.rx, top: listRect.top + sbRect.ry - scrollTop, width: sbRect.width, height: sbRect.height }
-          : sbRect;
+      if (sessionChanged) { convSwapSeq++; clearSwapGuards(); }
+      if (sbIndex >= 0 && selIdx >= 0 && sessionChanged && sbRect && cs && !(suppressEntryMotionUntil > nowOf())) {
+        const fromRect = lr ? { left: lr.left + sbRect.rx, top: lr.top + sbRect.ry - st, width: sbRect.width, height: sbRect.height } : sbRect;
+        const dir = selIdx < sbIndex ? 'down' : 'up';
+        const vps = AF(qsa(d, S_VP)).filter((vp) => !isSub(vp));
+        const matchedVp = curCid ? vps.find((vp) => ga(closestOf(vp, '[data-cascade-id]'), 'data-cascade-id') === curCid) : null;
+        const targets = matchedVp ? [matchedVp] : vps;
         if (isMotionStandardOrUltra()) {
-          for (const n of qsa(d, '.ag-cs-sidebar-glide-pill')) n.remove();
-          const pill = d.createElement('div');
-          pill.className = 'ag-cs-sidebar-glide-pill';
-          sa(pill, 'aria-hidden', 'true');
-          sa(pill, 'data-ag-no-i18n', '');
-          sa(pill, 'data-ag-owned', '1');
-          if (targetRun) sa(pill, 'data-ag-cs-glide-running', '1');
-          else if (sbRunning) sa(pill, 'data-ag-cs-glide-from-running', '1');
-          for (const [k, v] of [
-            ['position', 'fixed'],
-            ['z-index', '38'],
-            ['pointer-events', 'none'],
-            ['left', `${Math.round(curSnap.left)}px`],
-            ['top', `${Math.round(curSnap.top)}px`],
-            ['width', `${Math.round(curSnap.width)}px`],
-            ['height', `${Math.round(curSnap.height)}px`],
-          ]) {
-            setProp(pill, k, v);
-          }
-          d.body?.appendChild(pill);
-          try {
-            motionEngine?.glideIndicator?.(pill, fromRect, curSnap, { durationMs: 240, stiffness: 390, damping: 32, mass: 0.9 });
-          } catch {}
+          rmAll(d, '.ag-cs-sidebar-glide-pill');
+          const pill = mkOv(d, 'ag-cs-sidebar-glide-pill');
+          if (targetRun) sa(pill, 'data-ag-cs-glide-running', '1'); else if (sbRunning) sa(pill, 'data-ag-cs-glide-from-running', '1');
+          setProp(pill, 'position', 'fixed'); setProp(pill, 'z-index', '38'); setProp(pill, 'pointer-events', 'none');
+          for (const k of ['left', 'top', 'width', 'height']) setProp(pill, k, `${M.round(cs[k])}px`);
+          ac(portalOf(d), pill);
+          T(() => motionEngine?.glideIndicator?.(pill, fromRect, cs, { durationMs: 240, stiffness: 390, damping: 32, mass: 0.9 }));
           scheduleTransient(() => pill.remove(), 260);
+          if (canGpuMotion()) {
+            const dy = dir === 'down' ? -28 : 28, hs = [];
+            for (const vp of targets) {
+              const p = peOf(vp), w = p && ga(p, 'data-ag-cs-vp-wrap') === '1' ? p : vp;
+              hs.push(trackA(wa(w, [kf(0, dy, 1, 0), K1], 240, SP, 'backwards')));
+            }
+            deferPlay(hs, swapAnims);
+          }
         }
         if (isMotionUltra()) {
-          const dir = selIdx < sbIndex ? 'down' : 'up';
-          const vps = [];
-          for (const vp of qsa(d, '[data-testid="autoscroll-viewport"]')) {
-            if (!closestOf(vp, '[data-testid="subagent-tab-conversation"]')) vps.push(vp);
-          }
-          const matchedVp = curCid
-            ? vps.find((vp) => ga(closestOf(vp, '[data-cascade-id]'), 'data-cascade-id') === curCid)
-            : null;
-          const targets = matchedVp ? [matchedVp] : vps;
           for (const vp of targets) {
             sa(vp, 'data-ag-cs-stage-glide', dir);
-            const kids = vp.children ? AF(vp.children) : [];
-            const glideKids = kids.slice(M.max(0, kids.length - 3));
-            for (const ch of glideKids) sa(ch, 'data-ag-cs-glide-item', dir);
-            scheduleTransient(() => {
-              if (isConn(vp) && ga(vp, 'data-ag-cs-stage-glide') === dir) ra(vp, 'data-ag-cs-stage-glide');
-              for (const ch of glideKids) {
-                if (isConn(ch) && ga(ch, 'data-ag-cs-glide-item') === dir) ra(ch, 'data-ag-cs-glide-item');
-              }
-            }, 220);
+            scheduleTransient(() => { if (isConn(vp) && ga(vp, 'data-ag-cs-stage-glide') === dir) ra(vp, 'data-ag-cs-stage-glide'); }, 220);
           }
         }
       }
-      sbIndex = selIdx;
-      sbCid = curCid;
-      sbRect = curSnap;
-      sbRunning = targetRun;
+      sbIndex = selIdx; sbCid = curCid; sbRect = cs; sbRunning = targetRun;
     };
 
-    const applyCaustic = (el) => {
-      if (!el || !isMotionUltra()) return;
-      sa(el, 'data-ag-cs-caustic', '1');
-      scheduleTransient(() => {
-        if (isConn(el)) ra(el, 'data-ag-cs-caustic');
-      }, 920);
-    };
+    const applyCaustic = (el) => { if (el && isMotionUltra()) { sa(el, 'data-ag-cs-caustic', '1'); clrA(el, 'data-ag-cs-caustic', 920); } };
 
+    const getBus = () => G.__agDomBus || G.__agPrismDomBus || (typeof window !== 'undefined' && (window.__agDomBus || window.__agPrismDomBus)) || null;
     const measureVisibleChangedHeaders = () => {
-      const out = [];
+      const out = [], bus = getBus();
       const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 1080;
-      for (const hdr of qsa(docOf(), '[data-testid="changed-files-card-header"]')) {
-        if (seenHeaders.has(hdr)) continue;
+      for (const hdr of qsa(docOf(), S_CFH)) {
+        if (seenHeaders.has(hdr) || bus?.isSkipped?.(hdr)) continue;
         const r = rectOf(hdr);
         if (!r || r.height <= 0 || (r.bottom > 0 && r.top < vh)) out.push(hdr);
       }
@@ -1061,88 +889,66 @@
     const syncHeaderOpenStates = (scope = null) => {
       const root = scope || docOf();
       if (!root) return;
-      for (const hdr of qsa(root, '[data-testid="changed-files-card-header"]')) {
-        const next = hdr.nextElementSibling;
-        if (next && tagOf(next) === 'DIV') setAttrIfChanged(hdr, 'data-ag-cs-hdr-open', '1');
-        else if (ha(hdr, 'data-ag-cs-hdr-open')) ra(hdr, 'data-ag-cs-hdr-open');
+      for (const hdr of qsa(root, S_CFH)) {
+        const next = nes(hdr);
+        tA(hdr, 'data-ag-cs-hdr-open', next && tagOf(next) === 'DIV');
       }
     };
 
-    const syncHeroCCaustics = (measuredHeaders) => {
-      const d = docOf();
-      const now = nowOf();
-      syncHeaderOpenStates(d);
+    const applyCausticHeaders = (list) => {
       let sawNew = false;
-      for (const hdr of measuredHeaders || measureVisibleChangedHeaders()) {
+      for (const hdr of list) {
         if (seenHeaders.has(hdr)) continue;
-        seenHeaders.add(hdr);
-        sawNew = true;
+        seenHeaders.add(hdr); sawNew = true;
         if (isMotionUltra()) applyCaustic(hdr);
       }
       if (sawNew) notifyMascot('files-changed');
+    };
 
-      const PANE_RUN_SEL = '[data-testid="input-cancel-button"],[data-testid="stop-button"],[data-testid="cancel-button"],[data-testid="agent-loading"],[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]';
-      const views = findFormalConvViews();
-      let paneCausticHit = false;
-      if (views.length > 1) {
-        for (let i = 0; i < views.length; i++) {
-          const cv = views[i];
-          const runPane = Boolean(qs(cv, PANE_RUN_SEL));
-          const ps = paneRunState.get(cv);
-          if (!ps) {
-            paneRunState.set(cv, { wasRunning: runPane, startAt: runPane ? now : 0 });
-          } else if (runPane && !ps.wasRunning) {
-            ps.wasRunning = true;
-            ps.startAt = now;
-          } else if (!runPane && ps.wasRunning) {
-            ps.wasRunning = false;
-            const dur = ps.startAt > 0 ? now - ps.startAt : 0;
-            ps.startAt = 0;
+    const syncHeroCCaustics = (measuredHeaders) => {
+      const d = docOf(), now = nowOf(), bus = getBus();
+      syncHeaderOpenStates(d);
+      if (measuredHeaders) applyCausticHeaders(measuredHeaders);
+      else if (bus?.measure && bus?.mutate) {
+        let mHdrs = null;
+        bus.measure('sc:caustics-r', () => { mHdrs = measureVisibleChangedHeaders(); });
+        bus.mutate('sc:caustics-w', () => { if (!isDestroyed() && mHdrs?.length) guardMut(() => applyCausticHeaders(mHdrs)); });
+      } else applyCausticHeaders(measureVisibleChangedHeaders());
+
+      const PRS = '[data-testid="input-cancel-button"],[data-testid="stop-button"],[data-testid="cancel-button"],[data-testid="agent-loading"],[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]';
+      const vs = findFormalConvViews();
+      let pCh = false;
+      if (vs.length > 1) {
+        for (const cv of vs) {
+          const rP = !!(qs(cv, PRS)), ps = paneRunState.get(cv);
+          if (!ps) paneRunState.set(cv, { r: rP, t: rP ? now : 0 });
+          else if (rP && !ps.r) { ps.r = true; ps.t = now; }
+          else if (!rP && ps.r) {
+            ps.r = false;
+            const dur = ps.t > 0 ? now - ps.t : 0;
+            ps.t = 0;
             if (dur >= 6000 && isMotionUltra()) {
-              const card = qs(cv, '[data-testid="agent-input-box"] .surface-composer-card');
-              if (card && !closestOf(card, '[data-testid="subagent-tab-conversation"]')) {
-                applyCaustic(card);
-                paneCausticHit = true;
-              }
+              const c = qs(cv, `${S_IB} ${S_SC}`);
+              if (c && !isSub(c)) { applyCaustic(c); pCh = true; }
             }
           }
         }
       }
-
-      const runningNow = isConvRunning();
-      if (!runInit) {
-        runInit = true;
-        wasRunning = runningNow;
-        runStartAt = runningNow ? now : 0;
-      } else if (runningNow && !wasRunning) {
-        wasRunning = true;
-        runStartAt = now;
-      } else if (!runningNow && wasRunning) {
+      const rNow = isConvRunning(true);
+      if (!runInit) { runInit = true; wasRunning = rNow; runStartAt = rNow ? now : 0; }
+      else if (rNow && !wasRunning) { wasRunning = true; runStartAt = now; }
+      else if (!rNow && wasRunning) {
         wasRunning = false;
-        const elapsed = runStartAt > 0 ? now - runStartAt : 0;
+        const el = runStartAt > 0 ? now - runStartAt : 0;
         runStartAt = 0;
-        const auraPhase = convAuraCtl?.getInstance?.()?.phase || '';
-        const errDom = qs(
-          d,
-          '[data-testid="conversation-view"] [data-testid="agent-error-banner"], [data-testid="conversation-view"] [data-testid="error-message"]'
-        );
-        if (auraPhase === 'error-halted' || !!(errDom)) {
+        if (convAuraCtl?.getInstance?.()?.phase === 'error-halted' || qs(d, `${S_CV} [data-testid="agent-error-banner"], ${S_CV} [data-testid="error-message"]`)) {
           convAuraCtl?.triggerErrorHalted?.(now);
-          notifyMascot('streamDone', { error: true, durationMs: elapsed });
+          notifyMascot('streamDone', { error: true, durationMs: el });
         } else {
-          if (!paneCausticHit && elapsed >= 6000 && isMotionUltra()) {
-            for (const c of qsa(d, '[data-testid="agent-input-box"] .surface-composer-card')) {
-              if (!closestOf(c, '[data-testid="subagent-tab-conversation"]')) applyCaustic(c);
-            }
-          }
-          if (elapsed >= 15000) {
-            convAuraCtl?.triggerLongTaskComplete?.(now);
-            notifyMascot('aura-complete', { durationMs: elapsed });
-          } else {
-            notifyMascot('complete', { durationMs: elapsed });
-          }
-          const warnBar = qs(d, '[data-ag-prism-pulse-bar][data-pv-warn="1"], #ag-prism-pulse-bar[data-pv-warn="1"]');
-          if (warnBar && now - lastVialHighNotifyAt >= 600000) {
+          if (!pCh && el >= 6000 && isMotionUltra()) for (const c of qsa(d, `${S_IB} ${S_SC}`)) if (!isSub(c)) applyCaustic(c);
+          if (el >= 15000) { convAuraCtl?.triggerLongTaskComplete?.(now); notifyMascot('aura-complete', { durationMs: el }); }
+          else notifyMascot('complete', { durationMs: el });
+          if (qs(d, '[data-ag-prism-pulse-bar][data-pv-warn="1"], #ag-prism-pulse-bar[data-pv-warn="1"]') && now - lastVialHighNotifyAt >= 600000) {
             lastVialHighNotifyAt = now;
             notifyMascot('vial-high', { fraction: 0.8 });
           }
@@ -1152,105 +958,60 @@
 
     const triggerHeroDFiberPulse = (card, modelBtn, brand) => {
       if (!card || !isMotionUltra()) return;
-      const camp = brand === 'antigravity' || brand === 'claude' || brand === 'openai' ? brand : 'gemini';
-      if (fiberTimer) {
-        CT(fiberTimer);
-        transientTimers.delete(fiberTimer);
-        fiberTimer = 0;
-      }
-      sa(card, 'data-ag-cs-fiber-camp', camp);
-      fiberTimer = scheduleTransient(() => {
-        fiberTimer = 0;
-        if (isConn(card)) ra(card, 'data-ag-cs-fiber-camp');
-      }, 480);
+      if (fiberTimer) { transientTimers.delete(fiberTimer); fiberTimer = cT(fiberTimer); }
+      sa(card, 'data-ag-cs-fiber-camp', brand === 'antigravity' || brand === 'claude' || brand === 'openai' ? brand : 'gemini');
+      fiberTimer = scheduleTransient(() => { fiberTimer = 0; if (isConn(card)) ra(card, 'data-ag-cs-fiber-camp'); }, 480);
       const glyph = qs(modelBtn, '.ag-cs-model-glyph');
-      if (glyph && typeof motionEngine?.spring === 'function') {
-        try {
-          motionEngine.spring(
-            glyph,
-            [
-              { transform: 'scale(0.84) rotate(-8deg)' },
-              { transform: 'scale(1.12) rotate(3deg)' },
-              { transform: 'scale(1) rotate(0deg)' },
-            ],
-            { stiffness: 420, damping: 22, slot: 'fiber-focus' }
-          );
-        } catch {}
-      }
+      if (glyph && isF(motionEngine?.spring)) T(() => motionEngine.spring(glyph, [{ transform: 'scale(0.84) rotate(-8deg)' }, { transform: 'scale(1.12) rotate(3deg)' }, { transform: 'scale(1) rotate(0deg)' }], { stiffness: 420, damping: 22, slot: 'fiber-focus' }));
     };
 
     const triggerHeroESonar = (navTurn) => {
       if (!navTurn || !isMotionUltra()) return;
-      const conv = closestOf(navTurn, '[data-testid="conversation-view"]') || findFormalConvView();
+      const conv = closestOf(navTurn, S_CV) || findFormalConvView();
       if (!conv) return;
-      let turns = qsa(conv, '[data-testid="user-input-step"]');
-      if (!turns.length) turns = qsa(conv, '[data-testid="conversation-turn"]');
-      if (!turns.length) turns = qsa(conv, '[data-testid="user-message-bubble"]');
+      let turns = [];
+      for (const s of ['[data-testid="user-input-step"]', '[data-testid="conversation-turn"]', S_UMB]) if ((turns = qsa(conv, s)).length) break;
       if (!turns.length) return;
-
       let idx = -1;
       const rawAttr = ga(navTurn, 'data-turn-index') ?? ga(navTurn, 'data-index');
-      if (rawAttr != null && /^\d+$/.test(String(rawAttr).trim())) {
-        idx = parseInt(String(rawAttr).trim(), 10);
-      } else if (ga(navTurn, 'data-testid') === 'conversation-navigator-group') {
-        idx = 0;
-      } else {
+      if (rawAttr != null && /^\d+$/.test(String(rawAttr).trim())) idx = parseInt(String(rawAttr).trim(), 10);
+      else if (ga(navTurn, A_TID) === 'conversation-navigator-group') idx = 0;
+      else {
         const navRoot = closestOf(navTurn, '[data-testid="conversation-navigator"]') || peOf(navTurn);
         if (navRoot) {
-          const sibs = AF(qsa(navRoot, '[data-testid="conversation-navigator-turn"]'));
-          const relIdx = sibs.indexOf(navTurn);
-          if (relIdx >= 0) idx = M.min(turns.length - 1, M.max(0, turns.length - sibs.length) + relIdx);
+          const sibs = AF(qsa(navRoot, '[data-testid="conversation-navigator-turn"]')), rel = sibs.indexOf(navTurn);
+          if (rel >= 0) idx = M.min(turns.length - 1, M.max(0, turns.length - sibs.length) + rel);
         }
       }
-      const target = idx >= 0 && idx < turns.length ? turns[idx] : null;
+      const target = turns[idx];
       if (!target) return;
       sa(target, 'data-ag-cs-sonar', '1');
-      scheduleTransient(() => {
-        if (isConn(target)) ra(target, 'data-ag-cs-sonar');
-      }, 720);
+      clrA(target, 'data-ag-cs-sonar', 720);
     };
 
     const syncHeroRouteChoreography = (measured) => {
-      const d = docOf();
-      const inHome = measured ? measured.inHome : Boolean(qs(d, '.agy-home'));
-      const formalConv = measured ? measured.formalConv : !inHome ? findFormalConvView() : null;
-      const inFormalConv = !!(formalConv);
-
-      if (inHome) {
-        const sheet = closestOf(qs(d, '.agy-home'), '.agy-sheet');
-        if (sheet) setAttrIfChanged(sheet, 'data-ag-cs-home-sheet', '1');
-      }
-      const formalViews = !inHome ? findFormalConvViews() : [];
-      for (let i = 0; i < formalViews.length; i++) {
-        const cv = formalViews[i];
-        const seat = peOf(cv);
+      const d = docOf(), inHome = measured ? measured.inHome : !!(qs(d, '.agy-home'));
+      const formalConv = measured ? measured.formalConv : !inHome ? findFormalConvView() : null, inFormalConv = !!formalConv;
+      if (inHome) { const sheet = closestOf(qs(d, '.agy-home'), '.agy-sheet'); if (sheet) setAttrIfChanged(sheet, 'data-ag-cs-home-sheet', '1'); }
+      else for (const cv of findFormalConvViews()) {
+        const seat = peOf(cv), vpP = peOf(qs(cv, S_VP));
         if (seat && tagOf(seat) === 'DIV') setAttrIfChanged(seat, 'data-ag-cs-conv-seat', '1');
-        const vp = qs(cv, '[data-testid="autoscroll-viewport"]');
-        const vpP = peOf(vp);
         if (vpP && vpP !== cv) setAttrIfChanged(vpP, 'data-ag-cs-vp-wrap', '1');
       }
       if (inHome && !measured?.homeComposerSampled) sampleHomeComposerRect();
-
-      if (!heroState.routeInitialized) {
-        heroState.routeInitialized = true;
-        heroState.wasInHome = inHome;
-        heroState.wasInFormalConv = inFormalConv;
-      } else {
+      if (!heroState.routeInitialized) { heroState.routeInitialized = true; heroState.wasInHome = inHome; heroState.wasInFormalConv = inFormalConv; }
+      else {
         if (!(suppressEntryMotionUntil > nowOf())) {
           if (heroState.wasInHome && !inHome && inFormalConv) triggerHeroALiftoff(formalConv, measured?.convInputRect || null);
           else if (heroState.wasInFormalConv && !heroState.wasInHome && inHome) triggerHeroBHomeReturn();
-        } else {
-          liftoffBubbleUntil = 0;
-        }
-        heroState.wasInHome = inHome;
-        heroState.wasInFormalConv = inFormalConv;
-      }
-
-      if (liftoffBubbleUntil > 0 && formalConv) {
-        if (nowOf() <= liftoffBubbleUntil) {
-          if (markLiftoffBubble(formalConv)) liftoffBubbleUntil = 0;
         } else liftoffBubbleUntil = 0;
+        heroState.wasInHome = inHome; heroState.wasInFormalConv = inFormalConv;
       }
+      if (formalConv) {
+        if (liftoffBubbleUntil > 0 && (nowOf() > liftoffBubbleUntil || markLiftoffBubble(formalConv))) liftoffBubbleUntil = 0;
+        if (sentBubbleUntil > 0 && (nowOf() > sentBubbleUntil || markFreshSentBubble(formalConv))) sentBubbleUntil = 0;
+      }
+      if (inHome || (measured?.sw && !measured?.sidebarSnap)) { convSwapSeq++; clearSwapGuards(); }
       if (measured?.sidebarSnap) syncSidebarSelectionGlide(measured.sidebarSnap);
       if (!measured || measured.checkCaustics !== false) syncHeroCCaustics(measured?.visibleChangedHeaders);
     };
@@ -1259,76 +1020,31 @@
       if (!isEl(el)) return false;
       const t = tagOf(el);
       if (t === 'PRE' || clHas(el, 'code-block') || clHas(el, 'code-line')) return true;
-      if (t === 'CODE') {
-        let p = peOf(el);
-        while (p && p !== stopAt) {
-          if (tagOf(p) === 'PRE' || clHas(p, 'code-block')) return true;
-          p = peOf(p);
-        }
-      }
+      if (t === 'CODE') for (let p = peOf(el); p && p !== stopAt; p = peOf(p)) if (tagOf(p) === 'PRE' || clHas(p, 'code-block')) return true;
       return false;
     };
-
-    const insideCodeOrTable = (node, stopAt) => {
-      let cur = isEl(node) ? node : peOf(node);
-      while (cur && cur !== stopAt) {
-        if (TABLE_TAGS.has(tagOf(cur)) || isBlockCode(cur, stopAt)) return cur;
-        cur = peOf(cur);
-      }
-      return null;
-    };
-
-    const findRowAnc = (node, stopAt) => {
-      let cur = isEl(node) ? node : peOf(node);
-      while (cur && cur !== stopAt) {
-        if (tagOf(cur) === 'TR') return cur;
-        cur = peOf(cur);
-      }
-      return null;
-    };
+    const insideCodeOrTable = (node, stopAt) => { for (let c = isEl(node) ? node : peOf(node); c && c !== stopAt; c = peOf(c)) if (TABLE_TAGS.has(tagOf(c)) || isBlockCode(c, stopAt)) return c; return null; };
+    const findRowAnc = (node, stopAt) => { for (let c = isEl(node) ? node : peOf(node); c && c !== stopAt; c = peOf(c)) if (tagOf(c) === 'TR') return c; return null; };
 
     const flushAllStreamArtifacts = (immediate = true) => {
-      scannedNodes = new WeakSet();
-      seenBlocks = new WeakSet();
+      scannedNodes = new WeakSet(); seenBlocks = new WeakSet();
       const force = immediate || !canStreamMotion() || isDestroyed();
-      if (force) {
-        clearHighlightFade();
-        if (sweepTimer) {
-          CT(sweepTimer);
-          sweepTimer = 0;
-        }
-      }
-      runGuardedMut(() => {
+      if (force) { clearHighlightFade(); sweepTimer = cT(sweepTimer); }
+      guardMut(() => {
         const d = docOf();
         if (force) {
-          for (const [el, map] of expirableClasses.entries()) {
-            for (const cls of map.keys()) clRm(el, cls);
-          }
+          for (const [el, map] of expirableClasses.entries()) for (const cls of map.keys()) clRm(el, cls);
           expirableClasses.clear();
-          if (d) {
-            for (const cls of ['ag-cs-stream-chunk', 'ag-cs-thought-chunk', 'ag-cs-code-scan']) {
-              for (const el of qsa(d, '.' + cls)) clRm(el, cls);
-            }
-          }
+          if (d) for (const cls of ['ag-cs-stream-chunk', 'ag-cs-thought-chunk', 'ag-cs-code-scan']) for (const el of qsa(d, '.' + cls)) clRm(el, cls);
         }
         if (!d) return;
-        for (const el of qsa(d, '[data-ag-cs-thought-streaming]')) ra(el, 'data-ag-cs-thought-streaming');
+        raAll(d, A_TS);
         if (!isMotionUltra()) {
-          for (const el of qsa(d, '.ag-cs-liftoff-veil')) el.remove();
-          for (const attr of [
-            'data-ag-cs-liftoff-bubble',
-            'data-ag-cs-caustic',
-            'data-ag-cs-fiber-camp',
-            'data-ag-cs-stage-glide',
-            'data-ag-cs-glide-item',
-            'data-ag-cs-sonar',
-          ]) {
-            for (const el of qsa(d, `[${attr}]`)) ra(el, attr);
-          }
+          rmAll(d, '.ag-cs-liftoff-veil');
+          for (const s of 'liftoff-bubble|caustic|fiber-camp|stage-glide|sonar'.split('|')) raAll(d, 'data-ag-cs-' + s);
         }
-        if (!isMotionStandardOrUltra()) {
-          for (const el of qsa(d, '.ag-cs-sidebar-glide-pill')) el.remove();
-        }
+        if (!isMotionStandardOrUltra()) rmAll(d, '.ag-cs-sidebar-glide-pill');
+        if (force || !canGpuMotion()) { clearSwapGuards(); clrAnims(splitAnims); }
       });
     };
 
@@ -1336,35 +1052,21 @@
 
     const findStreamingThoughtBody = (node) => {
       const body = docOf()?.body;
-      let cur = isEl(node) ? node : peOf(node);
-      while (cur && cur !== body) {
-        if (ga(cur, 'data-ag-cs-thought-streaming') === '1') return cur;
-        const tid = ga(cur, 'data-testid');
-        if (
-          tid === 'planner-response-text' ||
-          tid === 'agent-response' ||
-          tid === 'background-task-command' ||
-          tid === 'tool-group-collapsible' ||
-          tid === 'conversation-view' ||
-          tid === 'autoscroll-viewport'
-        ) {
-          return null;
-        }
-        const prev = cur.previousElementSibling;
-        if (prev && ga(prev, 'data-testid') === 'thinking-collapsible-trigger' && ga(prev, 'aria-expanded') === 'true') return cur;
-        cur = peOf(cur);
+      for (let cur = isEl(node) ? node : peOf(node); cur && cur !== body; cur = peOf(cur)) {
+        if (ga(cur, A_TS) === '1') return cur;
+        const tid = ga(cur, A_TID);
+        if (tid === 'agent-response' || TH_STOP.has(tid)) return null;
+        const prev = pes(cur);
+        if (prev && ga(prev, A_TID) === 'thinking-collapsible-trigger' && ga(prev, A_EXP) === 'true') return cur;
       }
       return null;
     };
 
     const markStreamClass = (el, cls, dur = 300) => {
       if (!el?.[K_CL] || clHas(el, cls)) return false;
-      runGuardedMut(() => el[K_CL].add(cls));
+      guardMut(() => el[K_CL].add(cls));
       let map = expirableClasses.get(el);
-      if (!map) {
-        map = new Map();
-        expirableClasses.set(el, map);
-      }
+      if (!map) expirableClasses.set(el, (map = new Map()));
       map.set(cls, Date.now() + dur);
       if (!sweepTimer) sweepTimer = ST(flushExpiredClasses, dur);
       return true;
@@ -1375,17 +1077,14 @@
       let c = 0;
       const walk = (cur) => {
         if (!cur || c >= max || isThoughtIsolatedNode(cur)) return;
-        if (cur.nodeType === 3) {
-          const s = cur.data ?? cur.nodeValue ?? '';
-          textLenMap.set(cur, s.length);
-          if (s.length > 0) {
-            enqueueFadeRange(cur, 0, s.length, now);
-            c++;
-          }
+        if (isTxt(cur)) {
+          const len = txtOf(cur).length;
+          textLenMap.set(cur, len);
+          if (len > 0) { enqueueFadeRange(cur, 0, len, now); c++; }
           return;
         }
-        if (!isEl(cur) || !cur.childNodes) return;
-        for (let i = 0; i < cur.childNodes.length && c < max; i++) walk(cur.childNodes[i]);
+        const cns = isEl(cur) && cnOf(cur);
+        if (cns) for (let i = 0; i < cns.length && c < max; i++) walk(cns[i]);
       };
       walk(node);
     };
@@ -1393,381 +1092,239 @@
     const onStreamMutations = (mutations) => {
       if (isDestroyed() || streamMutating || !canStreamMotion()) return;
       const now = nowOf();
-      let newBlocks = 0;
+      let newBlocks = 0, lEl = null, bEx, bTb, bPr, bIn;
 
       for (const m of mutations) {
         if (!m || isThoughtMutationRecord(m)) continue;
         const target = m.target;
         if (!target || isThoughtIsolatedNode(target)) continue;
         const baseEl = isEl(target) ? target : peOf(target);
-        if (
-          !baseEl ||
-          closestOf(
-            baseEl,
-            '.ag-prism-thought-overlay, .ag-cs-smooth-caret, .ag-cs-crab, .ag-cs-conv-aura-host, [data-testid="agent-input-box"], script, style'
-          )
-        ) {
-          continue;
+        if (!baseEl || getBus()?.isSkipped?.(baseEl)) continue;
+        if (baseEl !== lEl) {
+          lEl = baseEl;
+          bEx = closestOf(baseEl, '.ag-prism-thought-overlay,.ag-cs-smooth-caret,.ag-cs-crab,.ag-cs-conv-aura-host,[data-testid="agent-input-box"],script,style');
+          if (!bEx) {
+            bTb = findStreamingThoughtBody(baseEl);
+            bPr = bTb ? null : closestOf(baseEl, PROSE_SEL);
+            if (bTb && isManagedThoughtPanel(bTb)) bTb = null;
+            bIn = (bTb || bPr) && closestOf(baseEl, '.ag-cs-stream-chunk,.ag-cs-thought-chunk');
+          }
         }
+        if (bEx) continue;
 
         if (m.type === 'characterData') {
-          if (target.nodeType !== 3) continue;
-          const nLen = (target.data ?? target.nodeValue ?? '').length;
-          const pLen = textLenMap.get(target);
+          if (!isTxt(target)) continue;
+          const nLen = txtOf(target).length, pLen = textLenMap.get(target);
           textLenMap.set(target, nLen);
           if (pLen !== undefined ? nLen <= pLen : nLen <= 0 || nLen > 28) continue;
-          const tb = findStreamingThoughtBody(baseEl);
-          if (tb) {
-            if (isManagedThoughtPanel(tb)) continue;
-          } else if (!closestOf(baseEl, PROSE_SEL)) continue;
-          if (pLen !== undefined) enqueueFadeRange(target, pLen, nLen, now);
-          else enqueueFadeRange(target, 0, nLen, now);
+          if (!bTb && !bPr) continue;
+          enqueueFadeRange(target, pLen ?? 0, nLen, now);
           continue;
         }
 
         if (m.type !== 'childList' || !m.addedNodes?.length) continue;
 
-        const inAnimBlock = Boolean(closestOf(baseEl, '.ag-cs-stream-chunk, .ag-cs-thought-chunk'));
-        const thoughtBody = findStreamingThoughtBody(target);
-        if (thoughtBody) {
-          if (isManagedThoughtPanel(thoughtBody)) continue;
-          for (const added of m.addedNodes) {
-            if (isThoughtIsolatedNode(added)) continue;
-            if (added.nodeType === 3) {
-              fadeLeafTexts(added, now, 1);
-            } else if (isEl(added)) {
-              if (inAnimBlock || INLINE_TAGS.has(tagOf(added))) fadeLeafTexts(added, now, 4);
-              else if (!seenBlocks.has(added) && newBlocks < 4) {
-                seenBlocks.add(added);
-                newBlocks++;
-                snapTextLens(added, 12);
-                markStreamClass(added, 'ag-cs-thought-chunk', 290);
-              }
-            }
-          };
+        const eachAdd = (fn) => { for (const a of m.addedNodes) { if (isThoughtIsolatedNode(a)) continue; if (isTxt(a)) fadeLeafTexts(a, now, 1); else if (isEl(a)) fn(a); } };
+        const addBlk = (a, cls, dur) => { if (!seenBlocks.has(a) && newBlocks < 4) { seenBlocks.add(a); newBlocks++; snapTextLens(a, 12); markStreamClass(a, cls, dur); return true; } return false; };
+        if (bTb) {
+          eachAdd((a) => { if (bIn || INLINE_TAGS.has(tagOf(a))) fadeLeafTexts(a, now, 4); else addBlk(a, 'ag-cs-thought-chunk', 290); });
           continue;
         }
-
-        const proseRoot = closestOf(baseEl, PROSE_SEL);
-        if (!proseRoot) continue;
-
-        const codeCtx = insideCodeOrTable(target, proseRoot);
+        if (!bPr) continue;
+        const markCode = (el, lim) => { scannedNodes.add(el); lastCodeAt = now; snapTextLens(el, lim); markStreamClass(el, 'ag-cs-code-scan', 240); };
+        const codeCtx = insideCodeOrTable(target, bPr);
         if (codeCtx) {
-          if (TABLE_TAGS.has(tagOf(codeCtx))) {
-            for (const added of m.addedNodes) {
-              if (added.nodeType === 3) {
-                fadeLeafTexts(added, now, 1);
-                continue;
-              }
-              if (!isEl(added)) continue;
-              const tr = tagOf(added) === 'TR' ? added : findRowAnc(added, proseRoot) || findRowAnc(codeCtx, proseRoot);
-              if (tr && !scannedNodes.has(tr) && now - lastCodeAt >= STREAM_BATCH_MS) {
-                scannedNodes.add(tr);
-                lastCodeAt = now;
-                snapTextLens(tr, 12);
-                markStreamClass(tr, 'ag-cs-code-scan', 240);
-              } else fadeLeafTexts(added, now, 3);
+          const isTbl = TABLE_TAGS.has(tagOf(codeCtx));
+          eachAdd((a) => {
+            if (isTbl) {
+              const tr = tagOf(a) === 'TR' ? a : findRowAnc(a, bPr) || findRowAnc(codeCtx, bPr);
+              if (tr && !scannedNodes.has(tr) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(tr, 12);
+              else fadeLeafTexts(a, now, 3);
+            } else if (tagOf(a) === 'PRE' || clHas(a, 'code-block')) { if (!scannedNodes.has(a)) markCode(a, 16); }
+            else {
+              const ln = clHas(a, 'code-line') ? a : closestOf(a, '.code-line') || a;
+              if (ln && ln !== bPr && tagOf(ln) !== 'PRE' && !clHas(ln, 'code-block') && !scannedNodes.has(ln) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(ln, 8);
+              else fadeLeafTexts(a, now, 3);
             }
-            continue;
-          }
-
-          for (const added of m.addedNodes) {
-            if (added.nodeType === 3) {
-              fadeLeafTexts(added, now, 1);
-              continue;
-            }
-            if (!isEl(added)) continue;
-            if (tagOf(added) === 'PRE' || clHas(added, 'code-block')) {
-              if (!scannedNodes.has(added)) {
-                scannedNodes.add(added);
-                lastCodeAt = now;
-                snapTextLens(added, 16);
-                markStreamClass(added, 'ag-cs-code-scan', 240);
-              }
-              continue;
-            }
-            const lineEl = clHas(added, 'code-line') ? added : closestOf(added, '.code-line') || added;
-            if (
-              lineEl &&
-              lineEl !== proseRoot &&
-              tagOf(lineEl) !== 'PRE' &&
-              !clHas(lineEl, 'code-block') &&
-              !scannedNodes.has(lineEl) &&
-              now - lastCodeAt >= STREAM_BATCH_MS
-            ) {
-              scannedNodes.add(lineEl);
-              lastCodeAt = now;
-              snapTextLens(lineEl, 8);
-              markStreamClass(lineEl, 'ag-cs-code-scan', 240);
-            } else fadeLeafTexts(added, now, 3);
-          }
+          });
           continue;
         }
-
-        for (const added of m.addedNodes) {
-          if (added.nodeType === 3) {
-            fadeLeafTexts(added, now, 1);
-            continue;
-          }
-          if (!isEl(added)) continue;
-          const tag = tagOf(added);
-          const isCodeOrTbl =
-            tag === 'PRE' ||
-            tag === 'TABLE' ||
-            clHas(added, 'code-block') ||
-            clHas(added, 'md-table-host') ||
-            clHas(added, 'md-table-frame') ||
-            Boolean(qs(added, 'pre, table, .code-block, .md-table-frame'));
-          if (isCodeOrTbl) {
-            if (!scannedNodes.has(added) && now - lastCodeAt >= STREAM_BATCH_MS) {
-              scannedNodes.add(added);
-              lastCodeAt = now;
-              snapTextLens(added, 16);
-              markStreamClass(added, 'ag-cs-code-scan', 240);
-            }
-          } else if (inAnimBlock || (INLINE_TAGS.has(tag) && baseEl !== proseRoot)) {
-            fadeLeafTexts(added, now, 4);
-          } else if (!seenBlocks.has(added) && newBlocks < 4) {
-            seenBlocks.add(added);
-            newBlocks++;
-            snapTextLens(added, 12);
-            markStreamClass(added, 'ag-cs-stream-chunk', 310);
-          } else {
-            fadeLeafTexts(added, now, 4);
-          }
-        }
-      }
-    };
-
-    const syncDualStreamEngine = () => {
-      const active = canStreamMotion() && isConvRunning();
-      const views = active ? findFormalConvViews() : [];
-      if (!active || views.length === 0) {
-        if (streamObs) {
-          try {
-            streamObs.disconnect();
-          } catch {}
-          streamRoots.clear();
-        }
-        flushAllStreamArtifacts(!canStreamMotion());
-        return;
-      }
-
-      const trigByView = [];
-      for (let v = 0; v < views.length; v++) {
-        const conv = views[v];
-        const triggers = qsa(conv, '[data-testid="thinking-collapsible-trigger"]');
-        trigByView.push([conv, triggers]);
-        for (let i = 0; i < triggers.length; i++) {
-          const trig = triggers[i];
-          const bodyDiv = trig.nextElementSibling;
-          if (!bodyDiv || tagOf(bodyDiv) !== 'DIV') continue;
-          const streaming =
-            ga(trig, 'aria-expanded') === 'true' &&
-            isStreamingThoughtTrigger(trig, i === triggers.length - 1);
-          if (streaming) setAttrIfChanged(bodyDiv, 'data-ag-cs-thought-streaming', '1');
-          else if (ha(bodyDiv, 'data-ag-cs-thought-streaming')) ra(bodyDiv, 'data-ag-cs-thought-streaming');
-        }
-      }
-
-      if (!streamObs && typeof MutationObserver === 'function') streamObs = new MutationObserver(onStreamMutations);
-      if (streamObs) {
-        let changed = streamRoots.size !== views.length;
-        if (!changed) {
-          for (let v = 0; v < views.length; v++) {
-            if (!streamRoots.has(views[v])) { changed = true; break; }
-          }
-        }
-        if (changed) {
-          try {
-            streamObs.disconnect();
-            streamRoots.clear();
-            for (let v = 0; v < trigByView.length; v++) {
-              const [conv, triggers] = trigByView[v];
-              const resps = qsa(conv, PROSE_SEL);
-              if (resps.length > 0) snapTextLens(resps[resps.length - 1], 24);
-              if (triggers.length > 0) {
-                const lb = triggers[triggers.length - 1]?.nextElementSibling;
-                if (lb && !isManagedThoughtPanel(lb)) snapTextLens(lb, 16);
-              }
-              streamObs.observe(conv, { childList: true, characterData: true, subtree: true });
-              streamRoots.add(conv);
-            }
-          } catch {}
-        }
-      }
-    };
-
-    const isFreshTriggerOrigin = (trig) => {
-      if (!trig || !isFin(trig.at)) return false;
-      const age = nowOf() - trig.at;
-      return age >= 0 && age <= 900;
-    };
-
-    const resolveTriggerOriginCoords = (trig) => {
-      if (!isFreshTriggerOrigin(trig)) return null;
-      if (trig.el && !trig._measured) {
-        trig._measured = true;
-        if (trig.el.isConnected !== false) {
-          const r = rectOf(trig.el);
-          if (r && r.width > 0 && r.height > 0) {
-            trig.x = r.left + r.width / 2;
-            trig.y = r.top + r.height / 2;
-          }
-        }
-        trig.el = null;
-      }
-      return isFin(trig.x) && isFin(trig.y) ? trig : null;
-    };
-
-    const measureNewLensOverlays = () => {
-      const d = docOf();
-      if (!isMotionStandardOrUltra() || !d) return [];
-      const cands = new Set([
-        ...qsa(d, '.agy-overlay, .agy-fastpick, [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"]'),
-      ]);
-      for (const el of qsa(d, '[data-testid="overview-panel"]')) {
-        const p = peOf(el);
-        if (p && tagOf(p) === 'DIV') cands.add(p);
-      }
-      const freshNew = [];
-      for (const ov of cands) {
-        if (!ha(ov, 'data-hover-card-popup') && !seenOverlays.has(ov)) freshNew.push(ov);
-      }
-      if (freshNew.length === 0) return [];
-      // 仅在真有新浮层弹出时才懒测距点击源，消除普通正文点击时的同步回流
-      const trig = resolveTriggerOriginCoords(heroState.lastTriggerOrigin);
-      const out = [];
-      for (const ov of freshNew) {
-        out.push({ ov, rect: trig ? rectOf(ov) : null });
-      }
-      return out;
-    };
-
-    const syncLensOverlayOrigins = (measuredOverlays) => {
-      const d = docOf();
-      if (!d) return;
-      for (const el of qsa(d, '[data-testid="overview-panel"]')) {
-        const p = peOf(el);
-        if (p && tagOf(p) === 'DIV') {
-          setAttrIfChanged(p, 'data-ag-cs-overview-shell', '1');
-          setAttrIfChanged(p, 'data-ag-cs-prism-box', '1');
-          setAttrIfChanged(p, 'data-ag-cs-prism-mirror', '1');
-        }
-      }
-      if (!isMotionStandardOrUltra()) return;
-      const list = measuredOverlays || measureNewLensOverlays();
-      if (!list.length) return;
-      const trig = resolveTriggerOriginCoords(heroState.lastTriggerOrigin);
-      for (const { ov, rect: r } of list) {
-        if (seenOverlays.has(ov)) continue;
-        if (trig && r && (r.width <= 0 || r.height <= 0)) continue;
-        seenOverlays.add(ov);
-        if (trig && r && r.width > 0 && r.height > 0) {
-          setProp(ov, '--ag-origin-x', `${Math.round(Math.max(-40, Math.min(r.width + 40, trig.x - r.left)))}px`);
-          setProp(ov, '--ag-origin-y', `${Math.round(Math.max(-40, Math.min(r.height + 40, trig.y - r.top)))}px`);
-        }
-        let idx = 0;
-        for (const item of qsa(ov, '[role="option"], [role="menuitem"], [data-testid]')) {
-          const role = ga(item, 'role');
-          const tid = ga(item, 'data-testid') || '';
-          if (
-            role === 'option' ||
-            role === 'menuitem' ||
-            tid.startsWith('overview-panel-row-') ||
-            tid === 'subagent-node' ||
-            tid === 'artifact-row'
-          ) {
-            setProp(item, '--ag-row-i', String(idx++));
-            setAttrIfChanged(item, 'data-ag-row-stagger', '1');
-            if (idx >= 12) break;
-          }
-        }
-      }
-    };
-
-    const scheduleDeferredConvEntry = (fn, delayMs = 65, frame2Fn = null) => {
-      const seq = ++convEntrySeq;
-      if (convEntryTimer) CT(convEntryTimer);
-      if (convEntryRaf) {
-        cAF(convEntryRaf);
-        convEntryRaf = 0;
-      }
-      convEntryTimer = ST(() => {
-        convEntryTimer = 0;
-        if (isDestroyed() || seq !== convEntrySeq) return;
-        const cont = fn();
-        if (cont !== false && seq === convEntrySeq && typeof frame2Fn === 'function') {
-          convEntryRaf = rAF(() => {
-            convEntryRaf = 0;
-            if (!isDestroyed() && seq === convEntrySeq) frame2Fn();
-          });
-        }
-      }, delayMs);
-    };
-
-    const disconnectStreamObserver = () => {
-      if (streamObs) {
-        try {
-          streamObs.disconnect();
-        } catch {}
-        streamObs = null;
-        streamRoots.clear();
-      }
-      flushAllStreamArtifacts(true);
-    };
-
-    return {
-      heroState,
-      scheduleTransient,
-      clearTransientTimers,
-      cancelDeferredHydration,
-      enqueueDeferredIcons,
-      syncThinkingSparks,
-      clearWorkedForAutoUnfoldAttrs,
-      syncWorkedForAutoUnfold,
-      scheduleWorkedForClickSync,
-      findFormalConvView,
-      findFormalConvViews,
-      sampleHomeComposerRect,
-      triggerHomeLiftoffRippleBurst,
-      triggerHeroDFiberPulse,
-      triggerHeroESonar,
-      isSidebarRowRunning,
-      lockSidebarRowRunningOnPointerDown,
-      stampSidebarRowRunningImmediate,
-      measureSidebarSelectionSnapshot,
-      syncSidebarSelectionGlide,
-      measureVisibleChangedHeaders,
-      syncHeaderOpenStates,
-      syncHeroCCaustics,
-      syncHeroRouteChoreography,
-      flushAllStreamArtifacts,
-      onStreamMutations,
-      syncDualStreamEngine,
-      disconnectStreamObserver,
-      measureNewLensOverlays,
-      syncLensOverlayOrigins,
-      scheduleDeferredConvEntry,
-      suppressEntryMotion(ms) {
-        suppressEntryMotionUntil = M.max(suppressEntryMotionUntil, nowOf() + M.max(120, Number(ms) || 900));
-        liftoffBubbleUntil = 0;
-        const d = docOf();
-        if (d) for (const n of qsa(d, '.ag-cs-liftoff-veil,.ag-cs-sidebar-glide-pill')) n.remove();
-      },
-      isEntryMotionSuppressed: () => suppressEntryMotionUntil > nowOf(),
-      isStreamMutating: () => streamMutating,
-      hasStreamObserver: () => !!(streamObs && streamRoots.size > 0),
-      stepHighlightFade,
-      clearHighlightFade,
-      getHighlightFadeState: () => ({
-        activeCount: fadeItems.length,
-        rafActive: !!(fadeRaf || fadeTimer),
-        buckets: hlBuckets ? hlBuckets.map((h) => h.size ?? 0) : [],
-      }),
-    };
-  };
-
+        eachAdd((a) => {
+          const tag = tagOf(a);
+          if (tag === 'PRE' || tag === 'TABLE' || clHas(a, 'code-block') || clHas(a, 'md-table-host') || clHas(a, 'md-table-frame') || qs(a, 'pre, table, .code-block, .md-table-frame')) {
+            if (!scannedNodes.has(a) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(a, 16);
+          } else if (bIn || (INLINE_TAGS.has(tag) && baseEl !== bPr) || !addBlk(a, 'ag-cs-stream-chunk', 310)) fadeLeafTexts(a, now, 4);
+        });
+}
+};
+const syncStreamActiveAttr = (on) => {
+const h = deOf();
+if (h && isF(on ? h.setAttribute : h.removeAttribute)) tA(h, 'data-ag-cs-stream-active', on);
+T(() => getBus()?.setStreaming?.(on));
+};
+const syncDualStreamEngine = () => {
+const running = isConvRunning(true), views = running ? findFormalConvViews() : [];
+syncStreamActiveAttr(running && views.length > 0);
+if (!(canStreamMotion() && running) || !views.length) {
+if (streamObs) { T(() => streamObs.disconnect()); streamRoots.clear(); }
+getBus()?.cancelGroup?.('conv:stream');
+return flushAllStreamArtifacts(!canStreamMotion());
+}
+const trigByView = [];
+for (const conv of views) {
+const triggers = qsa(conv, S_TKT);
+trigByView.push([conv, triggers]);
+for (let i = 0; i < triggers.length; i++) {
+const trig = triggers[i], bodyDiv = nes(trig);
+if (!bodyDiv || tagOf(bodyDiv) !== 'DIV') continue;
+tA(bodyDiv, A_TS, ga(trig, A_EXP) === 'true' && isStreamingThoughtTrigger(trig, i === triggers.length - 1));
+}
+}
+if (!streamObs && typeof MutationObserver === 'function') streamObs = new MutationObserver(onStreamMutations);
+if (streamObs && (streamRoots.size !== views.length || views.some((v) => !streamRoots.has(v)))) {
+T(() => {
+streamObs.disconnect(); streamRoots.clear();
+for (const [conv, triggers] of trigByView) {
+const resps = qsa(conv, PROSE_SEL), lb = nes(triggers[triggers.length - 1]);
+if (resps.length) snapTextLens(resps[resps.length - 1], 24);
+if (lb && !isManagedThoughtPanel(lb)) snapTextLens(lb, 16);
+streamObs.observe(conv, { childList: true, characterData: true, subtree: true });
+streamRoots.add(conv);
+}
+});
+}
+};
+const resolveTriggerOriginCoords = (trig) => {
+const age = trig && isFin(trig.at) ? nowOf() - trig.at : -1;
+if (age < 0 || age > 900) return null;
+if (trig.el && !trig._measured) {
+trig._measured = true;
+const r = trig.el.isConnected !== false ? rectOf(trig.el) : null;
+if (r && r.width > 0 && r.height > 0) { trig.x = r.left + r.width / 2; trig.y = r.top + r.height / 2; }
+trig.el = null;
+}
+return isFin(trig.x) && isFin(trig.y) ? trig : null;
+};
+const measureNewLensOverlays = () => {
+const d = docOf();
+if (!isMotionStandardOrUltra() || !d) return [];
+const cands = new Set([...qsa(d, '.agy-overlay, .agy-fastpick, [data-testid="context-menu-popup"], [data-testid="context-menu-submenu-popup"]')]);
+for (const el of qsa(d, S_OVP)) { const p = peOf(el); if (p && tagOf(p) === 'DIV') cands.add(p); }
+const freshNew = [], bus = getBus();
+for (const ov of cands) if (!ha(ov, 'data-hover-card-popup') && !seenOverlays.has(ov) && !bus?.isSkipped?.(ov)) freshNew.push(ov);
+if (!freshNew.length) return [];
+const trig = resolveTriggerOriginCoords(heroState.lastTriggerOrigin);
+return freshNew.map((ov) => ({ ov, rect: trig ? rectOf(ov) : null }));
+};
+const applyLensOverlays = (list) => {
+if (!list?.length) return;
+const trig = resolveTriggerOriginCoords(heroState.lastTriggerOrigin);
+for (const { ov, rect: r } of list) {
+if (seenOverlays.has(ov) || (trig && r && (r.width <= 0 || r.height <= 0))) continue;
+seenOverlays.add(ov);
+if (trig && r && r.width > 0 && r.height > 0) {
+setProp(ov, '--ag-origin-x', `${M.round(M.max(-40, M.min(r.width + 40, trig.x - r.left)))}px`);
+setProp(ov, '--ag-origin-y', `${M.round(M.max(-40, M.min(r.height + 40, trig.y - r.top)))}px`);
+}
+let idx = 0;
+for (const item of qsa(ov, '[role="option"], [role="menuitem"], [data-testid]')) {
+const role = ga(item, 'role'), tid = ga(item, A_TID) || '';
+if (role === 'option' || role === 'menuitem' || tid.startsWith('overview-panel-row-') || tid === 'subagent-node' || tid === 'artifact-row') {
+setProp(item, '--ag-row-i', String(idx++));
+setAttrIfChanged(item, 'data-ag-row-stagger', '1');
+if (idx >= 12) break;
+}
+}
+}
+};
+const syncLensOverlayOrigins = (measuredOverlays) => {
+const d = docOf();
+if (!d) return;
+for (const el of qsa(d, S_OVP)) {
+const p = peOf(el);
+if (p && tagOf(p) === 'DIV') { setAttrIfChanged(p, 'data-ag-cs-overview-shell', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-box', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-mirror', '1'); }
+}
+if (!isMotionStandardOrUltra()) return;
+if (measuredOverlays) return applyLensOverlays(measuredOverlays);
+const bus = getBus();
+if (bus?.measure && bus?.mutate) {
+let mList = null;
+bus.measure('sc:lens-r', () => { mList = measureNewLensOverlays(); });
+bus.mutate('sc:lens-w', () => { if (!isDestroyed() && mList?.length) guardMut(() => applyLensOverlays(mList)); });
+return;
+}
+applyLensOverlays(measureNewLensOverlays());
+};
+const scheduleDeferredConvEntry = (fn, delayMs = 65, frame2Fn = null) => {
+const seq = ++convEntrySeq;
+convEntryTimer = cT(convEntryTimer); convEntryRaf = cAF(convEntryRaf);
+convEntryTimer = ST(() => {
+convEntryTimer = 0;
+if (isDestroyed() || seq !== convEntrySeq) return;
+if (fn() !== false && seq === convEntrySeq && isF(frame2Fn)) convEntryRaf = rAF(() => { convEntryRaf = 0; if (!isDestroyed() && seq === convEntrySeq) frame2Fn(); });
+}, delayMs);
+};
+const disconnectStreamObserver = () => {
+syncStreamActiveAttr(false);
+if (streamObs) { T(() => streamObs.disconnect()); streamObs = null; streamRoots.clear(); }
+flushAllStreamArtifacts(true);
+};
+return {
+heroState,
+scheduleTransient,
+clearTransientTimers,
+cancelDeferredHydration,
+enqueueDeferredIcons,
+syncThinkingSparks,
+clearWorkedForAutoUnfoldAttrs,
+syncWorkedForAutoUnfold,
+scheduleWorkedForClickSync,
+armConvEntryBottomPin,
+isConvEntryPinActive,
+findFormalConvView,
+findFormalConvViews,
+sampleHomeComposerRect,
+triggerHomeLiftoffRippleBurst,
+triggerHeroDFiberPulse,
+triggerHeroESonar,
+isSidebarRowRunning,
+lockSidebarRowRunningOnPointerDown,
+stampSidebarRowRunningImmediate,
+prepareConvPressDip,
+prepareConvSwitchExit,
+triggerSplitTransition,
+triggerSendLaunch,
+measureSidebarSelectionSnapshot,
+syncSidebarSelectionGlide,
+measureVisibleChangedHeaders,
+syncHeaderOpenStates,
+syncHeroCCaustics,
+syncHeroRouteChoreography,
+flushAllStreamArtifacts,
+onStreamMutations,
+syncDualStreamEngine,
+disconnectStreamObserver,
+measureNewLensOverlays,
+syncLensOverlayOrigins,
+scheduleDeferredConvEntry,
+suppressEntryMotion(ms) {
+suppressEntryMotionUntil = M.max(suppressEntryMotionUntil, nowOf() + M.max(120, Number(ms) || 900));
+liftoffBubbleUntil = sentBubbleUntil = 0;
+const d = docOf();
+rmAll(d, '.ag-cs-liftoff-veil,.ag-cs-sidebar-glide-pill'); convSwapSeq++; clearSwapGuards(); clrAnims(splitAnims);
+},
+isEntryMotionSuppressed: () => suppressEntryMotionUntil > nowOf(),
+isStreamMutating: () => streamMutating,
+hasStreamObserver: () => !!(streamObs && streamRoots.size > 0),
+stepHighlightFade,
+clearHighlightFade,
+getHighlightFadeState: () => ({
+activeCount: fadeItems.length,
+rafActive: !!(fadeRaf || fadeTimer),
+buckets: hlBuckets ? hlBuckets.map((h) => h.size ?? 0) : [],
+}),
+};
+};
   const api = { STREAM_BATCH_MS, STREAM_FADE_MS, SIDEBAR_RUN_HOLD_MS, HIGHLIGHT_NAMES, createStreamChoreographyController };
   if (typeof module === 'object' && module.exports) module.exports = api;
   G.__agPrismStreamChoreography = api;

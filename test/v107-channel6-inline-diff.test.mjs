@@ -262,6 +262,7 @@ test('Channel 6 inline-diff standalone compilation, idempotent mount, missing-fi
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-ch6-missing-'));
   try {
     fs.copyFileSync(path.join(ROOT, 'cdp.js'), path.join(tmpDir, 'cdp.js'));
+    fs.cpSync(path.join(ROOT, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'config.example.json'), path.join(tmpDir, 'config.example.json'));
     const isolatedCdp = require(path.join(tmpDir, 'cdp.js'));
     assert.equal(isolatedCdp.buildInlineDiffInjectExpression(isolatedCdp.DEFAULT_CONFIG), '');
@@ -282,6 +283,7 @@ test('Channel 6 participates in 6-Channel .bundle-cache.json with SHA-256 invali
 
     fs.mkdirSync(clientDir, { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'cdp.js'), path.join(tmpDir, 'cdp.js'));
+    fs.cpSync(path.join(ROOT, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'config.example.json'), path.join(tmpDir, 'config.example.json'));
     fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), clientPath);
 
@@ -312,7 +314,10 @@ test('Channel 6 participates in 6-Channel .bundle-cache.json with SHA-256 invali
     // Same-length, same-mtime 1-byte edit invalidates via SHA-256
     const st = fs.statSync(clientPath);
     const src = fs.readFileSync(clientPath, 'utf8');
-    const mutated = src.replace("const INLINE_DIFF_STYLE_ID = 'ag-prism-inline-diff-css'", "const INLINE_DIFF_STYLE_ID = 'ag-prism-inline-diff-cs2'");
+    const mutated = src.replace(
+      /(const INLINE_DIFF_STYLE_ID\s*=\s*')ag-prism-inline-diff-css(')/,
+      '$1ag-prism-inline-diff-cs2$2'
+    );
     assert.notEqual(mutated, src, 'Expected target string in inline-diff-client.js');
     assert.equal(Buffer.byteLength(mutated, 'utf8'), Buffer.byteLength(src, 'utf8'));
     fs.writeFileSync(clientPath, mutated, 'utf8');
@@ -373,4 +378,99 @@ test('Channel 1 size budget, Channel 6 XSS/CSS hygiene, A3 attrs, and C#/Swift C
   assert.ok(csCdp.includes('BuildInlineDiffExpression') && csCdp.includes('InlineDiffRemoveExpression'));
   assert.ok(swiftCdp.includes('buildInlineDiffExpression') && swiftCdp.includes('inlineDiffRemoveExpression'));
   assert.ok(csCdp.includes('__agPrismInlineDiff?.destroy?.()') && swiftCdp.includes('__agPrismInlineDiff?.destroy?.()'));
+});
+
+test('PR #198 regression: single overlay scrollbar, 3.5px horizontal thumb, 0 smooth drag lag, bleed-contain fit, and clean L-line hunk anchors', () => {
+  const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const diffCss = inlineDiffMod.INLINE_DIFF_CSS;
+
+  // 1) Eliminates duplicate native scrollbars under html.overlay-scrollbars (no scrollbar-width:thin or scrollbar-color)
+  assert.equal(diffCss.includes('scrollbar-width:thin'), false, 'INLINE_DIFF_CSS must omit scrollbar-width:thin');
+  assert.equal(diffCss.includes('scrollbar-color:'), false, 'INLINE_DIFF_CSS must omit scrollbar-color');
+  assert.ok(
+    diffCss.includes('&.overlay-scrollbars .ag-cs-inline-diff-body::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important;}'),
+    'INLINE_DIFF_CSS must hide native webkit scrollbars under html.overlay-scrollbars without setting scrollbar-width:none'
+  );
+
+  // 2) Eliminates 28px tall horizontal scrollbar thumb bar in style.css
+  const sharedThumbLine = styleCss
+    .split('\n')
+    .find((l) => l.includes('[data-testid="horizontal-scrollbar-thumb"]') && l.includes('border-radius:999px!important')) || '';
+  assert.ok(sharedThumbLine, 'style.css must style shared overlay/vertical/horizontal scrollbar thumbs');
+  assert.equal(sharedThumbLine.includes('min-height:28px'), false, 'Shared scrollbar thumb rule must NOT force min-height:28px onto horizontal thumbs');
+  assert.ok(
+    styleCss.includes('& :is([data-testid="horizontal-scrollbar-thumb"],[data-orientation="horizontal"] [data-testid="overlay-scrollbar-thumb"]){min-width:28px;height:3.5px!important}'),
+    'style.css must cap horizontal scrollbar thumb to min-width:28px and resting height:3.5px'
+  );
+  assert.ok(
+    styleCss.includes('& [data-testid="overlay-scrollbar"][data-orientation="horizontal"]{height:9px!important;&:is(:hover,[data-hovered="true"],[data-dragging="true"],[data-expanded="true"]) [data-testid="overlay-scrollbar-thumb"]{height:4.5px!important;opacity:.95!important;background:var(--_s9)!important}}'),
+    'style.css must expand horizontal overlay scrollbar thumb cleanly to 4.5px on hover/drag/expand'
+  );
+
+  // 3) Eliminates scroll-behavior:smooth drag lag in CSS
+  assert.equal(diffCss.includes('scroll-behavior:smooth'), false, 'INLINE_DIFF_CSS must omit CSS scroll-behavior:smooth to prevent thumb-drag lag');
+
+  // 4) .bleed-contain height fit, outer box right-gutter stagger, chip right padding, and decoupled blur-p
+  assert.ok(diffCss.includes('max-height:320px;'), 'Default inline-diff body max-height must be 320px');
+  assert.ok(
+    diffCss.includes('& .bleed-contain .ag-cs-inline-diff-box:not([data-ag-diff-expanded="1"]) .ag-cs-inline-diff-body{max-height:270px}'),
+    'Unexpanded inline-diff inside .bleed-contain must cap body height at 270px so horizontal scrollbar stays visible'
+  );
+  assert.ok(
+    diffCss.includes('[data-testid="autoscroll-viewport"] .bleed-contain .ag-cs-inline-diff-box{padding-right:10px !important;}') &&
+      diffCss.includes('[data-testid="autoscroll-viewport"] .bleed-contain .overflow-y-auto .ag-cs-inline-diff-box{padding-right:8px !important;}') &&
+      diffCss.includes('[data-testid="autoscroll-viewport"] .bleed-contain .ag-cs-inline-diff-body{overscroll-behavior-y:auto !important;}'),
+    'Nested .bleed-contain right stagger must sit on outer .ag-cs-inline-diff-box (zero 14px inner body gap)'
+  );
+  assert.ok(diffCss.includes('padding:0 2px 0 0 !important;'), 'File chip must reserve 2px right padding to avoid last-glyph clipping');
+  assert.equal(diffCss.includes('.ag-cs-inline-diff-gap-rule'), false, 'Fake horizontal gap-rule line must be removed');
+  assert.ok(diffCss.includes('.ag-cs-inline-diff-hdr-txt{'), 'Clean L-line hunk header style must exist');
+  assert.equal(diffCss.includes('data-ag-cs-win-blur'), false, 'INLINE_DIFF_CSS must decouple pause rule onto data-ag-cs-blur-p="1"');
+  assert.ok(
+    diffCss.includes('html[data-ag-cs-style][data-ag-cs-blur-p="1"] .ag-cs-inline-diff-loading::before{animation-play-state:paused !important;}'),
+    'INLINE_DIFF_CSS loading bar pause must bind to decoupled data-ag-cs-blur-p="1"'
+  );
+  assert.equal(diffCss.replace(/\[[^\]]*\*[^\]]*\]/g, '').includes('*'), false, 'INLINE_DIFF_CSS must contain 0 universal * selectors');
+
+  // 5) Runtime DOM hunk separator renders clean L<line> anchor (and optional context), zero fake '...' or bullet
+  const env = createDomSandbox();
+  const client = inlineDiffMod.createInlineDiffClient({ win: env.sandbox, doc: env.doc, getLang: () => 'en' });
+  try {
+    const col = env.makeNode('div', { class: 'flex flex-col' });
+    const row = env.makeNode('div', { class: 'group flex w-full', 'data-testid': 'tool-call-row' });
+    const badge = env.makeNode('span', {
+      'data-testid': 'diff-line-count',
+      'data-ag-diff-json': JSON.stringify({
+        file: 'demo.js',
+        additions: 2,
+        deletions: 1,
+        lines: [
+          { kind: 'hunk', ln: '', sign: '@@', text: '@@ -10,2 +10,3 @@' },
+          { kind: 'add', ln: '10', sign: '+', text: 'const x = 1;' },
+          { kind: 'hunk', ln: '', sign: '@@', text: '@@ -120,2 +122,3 @@ function init()' },
+          { kind: 'del', ln: '120', sign: '-', text: 'const oldVal = 0;' },
+          { kind: 'add', ln: '122', sign: '+', text: 'const newVal = 1;' },
+        ],
+      }),
+    });
+    badge.textContent = '+2 -1';
+    row.appendChild(badge);
+    col.appendChild(row);
+    env.body.appendChild(col);
+
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    const box = col.querySelector('.ag-cs-inline-diff-box');
+    assert.ok(box, 'Diff box must mount');
+    const hunks = box.querySelectorAll('.is-hunk');
+    assert.equal(hunks.length, 1, 'Leading hunk omitted; only inter-hunk separator rendered');
+    assert.equal(hunks[0].textContent, 'L122  function init()', 'Inter-hunk gap must render clean L122 anchor + context');
+    assert.equal(hunks[0].querySelector('.ag-cs-inline-diff-ln')?.textContent, '', 'Hunk gutter cell must not render fake ellipsis');
+    assert.equal(box.querySelector('.ag-cs-inline-diff-gap-rule'), null, 'No fake .ag-cs-inline-diff-gap-rule element may be rendered');
+  } finally {
+    client.destroy();
+  }
+
+  // 6) Channel 6 compiled & source byte budgets
+  const ch6Bytes = Buffer.byteLength(cdp.buildInlineDiffInjectExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true }), 'utf8');
+  assert.ok(ch6Bytes > 0 && ch6Bytes <= 57344, `Channel 6 compiled size ${ch6Bytes} B exceeds 57,344 B budget`);
 });

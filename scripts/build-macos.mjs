@@ -13,6 +13,8 @@ import {
   resolveActiveConfigFile,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
+  createInstallManifestPayload,
+  INSTALL_MANIFEST_FILENAME,
   renderPrismIconPng,
   buildIcns,
 } from './build-common.mjs';
@@ -31,7 +33,7 @@ function escapeXml(str) {
 function generateInfoPlist(version = cdp.PLUGIN_VERSION) {
   const safeShortVersion = escapeXml(version);
   const numericMatch = String(version).match(/^\d+(?:\.\d+){0,2}/);
-  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.0.8.3');
+  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.0.9.2');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -179,6 +181,9 @@ function buildMacosApp({
   try {
     const commonMiniJson = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'MiniJson.swift');
     const commonCdpClient = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift');
+    const commonLaunchGuard = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'LaunchGuard.swift');
+    const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'RuntimeChannels.swift');
+    const commonInstallManifest = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'InstallManifest.swift');
     const watcherMain = path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift');
     const setupMain = path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift');
 
@@ -187,7 +192,8 @@ function buildMacosApp({
       swiftc,
       lipo,
       sdkPath,
-      sources: [commonMiniJson, commonCdpClient, watcherMain],
+      sources: [commonMiniJson, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, watcherMain],
+      frameworks: ['AppKit'],
       outputPath: watcherOut,
       stageDir,
       name: 'watcher',
@@ -198,7 +204,7 @@ function buildMacosApp({
       swiftc,
       lipo,
       sdkPath,
-      sources: [commonMiniJson, commonCdpClient, setupMain],
+      sources: [commonMiniJson, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, commonInstallManifest, setupMain],
       frameworks: ['Cocoa'],
       outputPath: setupOut,
       stageDir,
@@ -228,7 +234,7 @@ function buildMacosApp({
     const manifestJson = JSON.stringify(manifest, null, 2) + '\n';
     const activeConfigFile = resolveActiveConfigFile(configPath);
 
-    const payloadEntries = [
+    const topEntries = [
       { name: 'manifest.json', data: Buffer.from(manifestJson, 'utf8') },
       { name: 'style.css', data: Buffer.from(cdp.readCss(), 'utf8') },
       { name: 'config.json', data: fs.readFileSync(activeConfigFile) },
@@ -238,7 +244,18 @@ function buildMacosApp({
         data: Buffer.from(cdp.prepareRuntimePart(part, fs.readFileSync(path.join(ROOT_DIR, part), 'utf8')), 'utf8'),
       })),
       ...collectOptionalOmniTopEntries(),
-      ...collectNativePluginEntries(activeConfigFile),
+    ];
+    const nativeEntries = collectNativePluginEntries(activeConfigFile);
+    const installManifestPayload = createInstallManifestPayload({
+      version,
+      installEntries: topEntries,
+      pluginEntries: nativeEntries,
+    });
+    const payloadEntries = [
+      ...topEntries,
+      { name: INSTALL_MANIFEST_FILENAME, data: installManifestPayload.buffer },
+      ...nativeEntries,
+      { name: `native-plugin/${INSTALL_MANIFEST_FILENAME}`, data: installManifestPayload.buffer },
     ];
 
     for (const entry of payloadEntries) {

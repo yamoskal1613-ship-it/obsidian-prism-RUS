@@ -451,7 +451,7 @@ test('Issue #36 Branch D: next user message after /compact seamlessly switches b
     },
   });
 
-  assert.equal(afterNextMsg.context.usedTokens, 34560, 'New chatStartMetadata after /compact must replace post-compaction estimate immediately');
+  assert.equal(afterNextMsg.context.usedTokens, 40400, 'New chatStartMetadata after /compact must replace post-compaction estimate immediately (calibrated with 40.4k usage)');
   assert.equal(afterNextMsg.context.maxTokens, 512000);
   assert.equal(afterNextMsg.context.sampledAt, tNextIn);
   assert.equal(afterNextMsg.context.compacted, undefined);
@@ -956,7 +956,7 @@ test('Red-team R2 regression: proto3 zero-value startStepIndex=0 / checkpointInd
   };
 
   const m = trajectoryMetrics(response);
-  assert.equal(m.context.usedTokens, 420000, 'Historical checkpoint before lastChat must NOT clear real high occupancy');
+  assert.equal(m.context.usedTokens, 422000, 'Historical checkpoint before lastChat must NOT clear real high occupancy (calibrated 420k input + 2k output)');
   assert.equal(m.context.maxTokens, 512000);
   assert.notEqual(m.context.compacted, true, 'Must not mark historical checkpoint as post-chat compaction');
 });

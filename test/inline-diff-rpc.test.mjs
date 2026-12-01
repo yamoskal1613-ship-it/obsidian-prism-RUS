@@ -122,7 +122,7 @@ test('inline-diff-rpc 1: reads modified git diff, staged (--cached) diff, untrac
       { kind: 'add', ln: '2', sign: '+', text: 'export const y = 2;' },
     ]);
 
-    // 4) Clean committed file -> snapshot (all ctx); non-git file -> fail-closed outside_git_repo
+    // 4) Clean committed file -> snapshot (all ctx); non-git normal file -> safe bounded snapshot; non-git sensitive file -> blocked_sensitive
     const cleanRes = await readSafeInlineDiff(cleanFile);
     assert.equal(cleanRes.ok, true);
     assert.equal(cleanRes.mode, 'snapshot');
@@ -133,9 +133,22 @@ test('inline-diff-rpc 1: reads modified git diff, staged (--cached) diff, untrac
     const outsideFile = path.join(outsideDir, 'notes.txt');
     fs.writeFileSync(outsideFile, 'hello\nworld\n', 'utf8');
     const outsideRes = await readSafeInlineDiff(outsideFile);
-    assert.equal(outsideRes.ok, false);
-    assert.equal(outsideRes.error, 'outside_git_repo');
-    assert.equal(outsideRes.reason, 'outside_git_repo');
+    assert.equal(outsideRes.ok, true);
+    assert.equal(outsideRes.mode, 'snapshot');
+    assert.equal(outsideRes.fileName, 'notes.txt');
+    assert.equal(outsideRes.additions, 0);
+    assert.equal(outsideRes.deletions, 0);
+    assert.equal(outsideRes.truncated, false);
+    assert.deepEqual(outsideRes.lines, [
+      { kind: 'ctx', ln: '1', sign: ' ', text: 'hello' },
+      { kind: 'ctx', ln: '2', sign: ' ', text: 'world' },
+    ]);
+
+    const outsideSecret = path.join(outsideDir, '.env');
+    fs.writeFileSync(outsideSecret, 'SECRET_KEY=1\n', 'utf8');
+    const outsideSecretRes = await readSafeInlineDiff(outsideSecret);
+    assert.equal(outsideSecretRes.ok, false);
+    assert.equal(outsideSecretRes.error, 'blocked_sensitive');
 
     // 5) Hard limits: git-diff <= 120 lines & <= 240 chars/line
     const hugeLine = `const wide = "${'x'.repeat(400)}";`;
@@ -550,18 +563,57 @@ test('inline-diff-rpc 4: PrismDaemon registers INLINE_DIFF_BINDING regardless of
     await inFlightDestroy;
     assert.equal(evalCalls.length, 0, 'Context destruction during await must suppress Runtime.evaluate writeback');
 
-    // 6) Static CodeQL hygiene verification on inline diff implementation in main.mjs
-    const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'daemon', 'main.mjs'), 'utf8');
-    const diffFnStart = mainSrc.indexOf('function execGitInlineDiff(');
-    const diffFnEnd = mainSrc.indexOf('export function resolvePortFileCandidates()');
-    assert.ok(diffFnStart > 0 && diffFnEnd > diffFnStart);
-    const diffSection = mainSrc.slice(diffFnStart, diffFnEnd);
+    // 6) Static CodeQL hygiene verification on inline diff implementation in src/daemon/inline-diff-service.mjs
+    const diffSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'daemon', 'inline-diff-service.mjs'), 'utf8');
+    const diffFnStart = diffSrc.indexOf('function execGitInlineDiff(');
+    assert.ok(diffFnStart > 0);
+    const diffSection = diffSrc.slice(diffFnStart);
     assert.ok(diffSection.includes("execFile(\n      'git',"), 'Inline diff must execute git via execFile');
     assert.equal(diffSection.includes('shell: true'), false, 'Inline diff git execution must never enable shell: true');
     assert.equal(/(?<!\.)\b(?:exec|execSync)\s*\(/.test(diffSection), false, 'Inline diff must use execFile, never shell exec()');
   } finally {
     if (daemon) await daemon.stop(false).catch(() => {});
     fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test('inline-diff-rpc 5: inline-diff-service guards promise.finally with .catch() and never emits UnhandledPromiseRejection on failure paths', async () => {
+  const diffSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'daemon', 'inline-diff-service.mjs'), 'utf8');
+  assert.match(
+    diffSrc,
+    /void promise\.finally\(\(\) => \{\s*if \(repoStatusInFlight\.get\(repoKey\) === entry\) repoStatusInFlight\.delete\(repoKey\);\s*\}\)\.catch\(\(\) => \{\}\);/,
+    'repoStatusInFlight cleanup chain must catch rejection on promise.finally() to prevent Node 22 unhandledRejection crash'
+  );
+  assert.match(
+    diffSrc,
+    /INLINE_DIFF_UNSAFE_GIT_CONFIG_FILTER_RE\s*=\s*\/\^\[ \\t\]\*\\\[filter\\s\+\/im;/,
+    'filter config regex must use linear line-anchored matching without backtracking alternation'
+  );
+
+  const rejections = [];
+  const onUnhandled = (reason) => { rejections.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  const repoDir = initTempGitRepo('ag-prism-idiff-err-');
+  try {
+    const fileA = path.join(repoDir, 'a.js');
+    fs.writeFileSync(fileA, 'export const a = 1;\n', 'utf8');
+    runGit(repoDir, ['add', '.']);
+    runGit(repoDir, ['commit', '-m', 'init']);
+    // 写入缩进的 [filter 触发安全降级路径并验证并发调用不产生任何 unhandledRejection
+    fs.writeFileSync(path.join(repoDir, '.git', 'config'), '[core]\n  bare = false\n\t[filter "evil"]\n\tsmudge = calc.exe\n', 'utf8');
+    fs.writeFileSync(fileA, 'export const a = 2;\n', 'utf8');
+    const results = await Promise.all([
+      readSafeInlineDiff(fileA),
+      readSafeInlineDiff(path.join(repoDir, 'missing.js')),
+    ]);
+    assert.equal(results[0].ok, true);
+    assert.equal(results[0].mode, 'snapshot');
+    assert.equal(results[1].ok, false);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(rejections.length, 0, 'Must never emit UnhandledPromiseRejection');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });

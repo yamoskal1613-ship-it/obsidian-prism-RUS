@@ -1234,7 +1234,7 @@ test('Wave 1 Optics: HORIZON_FRAGMENT_SHADER & mountBrandHorizonGlow support War
   glow.dispose();
 });
 
-test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle sleep) & 3-State 0fps Semantic Afterglow Engine', () => {
+test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle sleep) & 3-State 0fps Semantic Afterglow Engine', () => {
   require('../conv-aura.js');
   const convAuraMod = globalThis.__agPrismConvAura;
   assert.ok(convAuraMod);
@@ -1437,7 +1437,7 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     }
     assert.equal(gpuDraws, drawsAtIdleSleep, 'Redundant sync() must NOT wake settled 0fps idle aura');
 
-    // 2) Split-Rate 300Hz running throttle: during 1000ms steady running on a 300Hz monitor, draws <= 36 frames (~30fps instead of 300fps!)
+    // 2) Split-Rate 300Hz running throttle: 'native' (minGap 0) is VSync-paced at the same ~60fps as explicit targetFps (instead of 300fps, and no longer a jittery ~30fps setTimeout path)
     runningDomActive = true;
     ctl.sync();
     assert.equal(inst.phase, 'start');
@@ -1448,8 +1448,8 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     advanceSimulated300Hz(1000); // 300 VSync ticks on 300Hz screen!
     const runDrawsIn1s = gpuDraws - drawsBefore1sRun;
     assert.ok(
-      runDrawsIn1s >= 24 && runDrawsIn1s <= 36,
-      `Split-Rate VSync must cap steady running aura around ~30fps (24..36 draws/s on 300Hz), got ${runDrawsIn1s}`
+      runDrawsIn1s >= 54 && runDrawsIn1s <= 67,
+      `Split-Rate VSync must pace steady running aura around ~60fps (54..67 draws/s on 300Hz), got ${runDrawsIn1s}`
     );
 
     // 3) Long-task-complete (>= 15s running) while window is unfocused -> 1.2s jade chime then freezes at 0fps snapshot until user pointer returns!
@@ -2533,4 +2533,203 @@ test('HORIZON_FRAGMENT_SHADER eliminates direct AMBER->SKY_BLUE mixing, decouple
   assert.ok(src.includes('base = mix(base, pCol, clamp(effPrism * 1.45'), 'shader must decouple hue purity from caustic luminance');
   assert.equal(rippleCore.resolveHorizonSpectrumCode(6), 6);
   assert.equal(rippleCore.resolveHorizonSpectrumCode('neon'), 6);
+});
+
+test('wave field separable drive matches 2D Gaussian, caps substeps per frame, and uniforms stay isolated without shared mutable return buffers', () => {
+  const wf = rippleCore.createWaveField(60, 40, () => 0.5);
+  wf.disturb(30, 20, { amplitudeScale: 1, radiusScale: 1 });
+  // Step 1 starts at source.time=0 (sin=0); advancing 2/600s runs step 2 with non-zero drive
+  wf.advance(2 / 600);
+  const center = wf.height[20 * 60 + 30];
+  assert.ok(center !== 0, 'center height should move after 2 steps');
+  assert.ok(Math.abs(wf.height[20 * 60 + 29] - wf.height[20 * 60 + 31]) < 1e-6, 'horizontal Gaussian symmetry');
+  assert.ok(Math.abs(wf.height[19 * 60 + 30] - wf.height[21 * 60 + 30]) < 1e-6, 'vertical Gaussian symmetry');
+
+  // Verify optional substep cap: advance(0.05, 12) runs at most 12 substeps, while uncapped advance(0.05) runs all 30
+  const wfCap = rippleCore.createWaveField(40, 30, () => 0.5);
+  wfCap.disturb(20, 15, { amplitudeScale: 1, radiusScale: 1 });
+  wfCap.advance(0.05, 12);
+  const hAfterOne = wfCap.height[15 * 40 + 20];
+  const wfRef = rippleCore.createWaveField(40, 30, () => 0.5);
+  wfRef.disturb(20, 15, { amplitudeScale: 1, radiusScale: 1 });
+  for (let i = 0; i < 12; i++) wfRef.advance(1 / 600);
+  assert.ok(Math.abs(hAfterOne - wfRef.height[15 * 40 + 20]) < 1e-6, 'optional maxSteps=12 must run at most 12 substeps');
+
+  // Calls stay isolated (no shared global mutable return buffer that could clobber dual-instance warmup)
+  const pal = {
+    dark: true,
+    ink: [100, 110, 120],
+    wave: [200, 210, 220],
+    prismStrength: 0.7,
+    aura: { active: true, x: 10, y: 20, radius: 180, strength: 0.8 },
+    nebula: [{ x: 1, y: 2, radius: 50, strength: 0.5, hue: 0.2 }],
+  };
+  const p1 = rippleCore.packFieldDrawParams(pal, 1.5);
+  const p2 = rippleCore.packFieldDrawParams(pal, 2.0);
+  assert.notEqual(p1, p2, 'packFieldDrawParams must not alias a shared global buffer');
+  assert.notEqual(p1.ink, p2.ink);
+  assert.notEqual(p1.n0, p2.n0);
+  assert.equal(p1.dpr, 1.5);
+  assert.equal(p2.dpr, 2.0);
+
+  const u1 = rippleCore.computeHorizonUniforms(true, 1, 0.5, 0.2, 1, 0, 0);
+  const u2 = rippleCore.computeHorizonUniforms(false, 0.8, 0.4, -0.3, 1.2, 1, 1);
+  assert.notEqual(u1, u2, 'computeHorizonUniforms must not alias a shared global buffer');
+  assert.notEqual(u1.pre0, u2.pre0);
+  assert.notEqual(u1.pre1, u2.pre1);
+  assert.notEqual(u1.modes, u2.modes);
+  assert.ok(u1.pre0[3] > u2.pre0[3], 'First warmup snapshot must remain uncorrupted by subsequent calls');
+
+  // ch1-templates destroyMods disposes __agPrismRippleWorker to avoid orphan threads on reinject
+  const ch1TplSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'compiler', 'ch1-templates.cjs'), 'utf8');
+  assert.ok(ch1TplSrc.includes('__agPrismRippleWorker?.disposeAll?.()') || ch1TplSrc.includes('__agPrismRippleWorker)?.disposeAll?.()'));
+});
+
+test('ripple-worker reports probe-ready/probe-ack timeout phase diagnostics and avoids double-counting fallbacks', async () => {
+  const vm = require('node:vm');
+  const workerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'runtime', 'ripple-worker.js'), 'utf8');
+  const runProbeCase = async (phase) => {
+    class MockOffscreenCanvas { constructor(w, h) { this.width = w; this.height = h; } }
+    class MockWorker {
+      constructor() { this.terminated = false; this.onmessage = null; this.onerror = null; }
+      postMessage(msg) {
+        if (msg.type === 'probe') {
+          if (phase === 'no-ack' || phase === 'gpu-hang') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe-ready' } }); });
+          }
+          if (phase === 'gpu-hang') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe-ack' } }); });
+          }
+          if (phase === 'webgl-null') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe', ok: false, reason: 'webgl2-null' } }); });
+          }
+        }
+      }
+      terminate() { this.terminated = true; }
+    }
+    const sb = {
+      document: { hidden: false, documentElement: { dataset: {}, getAttribute: () => null } },
+      OffscreenCanvas: MockOffscreenCanvas,
+      Worker: MockWorker,
+      Blob: class { constructor(parts) { this.parts = parts; } },
+      URL: { createObjectURL: () => 'blob:diag', revokeObjectURL() {} },
+      setTimeout, clearTimeout, queueMicrotask, Promise, Math, Number, String, Boolean, Array, Object, Date, Set, Map, Error,
+    };
+    sb.window = sb; sb.globalThis = sb;
+    vm.runInNewContext(workerSrc, sb);
+    const api = sb.__agPrismRippleWorker;
+    const res = await api.probeWorkerWebGL2({ timeoutMs: 25, retryDelayMs: 10 });
+    return { api, res };
+  };
+
+  const c1 = await runProbeCase('no-ready');
+  assert.equal(c1.api.PROBE_TIMEOUT_MS, 1500);
+  assert.equal(c1.api.PROBE_RETRY_DELAY_MS, 2500);
+  assert.equal(c1.res.detail, 'no-ready');
+  assert.equal(c1.api.getProbeStatus().detail, 'no-ready');
+
+  const c2 = await runProbeCase('no-ack');
+  assert.equal(c2.res.detail, 'no-ack');
+
+  const c3 = await runProbeCase('gpu-hang');
+  assert.equal(c3.res.detail, 'gpu-hang');
+
+  // Permanent non-timeout probe failure increments totalFallbacks exactly once across mountGlowWorkerWithProbe
+  const c4 = await runProbeCase('webgl-null');
+  assert.equal(c4.res.ok, false);
+  assert.equal(c4.res.retryable, false);
+  assert.equal(c4.api.getStats().totalFallbacks, 1);
+  const mounted = await c4.api.mountGlowWorkerWithProbe({}, { rippleCore });
+  assert.equal(mounted, null);
+  assert.equal(c4.api.getStats().totalFallbacks, 1, 'Permanent probe failure must not double-count fallbacks');
+});
+
+test('PR #167 A-only shader anti-banding: HORIZON_FRAGMENT_SHADER uses linear-light lmix(), highp gradient precision, and 3-channel decorrelated TPDF d3 dither with balanced GLSL', () => {
+  const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
+  assert.equal(typeof frag, 'string');
+  assert.ok(frag.startsWith('#version 300 es\nprecision mediump float;'), 'must preserve WebGL2 GLSL 300 es header & default mediump');
+
+  // 1) Linear-light lmix() helper & highp dark palette loops
+  assert.ok(
+    frag.includes('highp vec3 lmix(highp vec3 a,highp vec3 b,highp float f){return sqrt(max(mix(a*a,b*b,clamp(f,0.,1.)),vec3(0.)));}'),
+    'must define linear-light lmix() with NaN-safe max(..., vec3(0.)) clamp'
+  );
+  for (const fnSig of [
+    'highp vec3 blueLoop(highp float x)',
+    'highp vec3 prismLoop(highp float x)',
+    'highp vec3 neonLoop(highp float x)',
+    'highp vec3 evalBaseDark(highp float ph)',
+    'highp vec3 evalPrismDark(highp float ph)',
+  ]) {
+    assert.ok(frag.includes(fnSig), `must upgrade ${fnSig} to highp`);
+  }
+  assert.ok(frag.includes('lmix(ZENITH_BLUE,i,f)') && frag.includes('lmix(PRISM_COBALT,PRISM_IRIS,f)') && frag.includes('lmix(SKY_BLUE,PRISM_IRIS,f)'), 'palette loops must interpolate in linear light via lmix()');
+
+  // 2) highp gradient chain & preserved PR #103 early-out / halftone guards
+  assert.ok(frag.includes('highp float y=uv.y/reach,yCut=y-.25*stretch;'), 'vertical gradient coords must use highp');
+  assert.ok(frag.includes('highp float glow=exp(-h*h*4.)*(.76+.42*curtain)*xEdge;'), 'glow attenuation must use highp');
+  assert.ok(frag.includes('highp float basePhase=') && frag.includes('highp vec3 base=sm(evalBaseDark(basePhase),basePhase);'), 'base color phase & sample must use highp');
+  assert.ok(frag.includes('glow * topFeather < 0.0008') && frag.includes('dotMsk > 0.001 ? halftone('), 'PR #103 early-out and halftone guard must remain intact');
+
+  // 3) 3-channel decorrelated TPDF d3 dither with smooth low-alpha feather & premultiplied alpha invariant
+  assert.ok(frag.includes('highp float outAlpha=clamp(a+da*(1.-a),0.,1.);'), 'outAlpha must use highp');
+  assert.ok(frag.includes('highp vec3 premulRgb=clamp(c,0.,1.)*a*(1.-da)+clamp(dc,0.,1.)*da;'), 'premulRgb must use highp');
+  assert.ok(frag.includes('if(outAlpha>.0006){') && frag.includes('highp float dF=smoothstep(.0006,.008,outAlpha);'), 'dither must smoothly ramp above 0.0006 alpha');
+  assert.ok(
+    frag.includes('highp vec3 d3=vec3(ign(dp)-ign(dp.yx+vec2(11.3,27.1)),ign(dp+vec2(17.1,31.7))-ign(dp.yx+vec2(43.9,7.3)),ign(dp+vec2(53.3,13.9))-ign(dp.yx+vec2(29.7,61.1)));'),
+    'must compute 3-channel decorrelated TPDF noise via 6 IGN taps'
+  );
+  assert.ok(
+    frag.includes('premulRgb=clamp(premulRgb+d3*(1.15/255.)*dF,vec3(0.),vec3(outAlpha));'),
+    'dithered premulRgb must clamp within [0, outAlpha] to preserve premultiplied alpha invariant'
+  );
+
+  // 4) Balanced GLSL delimiters & verified shader source upload via mock WebGL2 context
+  let braceDepth = 0;
+  let parenDepth = 0;
+  for (const ch of frag) {
+    if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+    else if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    assert.ok(braceDepth >= 0 && parenDepth >= 0, 'HORIZON_FRAGMENT_SHADER delimiters must never underflow');
+  }
+  assert.equal(braceDepth, 0, 'HORIZON_FRAGMENT_SHADER curly braces must be balanced');
+  assert.equal(parenDepth, 0, 'HORIZON_FRAGMENT_SHADER parentheses must be balanced');
+
+  const capturedShaders = [];
+  const gl = {
+    VERTEX_SHADER: 35633,
+    FRAGMENT_SHADER: 35632,
+    COMPILE_STATUS: 35713,
+    LINK_STATUS: 35714,
+    TRIANGLES: 4,
+    COLOR_BUFFER_BIT: 16384,
+    createShader: (type) => ({ type }),
+    shaderSource: (sh, src) => capturedShaders.push({ type: sh.type, src }),
+    compileShader() {},
+    getShaderParameter: () => true,
+    createProgram: () => ({}),
+    attachShader() {},
+    linkProgram() {},
+    getProgramParameter: () => true,
+    deleteShader() {},
+    deleteProgram() {},
+    getUniformLocation: (_p, name) => ({ name }),
+    useProgram() {},
+    viewport() {},
+    clearColor() {},
+    clear() {},
+    uniform1f() {},
+    uniform2f() {},
+    uniform3f() {},
+    uniform4f() {},
+    drawArrays() {},
+    getExtension: () => ({ loseContext() {} }),
+  };
+  const glow = rippleCore.mountBrandHorizonGlow({ width: 320, height: 120, getContext: (t) => (t === 'webgl2' ? gl : null) });
+  assert.equal(glow.mode, 'webgl2');
+  const uploadedFrag = capturedShaders.find((s) => s.type === gl.FRAGMENT_SHADER);
+  assert.ok(uploadedFrag && uploadedFrag.src.includes('highp vec3 lmix(') && uploadedFrag.src.includes('highp vec3 d3=vec3('));
+  glow.dispose();
 });

@@ -306,13 +306,13 @@ test('static frame cache & adaptive heartbeat: skips redundant clearRect + style
   try {
     const snap0 = stage.getLayoutSnapshot();
     assert.equal(snap0.perf.timerIntervalMs, 100, 'Active heartbeat must run at 100ms');
-    assert.equal(clearRectCount, 3, 'Initial mount draws both mascots + 1 static habitat prop once');
+    assert.equal(clearRectCount, 2, 'Initial mount draws both main mascots once (habitat prop uses pure CSS SVG DataURI, 0 Canvas)');
     assert.equal(transformAssignCount, 2, 'Initial mount writes initial style.transform once per mascot');
 
     // 等待 260ms（跨过 2 拍心跳）：因姿态、帧签名与坐标完全未变，必须 0 次 clearRect、0 次 style.transform 写入！
     await new Promise((r) => setTimeout(r, 260));
     const snapIdle = stage.getLayoutSnapshot();
-    assert.equal(clearRectCount, 3, 'Unchanged idle frames must completely skip Canvas clearRect/redraw');
+    assert.equal(clearRectCount, 2, 'Unchanged idle frames must completely skip Canvas clearRect/redraw');
     assert.equal(transformAssignCount, 2, 'Stationary mascots must completely skip DOM style.transform writes');
     assert.ok(snapIdle.perf.canvasSkips >= 2, 'Must record skipped canvas redraws');
     assert.ok(snapIdle.perf.domTransformSkips >= 2, 'Must record skipped DOM transform writes');
@@ -476,9 +476,11 @@ function createInteractiveStageHarness(opts = {}) {
 
   const host = makeElem('div', mockDoc);
   const stage = rig.mountDualMascotStage(host, {
-    camp: 'gemini',
+    camp: opts.camp || 'gemini',
+    mascot: opts.mascot,
     miniPileEnabled: opts.miniPileEnabled ?? true,
     reducedMotion: opts.reducedMotion ?? false,
+    quietAfterMs: opts.quietAfterMs,
   });
 
   const findActorEl = (id) => host.children.find((c) => c.getAttribute?.('data-mascot-id') === id);
@@ -1008,9 +1010,10 @@ test('Issue #1 & perf guard: dual mascots (cat + clawd) track side-panel push/dr
   assert.equal(ftAttrs.get('data-t'), '0');
   const callsAfterInit = rectCalls;
   ftRoCb([{ contentRect: { width: 610 } }]);
-  assert.equal(ftAttrs.get('data-t'), '1');
+  assert.equal(ftAttrs.get('data-t'), '0');
+  assert.equal(barAttrs.get('data-t'), '1 2');
   ftRoCb([{ contentRect: { width: 340 } }]);
-  assert.equal(ftAttrs.get('data-t'), '1 2 3 4 5');
+  assert.equal(ftAttrs.get('data-t'), '1 2');
   assert.equal(barAttrs.get('data-t'), '1 2 3 4 5');
   assert.equal(rectCalls, callsAfterInit, 'ResizeObserver path must use contentRect.width with 0 getBoundingClientRect reflows');
   assert.equal(/(?<![a-z-])width:0!important/.test(injectedTierCss), false, 'TIER_CSS must not use non-interpolable width:0!important');
@@ -1199,13 +1202,8 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     }
   }
 
-  // ④ Verify TIER_CSS against real inline-widget.cjs CSS: never overrides .collection-label{display:none} or .card positioning
+  // ④ Verify TIER_CSS against external Pulse widget CSS contract: never overrides .collection-label{display:none} or .card positioning
   {
-    const widgetSrc = fs.readFileSync(require.resolve('../vendor/pulse-dashboard/compat/inline-widget.cjs'), 'utf8');
-    assert.ok(widgetSrc.includes('.collection-label{display:none}'), 'Real inline-widget.cjs must hide .collection-label by default');
-    assert.ok(widgetSrc.includes('.rounds,.group,.dot.live{display:none}'), 'Real inline-widget.cjs must hide .rounds/.group by default');
-    assert.ok(widgetSrc.includes(':host(.icons-only) .chip>:not(svg):not(.context-ring){display:none}'), 'Real inline-widget.cjs must hide chip text in icons-only mode');
-
     const fbMod = require('../vendor/pulse-dashboard/inline-fallback.js');
     let injectedTierCss = '';
     const barAttrs = new Map();
@@ -1343,7 +1341,8 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     assert.ok(disconnectedCount >= 1, 'Session switch rebuilding footer must disconnect stale ResizeObserver');
     assert.equal(observedEls[observedEls.length - 1], newFt, 'Session switch must rebind ResizeObserver to rebuilt footer');
     assert.equal(newBar.hasStyle(), true, 'Rebuilt external bar must receive style[data-pt="1"]');
-    assert.equal(newFt.getAttribute('data-t'), '1 2 3 4 5', 'Rebuilt narrow footer must immediately compute tier 5');
+    assert.equal(newFt.getAttribute('data-t'), '1 2', 'Rebuilt narrow footer must immediately compute decoupled outer footerTier "1 2"');
+    assert.equal(newBar.getAttribute('data-t'), '1 2 3 4 5', 'Rebuilt narrow bar must immediately compute tier 5');
     ctl.destroy();
   }
 });
@@ -1528,7 +1527,7 @@ test('Issue #2/#4/#5 regressions: RLE fillRect batching pixel-equivalence, tier-
 
   try {
     const initialCtxCalls = getCtxCalls;
-    assert.equal(initialCtxCalls, 6, 'Should acquire 2D context exactly once for 2 main actors + 3 mini crabs + 1 static habitat prop');
+    assert.equal(initialCtxCalls, 5, 'Should acquire 2D context exactly once for 2 main actors + 3 mini crabs (0 habitat canvas)');
 
     // Verify streamTier === 3 write pose alternates frames across ticks instead of freezing on even localTick
     const seenWriteFrames = new Set([
@@ -1808,8 +1807,10 @@ test('WO-MAIN-001B: 9 Slash theaters, 4 contextual links, habitat 3-mode 0fps pr
 
   try {
     const habEl = hostEl.children.find((n) => n.className === 'ag-v2-habitat-prop');
-    assert.ok(habEl, 'Expected .ag-v2-habitat-prop canvas mounted in stage');
-    assert.equal(habDraws, 1, 'Habitat prop must draw exactly 1 static frame at mount (0fps idle)');
+    assert.ok(habEl, 'Expected .ag-v2-habitat-prop mounted in stage');
+    assert.notEqual(habEl.tagName, 'CANVAS', 'Habitat prop must use pure CSS SVG DataURI div (0 Canvas)');
+    assert.equal(habDraws, 0, 'Habitat prop must perform 0 Canvas2D draws');
+    assert.ok(String(habEl.style.backgroundImage || '').includes('data:image/svg+xml'), 'Habitat prop must render SVG DataURI backgroundImage');
 
     // Test all 9 slash commands + /swarm alias
     for (const cmd of ['plan', 'goal', 'boost', 'teamwork', 'swarm', 'browser', 'compact', 'schedule', 'grill-me', 'learn']) {
@@ -2153,7 +2154,7 @@ test('PR #45 Quad mascot mode: GPT White Dragon & DeepSeek Whale sprites, 4-camp
   const ctrl = mgc.createModelGlyphCrystalController({});
   const mockBtn = { nodeType: 1, textContent: 'DeepSeek R1 (高思考)', getAttribute: () => null };
   const trigInfo = ctrl.parseModelTriggerInfo(mockBtn);
-  assert.equal(trigInfo.brand, 'openai');
+  assert.equal(trigInfo.brand, 'deepseek');
   assert.equal(trigInfo.camp, 'gemini');
   assert.equal(trigInfo.mascotCamp, 'deepseek');
 });
@@ -2311,7 +2312,7 @@ test('Custom mascot roster DSL: single-toggle 0/1 clamp, canonical folding, 3-wa
   }
 });
 
-test('Periodic picker PP_OPEN 0fps sleep covers 4-species quad-minis roster and restores cleanly', () => {
+test('Periodic picker PP_OPEN keeps 100ms breathing in balanced/quality and enforces 0fps sleep in performance/eco or win-blur', () => {
   const { doc, html } = createRigMockDom(760);
   const hostEl = doc.createElement('div');
   doc.body.appendChild(hostEl);
@@ -2320,14 +2321,23 @@ test('Periodic picker PP_OPEN 0fps sleep covers 4-species quad-minis roster and 
     assert.equal(stage.getLayoutSnapshot().actors.length, 4);
     assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 100, 'Active quad-minis roster must tick at 100ms');
 
-    // Open periodic picker -> immediate 0fps heartbeat pause
+    // Open periodic picker in balanced/quality -> stays alive at 100ms (cute peek breathing/blinking preserved)
+    html.setAttribute('data-ag-cs-perf-mode', 'balanced');
     html.setAttribute('data-ag-pp-open', '1');
-    assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 0, 'PP_OPEN=1 must pause roster heartbeat to 0fps');
+    assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 100, 'Balanced mode + PP_OPEN=1 must keep mascot breathing alive');
+
+    // Switch to performance / eco mode while PP_OPEN=1 -> immediate 0fps heartbeat pause
+    html.setAttribute('data-ag-cs-perf-mode', 'performance');
+    assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 0, 'Performance mode + PP_OPEN=1 must pause roster heartbeat to 0fps');
     assert.equal(stage.getLayoutSnapshot().perf.timerPaused, true);
+
+    html.setAttribute('data-ag-cs-perf-mode', 'eco');
+    assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 0, 'Eco mode + PP_OPEN=1 must pause roster heartbeat to 0fps');
 
     // Close periodic picker -> cleanly wakes back to 100ms
     html.removeAttribute('data-ag-pp-open');
     assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 100, 'Removing PP_OPEN must wake roster back to 100ms');
+    html.removeAttribute('data-ag-cs-perf-mode');
   } finally {
     stage.dispose();
   }
@@ -2339,9 +2349,9 @@ test('Octopath HD-2D 16:9 Mascot Casting Stage sub-panel: Ch9 fallback when masc
   const sp = require('../settings-panel.js');
   const i18nLocales = require('../i18n-locales.js');
 
-  // 1. Strict 39 schema keys (37 baseline + darkAura + darkAuraStyle) & 4 mascot presets
-  assert.equal(Object.keys(sp.PRISM_SETTINGS_SCHEMA).length, 39, 'PRISM_SETTINGS_SCHEMA must remain strictly 39 keys');
-  assert.deepEqual([...sp.PRISM_SETTINGS_SCHEMA.mascot.allowed], ['crab', 'quad', 'quad-minis', 'off']);
+  // 1. Strict 47 schema keys (aligned with user-facing CONFIG_SCHEMA) & 5 mascot presets aligned with src/config/schema.cjs
+  assert.equal(Object.keys(sp.PRISM_SETTINGS_SCHEMA).length, 47, 'PRISM_SETTINGS_SCHEMA must remain strictly 47 keys');
+  assert.deepEqual([...sp.PRISM_SETTINGS_SCHEMA.mascot.allowed], ['crab', 'minis', 'quad', 'quad-minis', 'off']);
 
   // 2. 8-language coverage (including all stage keys), /4 cap copy, zero CJK in en/ru/fr/de, and 0 new keys leaked into RUNTIME_UI_KEYS
   const newKeys = [
@@ -2426,7 +2436,7 @@ test('Octopath HD-2D 16:9 Mascot Casting Stage sub-panel: Ch9 fallback when masc
     assert.equal(presetBtns.length, 4, 'Mascot row must present 4 quick preset buttons');
     const openStageBtn = mascotRow.querySelector('button[data-ag-mascot-stage-open="1"]');
     assert.ok(openStageBtn, 'Mascot row must render Open Casting Stage button');
-    assert.ok(openStageBtn.children[0]?.innerHTML?.includes('<svg'), 'Stage entry button must render built-in SVG spotlight icon (no emoji)');
+    assert.equal(openStageBtn.children[0]?.children?.[0]?.tagName, 'SVG', 'Stage entry button must render built-in SVG spotlight icon (no emoji)');
 
     // Before opening stage: 0 CPU / 0 VRAM invariant
     assert.equal(stageApi.isOpen(), false);
@@ -3093,5 +3103,554 @@ test('subtle motion [role="button"] rules exclude .ag-v2-mascot-actor and [data-
       line.includes('[role="button"]:not(.ag-v2-mascot-actor):not([data-no-press-spring="1"])'),
       `subtle rule must exclude mascot actors so inline translate3d is never clobbered: ${line}`
     );
+  }
+});
+
+test('Issue #109 (PR #111): whale and cat keep eyes closed (loafShut) without 400ms blinking during loaf and sleep', () => {
+  // 1) Pure layer check across ticks 0..15 for whale & cat in both loaf and sleep
+  const whaleLoafRef = rig.buildClipLayers('whale', 'loaf', 0);
+  const whaleSleepRef = rig.buildClipLayers('whale', 'sleep', 0);
+  const catSleepRef = rig.buildClipLayers('cat', 'sleep', 0);
+
+  for (let t = 0; t < 16; t++) {
+    for (const pose of ['loaf', 'sleep']) {
+      const wLayers = rig.buildClipLayers('whale', pose, t);
+      assert.ok(wLayers.includes(rig.WHALE_PARTS.eyes.loafShut), `whale:${pose}@${t} must keep loafShut eyes`);
+      assert.equal(wLayers.includes(rig.WHALE_PARTS.eyes.loafHalf), false, `whale:${pose}@${t} must not blink to loafHalf`);
+
+      const wBlinkLayers = rig.buildClipLayers('whale', pose, t, { blink: true, blinkStage: 'closed', eyeScan: 1 });
+      assert.ok(wBlinkLayers.includes(rig.WHALE_PARTS.eyes.loafShut), `whale:${pose}@${t} must ignore blink overrides`);
+
+      const cLayers = rig.buildClipLayers('cat', pose, t);
+      assert.ok(cLayers.includes(rig.CAT_PARTS.eyes.loafShut), `cat:${pose}@${t} must keep loafShut eyes`);
+      assert.equal(cLayers.includes(rig.CAT_PARTS.eyes.loafHalf), false, `cat:${pose}@${t} must not blink to loafHalf`);
+
+      const cBlinkLayers = rig.buildClipLayers('cat', pose, t, { blink: true, blinkStage: 'half', eyeScan: -1 });
+      assert.ok(cBlinkLayers.includes(rig.CAT_PARTS.eyes.loafShut), `cat:${pose}@${t} must ignore blink overrides`);
+    }
+
+    // Whale loaf/sleep and cat sleep remain 100% static across ticks; cat loaf preserves slow 4-tick tail swish
+    assert.deepEqual(rig.buildClipLayers('whale', 'loaf', t), whaleLoafRef, `whale:loaf@${t} layers must stay static`);
+    assert.deepEqual(rig.buildClipLayers('whale', 'sleep', t), whaleSleepRef, `whale:sleep@${t} layers must stay static`);
+    assert.deepEqual(rig.buildClipLayers('cat', 'sleep', t), catSleepRef, `cat:sleep@${t} layers must stay static`);
+
+    const catLoafLayers = rig.buildClipLayers('cat', 'loaf', t);
+    const expectedCatTail = Math.floor(t / 4) % 2 ? rig.CAT_PARTS.tail.loaf : rig.CAT_PARTS.tail.curl;
+    assert.ok(catLoafLayers.includes(expectedCatTail), `cat:loaf@${t} must preserve gentle tail cadence`);
+  }
+
+  // Non-regression: clawd/dragon sleep keep shut eyes; loafHalf sprite remains intact for peek/catStretch
+  assert.ok(rig.buildClipLayers('clawd', 'sleep', 3).includes(rig.CLAWD_PARTS.eyes.shut));
+  assert.ok(rig.buildClipLayers('dragon', 'sleep', 3).includes(rig.DRAGON_PARTS.eyes.shut));
+  assert.ok(rig.buildClipLayers('whale', 'peek', 3).includes(rig.WHALE_PARTS.eyes.loafHalf));
+  assert.ok(rig.buildClipLayers('cat', 'catStretch', 18, { clipTick: 18 }).includes(rig.CAT_PARTS.eyes.loafHalf));
+
+  // 2) Live stage check: non-working whale & cat loaf during streaming without tick-3 eye-blink redraw churn
+  const { doc } = createRigMockDom(760);
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(hostEl);
+  const stage = rig.mountDualMascotStage(hostEl, {
+    mascot: 'quad-minis',
+    camp: 'claude',
+    streaming: true,
+    reducedMotion: true,
+  });
+  try {
+    const getFrames = () => {
+      const byId = Object.fromEntries(stage.getLayoutSnapshot().actors.map((a) => [a.id, a]));
+      return {
+        whalePose: byId.whale.pose,
+        catPose: byId.cat.pose,
+        whaleFrame: byId.whale.renderCache.frameIdx,
+        catFrame: byId.cat.renderCache.frameIdx,
+      };
+    };
+    const f0 = getFrames();
+    assert.equal(f0.whalePose, 'loaf');
+    assert.equal(f0.catPose, 'loaf');
+    assert.notEqual(f0.whaleFrame, null, 'whale frame cache must be populated when host is connected');
+    assert.notEqual(f0.catFrame, null, 'cat frame cache must be populated when host is connected');
+
+    // Ticks 1..3 stay within z1 window (tickIdx % 8 < 4) — no phase4===3 eye flip on either whale or cat
+    for (let step = 1; step <= 3; step++) {
+      stage.stepTick(1);
+      const ft = getFrames();
+      assert.equal(ft.whaleFrame, f0.whaleFrame, `whale loaf frame must stay steady across z1 window at tick=${step}`);
+      assert.equal(ft.catFrame, f0.catFrame, `cat loaf frame must stay steady across z1 window at tick=${step}`);
+    }
+
+    // Tick 4 transitions z1 -> z2 (and cat tail curl -> loaf), then stays steady across ticks 5..7
+    stage.stepTick(1);
+    const f4 = getFrames();
+    assert.notEqual(f4.whaleFrame, f0.whaleFrame, 'whale loaf frame should update cleanly on z1 -> z2 transition');
+    assert.notEqual(f4.catFrame, f0.catFrame, 'cat loaf frame should update cleanly on z1 -> z2 transition');
+    for (let step = 5; step <= 7; step++) {
+      stage.stepTick(1);
+      const ft = getFrames();
+      assert.equal(ft.whaleFrame, f4.whaleFrame, `whale loaf frame must stay steady across z2 window at tick=${step}`);
+      assert.equal(ft.catFrame, f4.catFrame, `cat loaf frame must stay steady across z2 window at tick=${step}`);
+    }
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('peek 探头姿态深度（PEEK_Y=7）与输入框顶边裁切保护（不露腿穿帮、保留 z-index 8 与 pointer-events none）', () => {
+  const { doc } = createRigMockDom(760);
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(hostEl);
+  const stage = rig.mountDualMascotStage(hostEl, {
+    mascot: 'quad-minis',
+    camp: 'claude',
+    reducedMotion: true,
+  });
+  try {
+    stage.setState({ yieldMode: 'peek' });
+    const actors = hostEl.querySelectorAll('.ag-v2-mascot-actor');
+    assert.ok(actors.length >= 2, 'dual-minis 应渲染双主宠');
+    for (const a of actors) {
+      assert.equal(a.style.zIndex, '8', 'peek 态主宠应保持 z-index 8');
+      assert.equal(a.style.pointerEvents, 'none', 'peek 态主宠应保持 pointer-events none');
+      assert.match(a.style.transform || '', /translate3d\([^,]+,\s*7px,\s*0\)/, 'peek 态主宠应下沉 7px 仅露半张脸与前爪');
+    }
+    const minis = hostEl.querySelectorAll('.ag-v2-mini-crab-canvas');
+    assert.ok(minis.length > 0, '应渲染迷你螃蟹');
+    for (const mc of minis) {
+      assert.equal(mc.style.zIndex, '8');
+      assert.equal(mc.style.pointerEvents, 'none');
+      assert.match(mc.style.transform || '', /translate3d\([^,]+,\s*2px,\s*0\)/, '迷你螃蟹应保持 +2px 轻量下沉');
+    }
+  } finally {
+    stage.dispose();
+  }
+
+  const css = require('node:fs').readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const peekLine = css.split('\n').find((l) => l.startsWith('.ag-cs-crab[data-ag-mascot-peek="1"],')) || '';
+  assert.ok(peekLine.includes('z-index:8 !important;'), 'peek 规则必须保留 z-index:8 !important');
+  assert.ok(peekLine.includes('pointer-events:none !important;'), 'peek 规则必须保留 pointer-events:none !important');
+  assert.ok(peekLine.includes('clip-path:inset(-48px -24px 8px -24px)!important;'), 'peek 规则必须通过底部 clip-path 裁切防止压过输入框顶边穿帮');
+});
+
+test('高频 setRimLight 鼠标横扫经像素/强度/方向量化防抖抑制重绘风暴，且静止态心跳跳过冗余重绘', () => {
+  const { doc } = createRigMockDom(760);
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(hostEl);
+  const stage = rig.mountDualMascotStage(hostEl, {
+    mascot: 'dual',
+    camp: 'gemini',
+    reducedMotion: false,
+  });
+  try {
+    const snap0 = stage.getLayoutSnapshot();
+    const draws0 = snap0.perf.canvasDraws;
+    const catX = snap0.actors.find((a) => a.id === 'cat').x;
+
+    // 1) 在感知区外（距离两只主宠均 > 240px）连续高频扫过 30 次：应触发 0 次 canvasDraws
+    const farX = Math.max(0, catX - 420);
+    for (let i = 0; i < 30; i++) {
+      stage.setRimLight({ active: true, localX: farX + (i % 6) * 3, strength: 0.7, toneKey: 'default', dark: true });
+    }
+    const drawsAfterFar = stage.getLayoutSnapshot().perf.canvasDraws;
+    assert.equal(drawsAfterFar, draws0, 'Out-of-range (>240px) rim-light sweeps must cause 0 canvasDraws');
+
+    // 2) 贴近双主宠上方连续 60 次细粒度横扫（每步 4px）：经量化桶防抖后总重绘次数远低于 60（无 1,561 fillRect 风暴）
+    const startX = Math.max(20, catX - 160);
+    for (let i = 0; i < 60; i++) {
+      stage.setRimLight({ active: true, localX: startX + i * 4, strength: 0.6 + (i % 5) * 0.02, toneKey: 'default', dark: true });
+    }
+    const drawsAfterSweep = stage.getLayoutSnapshot().perf.canvasDraws;
+    const deltaSweep = drawsAfterSweep - drawsAfterFar;
+    assert.ok(deltaSweep >= 1, 'In-range rim-light sweep must still update mascot edge light');
+    assert.ok(deltaSweep <= 22, `Quantized rim-light sweep across 60 moves must stay tightly bounded (<=22 draws), got ${deltaSweep}`);
+
+    // 3) 同一量化桶内微小抖动（+/- 2px, +/- 0.01 强度）触发严格 0 次重绘
+    for (let i = 0; i < 25; i++) {
+      stage.setRimLight({ active: true, localX: startX + 236 + (i % 3), strength: 0.62 + (i % 2) * 0.01, toneKey: 'default', dark: true });
+    }
+    assert.equal(stage.getLayoutSnapshot().perf.canvasDraws, drawsAfterSweep, 'Sub-quantum jitter within same rim bucket must cause 0 redraws');
+
+    // 4) 静止休眠态且关闭 rim-light 时，连续推进心跳应命中静态帧缓存（Zzz 窗口外 0 额外绘制，至多 1 次 Zzz 换相）
+    stage.setRimLight({ active: false, localX: -9999, strength: 0, toneKey: 'default', dark: true });
+    stage.triggerDemo('doze');
+    const drawsBeforeDoze = stage.getLayoutSnapshot().perf.canvasDraws;
+    const skipsBefore = stage.getLayoutSnapshot().perf.canvasSkips;
+    stage.stepTick(1);
+    stage.stepTick(1);
+    stage.stepTick(1);
+    const snapAfterDoze = stage.getLayoutSnapshot();
+    assert.ok(snapAfterDoze.perf.canvasDraws - drawsBeforeDoze <= 2, `Stationary doze 3 ticks must cause at most 1 Zzz phase swap (<=2 draws), got ${snapAfterDoze.perf.canvasDraws - drawsBeforeDoze}`);
+    assert.ok(snapAfterDoze.perf.canvasSkips >= skipsBefore + 4, 'Stationary doze ticks must hit static frame cache');
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('Issue #162: flush mini-crab stacking on large mascots, symmetric stage bounds, and grumpy wake-up on sleeping mascot click', async () => {
+  // 1) Mini-crab stacking height aligns flush to host head (11px mini baseline + step === 27px clawd/cat/dragon, 24px whale)
+  const hStack = createInteractiveStageHarness({ miniPileEnabled: true, reducedMotion: false });
+  hStack.stage.setState({ mascot: 'quad-minis', camp: 'claude' });
+  try {
+    assert.equal(hStack.stage.stackOnto('cowboy', 'clawd'), true);
+    assert.equal(hStack.stage.stackOnto('shades', 'whale'), true);
+    const snap = hStack.stage.getLayoutSnapshot();
+    const cowboy = snap.minis.find((m) => m.id === 'cowboy');
+    const shades = snap.minis.find((m) => m.id === 'shades');
+    assert.equal(cowboy.y, -16, 'Mini-crab on Clawd must sit flush at y=-16 (11+16=27px squashed head)');
+    assert.equal(shades.y, -13, 'Mini-crab on Whale must sit flush at y=-13 (11+13=24px squashed head)');
+
+    // Second mini-crab stacked on top of cowboy still steps by -16
+    assert.equal(hStack.stage.stackOnto('wizard', 'cowboy'), true);
+    const wizard = hStack.stage.getLayoutSnapshot().minis.find((m) => m.id === 'wizard');
+    assert.equal(wizard.y, -32, 'Mini-crab stacked on mini-crab must step by -16 (-16-16=-32)');
+
+    // Drag-drop mini-crab directly onto Whale head at y=-13 snaps cleanly
+    hStack.stage.pullFromStack('shades', 'settle');
+    const shadesFree = hStack.stage.getLayoutSnapshot().minis.find((m) => m.id === 'shades');
+    const whaleSnap = hStack.stage.getLayoutSnapshot().actors.find((a) => a.id === 'whale');
+    const shadesEl = hStack.findMiniEl('shades');
+    shadesEl.dispatch('pointerdown', { clientX: shadesFree.worldCx, clientY: 100 });
+    shadesEl.dispatch('pointermove', { clientX: whaleSnap.worldCx, clientY: 100 - 13 });
+    await new Promise((r) => setTimeout(r, 40));
+    shadesEl.dispatch('pointerup', { clientX: whaleSnap.worldCx, clientY: 100 - 13 });
+    const afterDrop = hStack.stage.getLayoutSnapshot();
+    assert.equal(afterDrop.minis.find((m) => m.id === 'shades').stackedOn, 'whale');
+    assert.equal(afterDrop.minis.find((m) => m.id === 'shades').y, -13);
+  } finally {
+    hStack.stage.dispose();
+  }
+
+  // 2) Unified left & right boundaries between mini-crabs and main actors (including popoverRightWidth reserve)
+  const hBounds = createInteractiveStageHarness({ mascot: 'dual-minis', camp: 'gemini', reducedMotion: false });
+  try {
+    const clawdEl = hBounds.findActorEl('clawd');
+    const miniEl = hBounds.findMiniEl('cowboy');
+    const snap0 = hBounds.stage.getLayoutSnapshot();
+    const clawd0 = snap0.actors.find((a) => a.id === 'clawd');
+    const mini0 = snap0.minis.find((m) => m.id === 'cowboy');
+
+    clawdEl.dispatch('pointerdown', { clientX: clawd0.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointermove', { clientX: clawd0.worldCx - 900, clientY: 100 });
+    const clawdLeft = hBounds.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdLeft.worldCx - 22, 14, 'Main actor left outer bound must align to stageBoundsX().minX=14');
+    clawdEl.dispatch('pointerup', { clientX: clawd0.worldCx - 900, clientY: 100 });
+
+    miniEl.dispatch('pointerdown', { clientX: mini0.worldCx, clientY: 100 });
+    miniEl.dispatch('pointermove', { clientX: mini0.worldCx - 900, clientY: 100 });
+    const miniLeft = hBounds.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    assert.equal(miniLeft.worldCx - 13, 14, 'Mini-crab left outer bound must align to stageBoundsX().minX=14');
+    miniEl.dispatch('pointerup', { clientX: mini0.worldCx - 900, clientY: 100 });
+
+    hBounds.stage.setState({ popoverRightWidth: 140 });
+    const snapBeforeRight = hBounds.stage.getLayoutSnapshot();
+    const cBR = snapBeforeRight.actors.find((a) => a.id === 'clawd');
+    clawdEl.dispatch('pointerdown', { clientX: cBR.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointermove', { clientX: cBR.worldCx + 900, clientY: 100 });
+    const clawdRight = hBounds.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdRight.worldCx + 22, 550, 'Main actor right outer bound must align to stageBoundsX().maxX=550');
+    clawdEl.dispatch('pointerup', { clientX: cBR.worldCx + 900, clientY: 100 });
+
+    const mBR = hBounds.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    miniEl.dispatch('pointerdown', { clientX: mBR.worldCx, clientY: 100 });
+    miniEl.dispatch('pointermove', { clientX: mBR.worldCx + 900, clientY: 100 });
+    const miniRight = hBounds.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    assert.equal(miniRight.worldCx + 13, 550, 'Mini-crab right outer bound must align to stageBoundsX().maxX=550');
+    miniEl.dispatch('pointerup', { clientX: mBR.worldCx + 900, clientY: 100 });
+  } finally {
+    hBounds.stage.dispose();
+  }
+
+  // 3) Clicking a sleeping mascot wakes it up with grumpy reaction ("起床气") and keeps it awake instead of falling right back asleep
+  const hSleep = createInteractiveStageHarness({ miniPileEnabled: false, reducedMotion: false });
+  hSleep.stage.setState({ streaming: true });
+  try {
+    assert.equal(hSleep.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd').pose, 'sleep');
+    const clawdEl = hSleep.findActorEl('clawd');
+    const clawd0 = hSleep.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    clawdEl.dispatch('pointerdown', { clientX: clawd0.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointerup', { clientX: clawd0.worldCx, clientY: 100 });
+
+    const snapWaking = hSleep.stage.getLayoutSnapshot();
+    const clawdWaking = snapWaking.actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdWaking.pose, 'sulk', 'Clicking a sleeping mascot must trigger grumpy wake-up pose');
+    assert.equal(clawdWaking.sym, 'vein', 'Grumpy wake-up must display vein symbol');
+    assert.equal(snapWaking.lastInteraction.type, 'sleepWakeGrumpy');
+
+    await new Promise((r) => setTimeout(r, 1250));
+    const clawdAwake = hSleep.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdAwake.pose, 'idle', 'Woken mascot must stay awake instead of immediately returning to sleep');
+
+    clawdEl.dispatch('pointerdown', { clientX: clawdAwake.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointerup', { clientX: clawdAwake.worldCx, clientY: 100 });
+    const clawdPoke1 = hSleep.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdPoke1.pokeCount, 1, 'Follow-up click while awake must advance normal pokeCount');
+    assert.equal(clawdPoke1.sym, 'spark', 'Follow-up click while awake must emit poke-1 spark symbol');
+
+    // Also verify dozing sleep click wakes with grumpy reaction and clears dozing
+    hSleep.stage.setState({ streaming: false });
+    hSleep.stage.triggerDemo('doze');
+    assert.equal(hSleep.stage.getLayoutSnapshot().dozing, true);
+    const clawdDoze = hSleep.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    clawdEl.dispatch('pointerdown', { clientX: clawdDoze.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointerup', { clientX: clawdDoze.worldCx, clientY: 100 });
+    const snapDozeWake = hSleep.stage.getLayoutSnapshot();
+    assert.equal(snapDozeWake.dozing, false, 'Clicking a dozing mascot must clear dozing state');
+    assert.equal(snapDozeWake.actors.find((a) => a.id === 'clawd').pose, 'sulk');
+    assert.equal(snapDozeWake.actors.find((a) => a.id === 'clawd').sym, 'vein');
+    assert.equal(snapDozeWake.lastInteraction.type, 'sleepWakeGrumpy');
+  } finally {
+    hSleep.stage.dispose();
+  }
+});
+
+test('PR #152: continuous write animation on user typing extends smoothly across camps without breaking rAF zero-redraw cache', async () => {
+  // 1) Gemini camp (working actor = cat): Clawd plays & extends write animation on typing while non-clawd worker nods
+  const h = createInteractiveStageHarness({ mascot: 'dual', camp: 'gemini', miniPileEnabled: false, reducedMotion: false });
+  try {
+    h.stage.onUserType('hello');
+    h.stage.stepTick(1);
+    const snap1 = h.stage.getLayoutSnapshot();
+    const clawd1 = snap1.actors.find((a) => a.id === 'clawd');
+    assert.equal(clawd1.pose, 'write', 'Clawd must enter write pose on typing even under gemini camp');
+    assert.equal(clawd1.sym, 'note', 'Clawd typing write clip must display note symbol');
+
+    // Extend continuously before 1200ms expires: after 800ms type again, at ~1450ms total Clawd must still be writing
+    await new Promise((r) => setTimeout(r, 750));
+    const drawsBeforeExtend = h.stage.getLayoutSnapshot().perf.canvasDraws;
+    h.stage.onUserType(' world');
+    assert.equal(
+      h.stage.getLayoutSnapshot().perf.canvasDraws,
+      drawsBeforeExtend,
+      'Extending active write clip on typing must not force synchronous canvas redraw'
+    );
+    await new Promise((r) => setTimeout(r, 650));
+    const clawdExtended = h.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdExtended.pose, 'write', 'Continuous typing must extend write clip past initial 1200ms window');
+    assert.equal(clawdExtended.sym, 'note', 'Continuous typing must also extend note symbol cleanly');
+
+    // Stop typing > 1250ms: Clawd returns to idle cleanly
+    await new Promise((r) => setTimeout(r, 1300));
+    const clawdDone = h.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(clawdDone.pose, 'idle', 'Clawd must return to idle after typing stops');
+
+    // Stacked Clawd does not trigger write on typing
+    assert.equal(h.stage.stackOnto('clawd', 'cat'), true);
+    h.stage.onUserType('stacked');
+    h.stage.stepTick(1);
+    assert.notEqual(h.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd').pose, 'write');
+  } finally {
+    h.stage.dispose();
+  }
+
+  // 2) Punctuation ? / ! cancels pending type-write and triggers tilt / wow immediately
+  const hPunct = createInteractiveStageHarness({ miniPileEnabled: false, reducedMotion: false });
+  try {
+    hPunct.stage.onUserType('abc');
+    hPunct.stage.onUserType('abc?');
+    hPunct.stage.stepTick(1);
+    const snapQ = hPunct.stage.getLayoutSnapshot();
+    const catQ = snapQ.actors.find((a) => a.id === 'cat');
+    const clawdQ = snapQ.actors.find((a) => a.id === 'clawd');
+    assert.equal(catQ.pose, 'tilt', 'Question mark must trigger tilt on working actor');
+    assert.equal(catQ.sym, 'q');
+    assert.notEqual(clawdQ.pose, 'write', 'Question mark must cancel pending write on Clawd');
+  } finally {
+    hPunct.stage.dispose();
+  }
+});
+
+test('Issue #175: leftReserveWidth / rightReserveWidth keep main mascots, patrol, drag, and mini crabs inside unobstructed runway', () => {
+  const { doc } = createRigMockDom(680);
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(hostEl);
+  const stage = rig.mountDualMascotStage(hostEl, {
+    mascot: 'quad-minis',
+    camp: 'claude',
+    reducedMotion: false,
+    leftReserveWidth: 320,
+  });
+  try {
+    const snap0 = stage.getLayoutSnapshot();
+    assert.equal(snap0.leftReserveWidth, 320);
+    assert.equal(snap0.rightReserveWidth, 0);
+    for (const a of snap0.actors) {
+      assert.ok(a.worldCx - 22 >= 320, `actor ${a.id} visual left (${a.worldCx - 22}) must stay clear of leftReserveWidth=320`);
+    }
+    for (const mc of snap0.minis) {
+      assert.ok(mc.worldCx - 13 >= 320, `mini ${mc.id} visual left (${mc.worldCx - 13}) must spawn clear of leftReserveWidth=320`);
+    }
+
+    // Patrol ticks must turn around at leftReserveWidth instead of walking into the reserved toolbar zone
+    stage.triggerDemo('walk');
+    for (let i = 0; i < 60; i++) stage.stepTick(1);
+    const snapWalk = stage.getLayoutSnapshot();
+    for (const a of snapWalk.actors) {
+      assert.ok(a.worldCx - 22 >= 320, `patrolling actor ${a.id} visual left (${a.worldCx - 22}) must stay >= 320`);
+    }
+    for (const mc of snapWalk.minis) {
+      assert.ok(mc.worldCx - 13 >= 320, `patrolling mini ${mc.id} visual left (${mc.worldCx - 13}) must stay >= 320`);
+    }
+
+    // Expanding leftReserveWidth dynamically pushes actors & minis right out of newly occupied zone
+    stage.setState({ leftReserveWidth: 420 });
+    const snapExpanded = stage.getLayoutSnapshot();
+    assert.equal(snapExpanded.leftReserveWidth, 420);
+    for (const a of snapExpanded.actors) {
+      assert.ok(a.worldCx - 22 >= 420, `actor ${a.id} visual left (${a.worldCx - 22}) must shift clear of leftReserveWidth=420`);
+    }
+    for (const mc of snapExpanded.minis) {
+      assert.ok(mc.worldCx - 13 >= 420, `mini ${mc.id} visual left (${mc.worldCx - 13}) must shift clear of leftReserveWidth=420`);
+    }
+
+    // Dual-sided reserve constrains all actors & minis into the middle open runway [200, 680 - 180]
+    stage.setState({ leftReserveWidth: 200, rightReserveWidth: 180 });
+    const snapMid = stage.getLayoutSnapshot();
+    assert.equal(snapMid.leftReserveWidth, 200);
+    assert.equal(snapMid.rightReserveWidth, 180);
+    for (const a of snapMid.actors) {
+      assert.ok(a.worldCx - 22 >= 200 && a.worldCx + 22 <= 500, `actor ${a.id} [${a.worldCx - 22}, ${a.worldCx + 22}] must stay inside [200, 500]`);
+    }
+    for (const mc of snapMid.minis) {
+      assert.ok(mc.worldCx - 13 >= 200 && mc.worldCx + 13 <= 500, `mini ${mc.id} [${mc.worldCx - 13}, ${mc.worldCx + 13}] must stay inside [200, 500]`);
+    }
+
+    // Malformed / negative values normalize safely to 0 without NaN corruption
+    stage.setState({ leftReserveWidth: Number.NaN, rightReserveWidth: -40 });
+    const snapCleared = stage.getLayoutSnapshot();
+    assert.equal(snapCleared.leftReserveWidth, 0);
+    assert.equal(snapCleared.rightReserveWidth, 0);
+  } finally {
+    stage.dispose();
+  }
+
+  // Interactive drag clamping respects leftReserveWidth and rightReserveWidth for both main actors and mini crabs
+  const hDrag = createInteractiveStageHarness({ mascot: 'dual-minis', camp: 'claude', reducedMotion: false });
+  try {
+    hDrag.stage.setState({ leftReserveWidth: 320, rightReserveWidth: 0 });
+    const c0 = hDrag.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    const clawdEl = hDrag.findActorEl('clawd');
+    clawdEl.dispatch('pointerdown', { clientX: c0.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointermove', { clientX: c0.worldCx - 900, clientY: 100 });
+    const cLeft = hDrag.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(cLeft.worldCx - 22, 320, 'Dragging main actor left must clamp visual left to leftReserveWidth=320');
+    clawdEl.dispatch('pointerup', { clientX: c0.worldCx - 900, clientY: 100 });
+
+    const m0 = hDrag.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    const miniEl = hDrag.findMiniEl('cowboy');
+    miniEl.dispatch('pointerdown', { clientX: m0.worldCx, clientY: 100 });
+    miniEl.dispatch('pointermove', { clientX: m0.worldCx - 900, clientY: 100 });
+    const mLeft = hDrag.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    assert.equal(mLeft.worldCx - 13, 320, 'Dragging mini crab left must clamp visual left to leftReserveWidth=320');
+    miniEl.dispatch('pointerup', { clientX: m0.worldCx - 900, clientY: 100 });
+
+    hDrag.stage.setState({ leftReserveWidth: 0, rightReserveWidth: 300 });
+    const c1 = hDrag.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    clawdEl.dispatch('pointerdown', { clientX: c1.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointermove', { clientX: c1.worldCx + 900, clientY: 100 });
+    const cRight = hDrag.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    assert.equal(cRight.worldCx + 22, 420, 'Dragging main actor right must clamp visual right to w-rightReserveWidth=420');
+    clawdEl.dispatch('pointerup', { clientX: c1.worldCx + 900, clientY: 100 });
+
+    const m1 = hDrag.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    miniEl.dispatch('pointerdown', { clientX: m1.worldCx, clientY: 100 });
+    miniEl.dispatch('pointermove', { clientX: m1.worldCx + 900, clientY: 100 });
+    const mRight = hDrag.stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy');
+    assert.equal(mRight.worldCx + 13, 420, 'Dragging mini crab right must clamp visual right to w-rightReserveWidth=420');
+    miniEl.dispatch('pointerup', { clientX: m1.worldCx + 900, clientY: 100 });
+  } finally {
+    hDrag.stage.dispose();
+  }
+});
+
+test('MRI Top 5: focused quiet-idle prunes redundant skeletal/lighting evals (evalSkips), halts timer after quiet sleep, and wakes in 0ms on pointer/type/stream/grumpy-click', async () => {
+  const h = createInteractiveStageHarness({
+    mascot: 'crab',
+    camp: 'gemini',
+    miniPileEnabled: false,
+    reducedMotion: false,
+    quietAfterMs: 420,
+  });
+  try {
+    // 1) Active idle static ticks skip redundant skeletal + lighting evaluation before buildClipLayers / evalActorHabLight
+    const s0 = h.stage.getLayoutSnapshot();
+    assert.equal(s0.perf.timerIntervalMs, 100);
+    const draws0 = s0.perf.canvasDraws;
+    const evalSkips0 = s0.perf.evalSkips;
+    h.stage.stepTick(1);
+    h.stage.stepTick(1);
+    const s1 = h.stage.getLayoutSnapshot();
+    assert.ok(s1.perf.evalSkips > evalSkips0, `Unchanged idle ticks must prune skeletal/lighting evals (evalSkips ${evalSkips0} -> ${s1.perf.evalSkips})`);
+    assert.equal(s1.perf.canvasDraws, draws0, 'Static idle ticks must cause 0 redundant canvasDraws');
+
+    // 2) Entering doze keeps 400ms Zzz animation initially, then halts timer to 0Hz after quietAfterMs while preserving visible canvas (no VRAM wipe)
+    h.stage.triggerDemo('doze');
+    assert.equal(h.stage.getLayoutSnapshot().dozing, true);
+    assert.equal(h.stage.getLayoutSnapshot().perf.timerIntervalMs, 400, 'Fresh doze keeps 400ms Zzz cadence');
+    assert.equal(h.stage.getLayoutSnapshot().perf.quietPaused, false);
+
+    // Wait past quietAfterMs (420ms) + 1 doze heartbeat (400ms) -> timer halts to 0Hz
+    const deadline = Date.now() + 1800;
+    while (Date.now() < deadline && h.stage.getLayoutSnapshot().perf.timerIntervalMs !== 0) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    const sQuiet = h.stage.getLayoutSnapshot();
+    assert.equal(sQuiet.dozing, true, 'Quiet sleep preserves dozing state');
+    assert.equal(sQuiet.perf.quietPaused, true, 'Quiet sleep sets quietPaused=true');
+    assert.equal(sQuiet.perf.timerIntervalMs, 0, 'Quiet sleep must halt interval timer to 0Hz');
+    assert.equal(sQuiet.perf.timerPaused, true);
+    assert.equal(sQuiet.perf.vramReclaimed, false, 'Focused quiet sleep must keep visible sleeping canvas intact (no VRAM wipe)');
+    const tickAtQuiet = sQuiet.actors[0].tick;
+    await new Promise((r) => setTimeout(r, 240));
+    assert.equal(h.stage.getLayoutSnapshot().actors[0].tick, tickAtQuiet, 'Zero ticks may fire during focused quiet sleep');
+
+    // 3) Event wake-up #1: pointerenter wakes in 0ms
+    h.host.dispatch('pointerenter');
+    const sPointerWake = h.stage.getLayoutSnapshot();
+    assert.equal(sPointerWake.dozing, false);
+    assert.equal(sPointerWake.perf.quietPaused, false);
+    assert.equal(sPointerWake.perf.timerIntervalMs, 100, 'pointerenter must wake from quiet sleep to 100ms in 0ms');
+
+    // 4) Event wake-up #2: AI streaming setState({ streaming: true }) wakes from quiet sleep in 0ms
+    h.stage.triggerDemo('doze');
+    const d2 = Date.now() + 1800;
+    while (Date.now() < d2 && h.stage.getLayoutSnapshot().perf.timerIntervalMs !== 0) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(h.stage.getLayoutSnapshot().perf.timerIntervalMs, 0);
+    h.stage.setState({ streaming: true });
+    const sStreamWake = h.stage.getLayoutSnapshot();
+    assert.equal(sStreamWake.dozing, false, 'AI streaming must exit dozing immediately');
+    assert.equal(sStreamWake.perf.timerIntervalMs, 100, 'AI streaming must restore 100ms heartbeat in 0ms');
+    assert.equal(sStreamWake.actors.find((a) => a.id === 'cat').pose, 'write');
+    h.stage.setState({ streaming: false });
+
+    // 5) Event wake-up #3: user typing wakes from quiet sleep in 0ms
+    h.stage.triggerDemo('doze');
+    const d3 = Date.now() + 1800;
+    while (Date.now() < d3 && h.stage.getLayoutSnapshot().perf.timerIntervalMs !== 0) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(h.stage.getLayoutSnapshot().perf.timerIntervalMs, 0);
+    h.stage.onUserType('hello');
+    assert.equal(h.stage.getLayoutSnapshot().perf.timerIntervalMs, 100, 'onUserType must restore 100ms heartbeat in 0ms');
+
+    // 6) Event wake-up #4: clicking a quiet-sleeping mascot still preserves #162/#163 grumpy wake-up ("起床气")
+    h.stage.triggerDemo('doze');
+    const d4 = Date.now() + 1800;
+    while (Date.now() < d4 && h.stage.getLayoutSnapshot().perf.timerIntervalMs !== 0) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(h.stage.getLayoutSnapshot().perf.timerIntervalMs, 0);
+    const clawdQuiet = h.stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+    const clawdEl = h.findActorEl('clawd');
+    clawdEl.dispatch('pointerdown', { clientX: clawdQuiet.worldCx, clientY: 100 });
+    clawdEl.dispatch('pointerup', { clientX: clawdQuiet.worldCx, clientY: 100 });
+    const sGrumpy = h.stage.getLayoutSnapshot();
+    assert.equal(sGrumpy.dozing, false);
+    assert.equal(sGrumpy.perf.timerIntervalMs, 100, 'Grumpy wake-up click must restore 100ms heartbeat in 0ms');
+    assert.equal(sGrumpy.actors.find((a) => a.id === 'clawd').pose, 'sulk', 'Quiet-sleeping mascot click must still trigger sulk pose');
+    assert.equal(sGrumpy.actors.find((a) => a.id === 'clawd').sym, 'vein', 'Quiet-sleeping mascot click must still show vein symbol');
+    assert.equal(sGrumpy.lastInteraction.type, 'sleepWakeGrumpy');
+  } finally {
+    h.stage.dispose();
   }
 });

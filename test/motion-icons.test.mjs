@@ -296,3 +296,162 @@ test('bindMicroInteractions 幂等事件委托与 triggerIcon(copyBtn, "check") 
   b1.unbind();
   assert.equal(root.listenerCount('pointerover'), 0);
 });
+
+test('syncHostAnimatedIcons: 粘贴附件删除按钮 (×) 不得被误判为 plus-spin (+)，新增附件按钮保持识别', () => {
+  const vm = require('node:vm');
+  const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+
+  const makeEl = (tag, attrsObj = {}) => {
+    const attrs = new Map(Object.entries(attrsObj));
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      nodeName: tag.toUpperCase(),
+      className: attrsObj.class || '',
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },
+      classList: {
+        add(...cs) { el.className = [...new Set([...el.className.split(/\s+/).filter(Boolean), ...cs])].join(' '); },
+        remove(...cs) { el.className = el.className.split(/\s+/).filter((c) => c && !cs.includes(c)).join(' '); },
+        contains: (c) => el.className.split(/\s+/).includes(c),
+        toggle: () => false,
+      },
+      childNodes: [],
+      children: [],
+      isConnected: true,
+      hidden: false,
+      parentNode: null,
+      parentElement: null,
+      getAttribute(k) { return k === 'class' ? (el.className || null) : (attrs.has(k) ? attrs.get(k) : null); },
+      setAttribute(k, v) { const sv = String(v); attrs.set(k, sv); if (k === 'class') el.className = sv; },
+      hasAttribute(k) { return k === 'class' ? Boolean(el.className) : attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); if (k === 'class') el.className = ''; },
+      appendChild(c) { c.parentNode = c.parentElement = el; el.childNodes.push(c); if (c.nodeType === 1) el.children.push(c); return c; },
+      insertBefore(c, ref) {
+        c.parentNode = c.parentElement = el;
+        const i = el.childNodes.indexOf(ref);
+        if (i >= 0) el.childNodes.splice(i, 0, c); else el.childNodes.push(c);
+        if (c.nodeType === 1) {
+          const j = el.children.indexOf(ref);
+          if (j >= 0) el.children.splice(j, 0, c); else el.children.push(c);
+        }
+        return c;
+      },
+      remove() {
+        el.isConnected = false;
+        if (el.parentElement) {
+          el.parentElement.childNodes = el.parentElement.childNodes.filter((n) => n !== el);
+          el.parentElement.children = el.parentElement.children.filter((n) => n !== el);
+        }
+      },
+      insertAdjacentHTML(_pos, html) {
+        const iconM = /data-anim-icon="([^"]+)"/.exec(html);
+        const span = makeEl('svg', { class: 'ag-anim-icon', 'data-anim-icon': iconM ? iconM[1] : '' });
+        el.appendChild(span);
+      },
+      matches(sel) {
+        return String(sel).split(',').map((s) => s.trim()).some((tok) => {
+          if (tok === 'button') return el.tagName === 'BUTTON';
+          if (tok === 'svg') return el.tagName === 'SVG';
+          if (tok === '[role="button"]') return el.getAttribute('role') === 'button';
+          if (tok.startsWith('.')) return el.classList.contains(tok.slice(1));
+          const am = /^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/.exec(tok);
+          if (am) return am[2] === undefined ? el.hasAttribute(am[1]) : el.getAttribute(am[1]) === am[2];
+          return false;
+        });
+      },
+      closest(sel) {
+        for (let c = el; c && c.nodeType === 1; c = c.parentElement) if (c.matches(sel)) return c;
+        return null;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => { for (const c of n.children) { if (c.matches(sel)) out.push(c); walk(c); } };
+        walk(el);
+        return out;
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 24, height: 24 }),
+    };
+    return el;
+  };
+
+  const html = makeEl('html');
+  const body = makeEl('body');
+  const inputBox = makeEl('div', { 'data-testid': 'agent-input-box' });
+  const previewWrap = makeEl('div');
+
+  const removeAttachBtn = makeEl('button', { 'aria-label': 'Remove attachment', 'data-tooltip-id': 'remove-attachment' });
+  removeAttachBtn.appendChild(makeEl('svg', { class: 'lucide lucide-x' }));
+
+  const deleteZhBtn = makeEl('button', { title: '移除附件' });
+  deleteZhBtn.appendChild(makeEl('svg', { class: 'w-3 h-3' }));
+
+  const closeUploadBtn = makeEl('button', { 'aria-label': 'Delete uploaded context' });
+  closeUploadBtn.appendChild(makeEl('svg', { class: 'w-3 h-3' }));
+
+  const addAttachBtn = makeEl('button', { 'aria-label': 'Add context' });
+  addAttachBtn.appendChild(makeEl('svg', { class: 'w-4 h-4' }));
+
+  previewWrap.appendChild(removeAttachBtn);
+  previewWrap.appendChild(deleteZhBtn);
+  previewWrap.appendChild(closeUploadBtn);
+  previewWrap.appendChild(addAttachBtn);
+  inputBox.appendChild(previewWrap);
+  body.appendChild(inputBox);
+  html.appendChild(body);
+
+  const doc = {
+    nodeType: 9,
+    documentElement: html,
+    head: makeEl('head'),
+    body,
+    hidden: false,
+    readyState: 'complete',
+    activeElement: null,
+    hasFocus: () => true,
+    createElement: (t) => makeEl(t),
+    createElementNS: (_ns, t) => makeEl(t),
+    getElementById: () => null,
+    querySelector: (s) => html.querySelector(s),
+    querySelectorAll: (s) => html.querySelectorAll(s),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const win = {
+    document: doc,
+    location: { href: 'vscode-file://vscode-app/index.html', pathname: '/' },
+    navigator: { language: 'zh-CN' },
+    devicePixelRatio: 1,
+    innerWidth: 1280,
+    innerHeight: 800,
+    performance: { now: () => 1000 },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', position: 'static', getPropertyValue: () => '' }),
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    __agAnimatedIcons: { renderIcon: (name) => `<svg class="ag-anim-icon" data-anim-icon="${name}"></svg>` },
+    Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, Promise, RegExp, JSON, Error,
+  };
+  win.window = win.globalThis = win.self = win;
+  vm.runInNewContext(uiSrc, win);
+  win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, motionLevel: 'standard', smoothCaret: false, mascot: 'off' });
+  try {
+    win.__agPrism.sync();
+    assert.equal(removeAttachBtn.getAttribute('data-ag-cs-icon-injected'), null, 'Remove attachment button must keep host × icon');
+    assert.equal(deleteZhBtn.getAttribute('data-ag-cs-icon-injected'), null, '移除附件 button must keep host × icon');
+    assert.equal(closeUploadBtn.getAttribute('data-ag-cs-icon-injected'), null, 'Delete uploaded context button must keep host × icon');
+    assert.equal(addAttachBtn.getAttribute('data-ag-cs-icon-injected'), 'plus-spin', 'Genuine Add context button must still use plus-spin');
+  } finally {
+    win.__agPrism.destroy();
+  }
+});
