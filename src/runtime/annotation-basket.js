@@ -20,7 +20,7 @@
   ];
 
   const BASKET_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR',
   ]);
 
   const BASKET_I18N = Object.freeze({
@@ -54,11 +54,11 @@
       promptHeader: '아래 {n}개 주석에 따라 수정해 주세요:', pinHeader: '스크린샷 번호에 따라 수정:', kindVisual: '화면 영역', kindDiff: '코드 줄',
       writtenMainHidden: '메인 대화 입력창에 채웠습니다. 돌아가서 확인하세요',
     },
-    es: {
-      title: '{n} cambios', fillBtn: 'Rellenar editor', sendBtn: 'Enviar cambios', clearAll: 'Limpiar todo',
-      remove: 'Quitar', expand: 'Abrir lista', collapse: 'Cerrar lista',
-      promptHeader: 'Revisa segun estas {n} anotaciones:', pinHeader: 'Revisar segun los numeros de captura:', kindVisual: 'Region visual', kindDiff: 'Linea de codigo',
-      writtenMainHidden: 'Insertado en el chat principal; vuelve para verlo',
+    ru: {
+      title: 'Изменений: {n}', fillBtn: 'Вставить в ввод', sendBtn: 'Отправить правки', clearAll: 'Очистить всё',
+      remove: 'Убрать', expand: 'Открыть список', collapse: 'Скрыть список',
+      promptHeader: 'Исправьте по этим заметкам ({n}):', pinHeader: 'Исправьте по номерам на скриншоте:', kindVisual: 'Область экрана', kindDiff: 'Строка кода',
+      writtenMainHidden: 'Вставлено в основной чат; вернитесь для проверки',
     },
     fr: {
       title: '{n} retouches', fillBtn: 'Inserer dans le champ', sendBtn: 'Envoyer', clearAll: 'Tout effacer',
@@ -147,7 +147,7 @@
     if (/^zh/.test(s)) return 'zh-CN';
     if (/^(ja|jp)|^japanese$/.test(s)) return 'ja';
     if (/^(ko|kr)|^korean$/.test(s)) return 'ko';
-    if (/^es|^spanish$/.test(s)) return 'es';
+    if (/^ru|^(russian|русский)$/.test(s)) return 'ru';
     if (/^fr|^french$/.test(s)) return 'fr';
     if (/^de|^german$/.test(s)) return 'de';
     if (/^tr|^(turkish|türkçe|turkce)$/.test(s)) return 'tr';

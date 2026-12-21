@@ -13,8 +13,8 @@ const require = createRequire(import.meta.url);
 const dndMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-dnd.js'));
 const partitionsFactory = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-client.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

@@ -1471,7 +1471,7 @@ test('Chat-only move-chat-session (drag/drop into folders, running Knowledge mov
     const storeId = s0.storeId;
 
     // 1. 8 语随机问候词库校验（移除独立 yue，保留 legacy yue -> zh-CN 迁移）
-    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
       assert.ok(Array.isArray(GREETING_POOLS[lang].withUser) && GREETING_POOLS[lang].withUser.length > 0);
       assert.ok(Array.isArray(GREETING_POOLS[lang].anonymous) && GREETING_POOLS[lang].anonymous.length > 0);
       const named = formatGreeting(lang, 'Alex', 0);
@@ -1486,7 +1486,7 @@ test('Chat-only move-chat-session (drag/drop into folders, running Knowledge mov
     assert.equal(normalizeGreetingLang('en-US'), 'en');
     assert.equal(normalizeGreetingLang('ja-JP'), 'ja');
     assert.equal(normalizeGreetingLang('ko-KR'), 'ko');
-    assert.equal(normalizeGreetingLang('es-ES'), 'es');
+    assert.equal(normalizeGreetingLang('ru-RU'), 'ru');
     assert.equal(normalizeGreetingLang('fr-FR'), 'fr');
     assert.equal(normalizeGreetingLang('de-DE'), 'de');
 

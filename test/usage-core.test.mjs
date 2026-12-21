@@ -4278,12 +4278,12 @@ test('Home Studio labels retained session usage as history across all 9 locales 
     en: { all: 'All', active: 'Current', kA: 'Active', kH: 'History', hint: 'Includes usage from deleted and archived sessions to keep totals continuous' },
     ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: '履歴', hint: '削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します' },
     ko: { all: '이력 포함', active: '현재만', kA: '현재', kH: '이력', hint: '삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다' },
-    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Hist.', hint: 'Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo' },
+    ru: { all: 'Все', active: 'Текущие', kA: 'Актив.', kH: 'История', hint: 'Включает использование удалённых и архивных сессий для непрерывности статистики' },
     fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Hist.', hint: 'Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu' },
     de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Verlauf', hint: 'Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik' },
     tr: { all: 'Tümü', active: 'Geçerli', kA: 'Etkin', kH: 'Geçmiş', hint: 'Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir' },
   };
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const NON_CJK = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const prevWin = globalThis.window;
@@ -4428,11 +4428,11 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
     en: ['Local only', 'Counts saved local sessions only (excludes cloud)'],
     ja: ['ローカルのみ', 'ローカル保存済みセッションのみ集計（クラウド除く）'],
     ko: ['로컬만', '로컬 저장 세션만 집계 (클라우드 제외)'],
-    es: ['Solo local', 'Solo sesiones locales guardadas (sin nube)'],
+    ru: ['Локально', 'Только локальные сессии (без облака)'],
     fr: ['Local', 'Sessions locales enregistrées uniquement (hors cloud)'],
     de: ['Nur lokal', 'Nur lokal gespeicherte Sitzungen (ohne Cloud)'],
   };
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de']);
+  const NON_CJK = new Set(['en', 'ru', 'fr', 'de']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const sec = 1763400900;

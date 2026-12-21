@@ -13,7 +13,7 @@
     en: 'Light|Dark|R-click: Auto|Wallpaper mode (dark optics) · Click for Light mode|Switched to Light mode, wallpaper paused|Back to Wallpaper',
     ja: 'ライト|ダーク|右クリック自動|壁紙モード（ダーク光学） · クリックでライトへ|ライトモードに切替、壁紙を一時停止しました|壁紙モードへ戻す',
     ko: '라이트|다크|우클릭 자동|배경 모드 (다크 광학) · 클릭하여 라이트로 전환|라이트 모드로 전환됨, 배경 일시 중지|배경 모드로 복귀',
-    es: 'Claro|Oscuro|Clic der.: Auto|Modo fondo (óptica oscura) · Clic para modo claro|Modo claro activado, fondo en pausa|Volver a fondo',
+    ru: 'Светлая|Тёмная|ПКМ: Авто|Режим обоев (тёмная оптика) · Клик — светлая тема|Включена светлая тема, обои на паузе|Вернуться к обоям',
     fr: 'Clair|Sombre|Clic droit: Auto|Mode fond (optique sombre) · Cliquer pour le mode clair|Mode clair activé, fond en pause|Retour au fond',
     de: 'Hell|Dunkel|Rechtsklick: Auto|Hintergrundmodus (dunkle Optik) · Klicken für hellen Modus|Heller Modus aktiv, Hintergrund pausiert|Zurück zu Hintergrund',
     tr: 'Açık|Koyu|Sağ tık: Oto|Duvar kağıdı modu (koyu optik) · Açık mod için tıklayın|Açık moda geçildi, duvar kağıdı duraklatıldı|Duvar kağıdına dön',

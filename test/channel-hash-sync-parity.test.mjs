@@ -561,7 +561,7 @@ test('4. Ring 3A: dock-shell.js sync(sameCfg) triggers 0 clearNode(main) rebuild
 
   try {
     const files = [
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
       'dock-tab-appearance.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
       'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -671,7 +671,7 @@ test('4b. Ring 3A-P1: explicit no-arg dock.sync() (REFRESH_DOCK_AI) refreshes op
 
   try {
     const files = [
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
       'dock-tab-appearance.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
       'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -755,7 +755,7 @@ test('5. Ring 3B: dock-tab-system-modules.js caches modules-catalog/dlc-state, n
   const { doc, sandbox, ctx, cleanup } = makeHostVmSandbox();
   try {
     for (const f of [
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js',
     ]) {
       const fp = path.join(VENDOR_DOCK_DIR, f);

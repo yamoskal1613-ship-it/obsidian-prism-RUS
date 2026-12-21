@@ -42,8 +42,9 @@ import {
   launchHostWithCdpFlag,
   resolveArchiveNodeRuntime,
   buildSafeArchiveTaskPayload,
-  spawnDetachedArchiveTask,
+  spawnDetachedArchiveTask as _spawnDetachedArchiveTask,
 } from './archive-host-control.mjs';
+import { prepareArchiveWorkerRuntime } from './archive-task-launcher.mjs';
 import {
   WIN_HOST_PROCESS_RE,
   WIN_LS_ONLY_PROCESS_RE,
@@ -112,7 +113,6 @@ export {
   requestGracefulHostQuit,
   launchHostWithCdpFlag,
   resolveArchiveNodeRuntime,
-  spawnDetachedArchiveTask,
   isIsolatedExternalAgyCommandLine,
   isPosixPluginSidecarCommandLine,
   parseWindowsTasklistCsvDetailed,
@@ -1958,6 +1958,13 @@ export function parseCliArgs(argv) {
   return opts;
 }
 
+export function spawnDetachedArchiveTask(task = {}, opts = {}) {
+  const traceFn = typeof opts.traceFn === 'function'
+    ? opts.traceFn
+    : (ev, det, dir) => appendArchiveTrace(dir || task.archiveDir || getDefaultArchiveDir(), ev, det);
+  return _spawnDetachedArchiveTask(task, { ...opts, traceFn });
+}
+
 export async function executeCli(argv = process.argv.slice(2), deps = {}) {
   const opts = parseCliArgs(argv);
   const cliLang = resolveServiceLocale({ lang: opts.lang || deps.lang || '', env: deps.env, systemLocale: deps.systemLocale, detectSystem: true }, 'en');
@@ -1974,14 +1981,23 @@ export async function executeCli(argv = process.argv.slice(2), deps = {}) {
 
   if (opts.action === 'run-task') {
     const resolvedTask = path.resolve(opts.runTaskFile);
-    const st = assertPathChainNoSymlinks(resolvedTask, 'archive task file');
-    if (!st || !st.isFile() || st.size > 256 * 1024) throw new Error('Archive task file missing or invalid');
-    const rawText = fs.readFileSync(resolvedTask, 'utf8');
-    try { fs.unlinkSync(resolvedTask); } catch {}
-    const res = await executeArchiveTaskSequence(JSON.parse(rawText));
-    if (opts.json) logOut(JSON.stringify(res, null, 2));
-    if (!res.ok) setExitCode(1);
-    return res;
+    const traceDir = path.dirname(resolvedTask);
+    const finishWorker = prepareArchiveWorkerRuntime({
+      archiveDir: traceDir,
+      traceFn: (ev, det) => appendArchiveTrace(traceDir, ev, det),
+    });
+    try {
+      const st = assertPathChainNoSymlinks(resolvedTask, 'archive task file');
+      if (!st || !st.isFile() || st.size > 256 * 1024) throw new Error('Archive task file missing or invalid');
+      const rawText = fs.readFileSync(resolvedTask, 'utf8');
+      try { fs.unlinkSync(resolvedTask); } catch {}
+      const res = await executeArchiveTaskSequence(JSON.parse(rawText));
+      if (opts.json) logOut(JSON.stringify(res, null, 2));
+      if (!res.ok) setExitCode(1);
+      return res;
+    } finally {
+      finishWorker();
+    }
   }
 
   if (opts.action === 'list') {

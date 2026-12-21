@@ -567,11 +567,12 @@ test('8. Ch1 bundle integration, schema/native/Swift <=121111B, host-selectors, 
   const ctx = vm.createContext(i18nBox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-latin.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-ru.js'), 'utf8'), ctx);
   const packs = i18nBox.__agPrismDockI18n.packs;
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr']) {
     assert.ok(packs[loc]?.wsStrictInputFocus?.length > 0, `Missing wsStrictInputFocus for ${loc}`);
     assert.ok(packs[loc]?.wsStrictInputFocusDesc?.length > 0, `Missing wsStrictInputFocusDesc for ${loc}`);
-    if (['ko', 'en', 'es', 'fr', 'de', 'tr'].includes(loc)) {
+    if (['ko', 'en', 'ru', 'fr', 'de', 'tr'].includes(loc)) {
       assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(packs[loc].wsStrictInputFocus), false, `Hanzi leak in ${loc}.wsStrictInputFocus`);
       assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(packs[loc].wsStrictInputFocusDesc), false, `Hanzi leak in ${loc}.wsStrictInputFocusDesc`);
     }

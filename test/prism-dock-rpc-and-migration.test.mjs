@@ -34,8 +34,8 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const { CHANNEL_STATIC_SPECS } = require(path.join(ROOT, 'src/channels/registry.cjs'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 

@@ -14,6 +14,7 @@ import {
   getDefaultArchiveDir,
   writeActiveArchiveTask,
 } from './archive-lock-guard.mjs';
+import { launchDetachedArchiveWorker } from './archive-task-launcher.mjs';
 
 const {
   assertPathChainNoSymlinks,
@@ -555,26 +556,19 @@ export function spawnDetachedArchiveTask(task = {}, opts = {}) {
     return hookRes;
   }
 
-  const baseEnv = opts.env && typeof opts.env === 'object' ? opts.env : process.env;
-  const cleanEnv = { ...baseEnv };
-  if (useElectronAsNode) cleanEnv.ELECTRON_RUN_AS_NODE = '1';
-  else delete cleanEnv.ELECTRON_RUN_AS_NODE;
-  const cleanupTaskFile = () => { try { fs.unlinkSync(taskFile); } catch {} };
-  const spawnFn = typeof opts.spawnFn === 'function' ? opts.spawnFn : spawn;
-  const safeTaskFile = targetPlatform === 'win32' ? assertSafeHelperPath(taskFile, 'taskFile') : taskFile;
-  const spawnOpts = { detached: true, stdio: 'ignore', cwd: os.tmpdir(), env: cleanEnv, ...(targetPlatform === 'win32' ? { windowsHide: true } : {}) };
-  try {
-    const child = spawnFn(safeNodeExec, [scriptPath, `--run-task=${safeTaskFile}`], spawnOpts);
-    if (child && typeof child.on === 'function') child.on('error', () => {});
-    if (!child || !child.pid) {
-      cleanupTaskFile();
-      return { spawned: false, code: 'SPAWN_FAILED', error: 'Failed to launch detached archive worker', taskFile: '' };
-    }
-    if (typeof child.unref === 'function') child.unref();
-    writeActiveFn(archiveDir, { action: safePayload.action, pid: child.pid });
-    return { spawned: true, pid: child.pid, method: 'detached-spawn', useElectronAsNode, taskFile };
-  } catch (err) {
-    cleanupTaskFile();
-    return { spawned: false, code: 'SPAWN_FAILED', error: String(err?.message || err), taskFile: '' };
-  }
+  return launchDetachedArchiveWorker({
+    targetPlatform,
+    archiveDir,
+    action: safePayload.action,
+    safeNodeExec,
+    useElectronAsNode,
+    scriptPath,
+    taskFile,
+    safeTaskFile: targetPlatform === 'win32' ? assertSafeHelperPath(taskFile, 'taskFile') : taskFile,
+    opts,
+    writeActiveTaskFn: writeActiveFn,
+    writeAtomicTextFn: atomicWriteTextExclusiveSync,
+    assertSafeChainFn: assertPathChainNoSymlinks,
+    traceFn: typeof opts.traceFn === 'function' ? (ev, det) => opts.traceFn(ev, det, archiveDir) : null,
+  });
 }

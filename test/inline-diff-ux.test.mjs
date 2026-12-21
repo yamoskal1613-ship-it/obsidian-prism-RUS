@@ -518,10 +518,10 @@ test('Inline Diff UX 4: 300Hz anti-degradation redline, 11-locale step badge 0-C
   // 11-locale completeness & 0 CJK in non-CJK locales for stepBadge in vendor/inline-diff/inline-diff-i18n.js
   const i18nMod = require(path.join(ROOT, 'vendor/inline-diff/inline-diff-i18n.js'));
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const val = i18nMod.DICT?.[loc]?.stepBadge;
     assert.ok(typeof val === 'string' && val.length > 0, `stepBadge[${loc}] missing`);
-    if (['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(loc)) {
+    if (['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(loc)) {
       assert.equal(CJK_RE.test(val), false, `stepBadge[${loc}] leaked CJK: ${val}`);
     }
   }

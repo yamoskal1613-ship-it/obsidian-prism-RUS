@@ -216,7 +216,7 @@ test('3. dock-tab-system UI copies clipboard + shows exportedPath toast, shows r
   // 9-locale coverage & 0 CJK in non-CJK locales for sysExportedTo & sysExportedSaved
   const CJK_RE = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
   for (const key of ['sysExportedTo', 'sysExportedSaved']) {
-    for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+    for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr']) {
       const val = sandbox.__agPrismDockI18n?.packs?.[loc]?.[key];
       assert.ok(typeof val === 'string' && val.includes('{path}'), `${key} missing or missing {path} for ${loc}`);
       if (!['zh-CN', 'zh-TW', 'ja', 'ko'].includes(loc)) {

@@ -15,8 +15,8 @@ const inlineMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-in
 const clientMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-client.js'));
 const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 const OWNED_SOURCE_FILES = [

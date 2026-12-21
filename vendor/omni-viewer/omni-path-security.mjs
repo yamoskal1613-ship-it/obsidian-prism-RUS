@@ -9,13 +9,14 @@ import { fileURLToPath } from 'node:url';
 export const MAX_TEXT_SLICE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_HEAD_BYTES = 262144;
 
-export const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+export const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 export function normalizeViewerLang(raw) {
   const s = String(raw || '').trim();
   if (!s) return 'zh-CN';
   const lo = s.toLowerCase().replace(/_/g, '-');
   if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
   if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+  if (lo === 'ru' || lo.startsWith('ru-') || lo === 'russian' || lo === 'русский') return 'ru';
   if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
   if (lo === 'vi' || lo.startsWith('vi-') || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
   if (lo === 'pt' || lo.startsWith('pt-') || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';

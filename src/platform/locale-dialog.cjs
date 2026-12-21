@@ -111,7 +111,7 @@ function createLocaleDialog() {
 
   function buildRelaunchDialogCopy(lang = 'auto') {
     const rawLang = !lang || String(lang).trim().toLowerCase() === 'auto' ? detectSystemUiLocale() : lang;
-    const low = String(rawLang || 'en').toLowerCase();
+    const low = String(rawLang || 'en').trim().toLowerCase().replace(/_/g, '-');
     const isZh = low.startsWith('zh') || low === 'yue';
     if (isZh) {
       return {
@@ -122,6 +122,18 @@ function createLocaleDialog() {
           '（若当前正在进行对话或有未保存内容，请选择“否 / 稍后”，下次通过快捷方式启动将自动生效。）',
         laterBtn: '稍后',
         relaunchBtn: '立即重开',
+      };
+    }
+    const isRu = low === 'ru' || low.startsWith('ru-') || low === 'russian' || low === 'русский';
+    if (isRu) {
+      return {
+        title: 'Obsidian Prism',
+        body:
+          'Antigravity запущен или обновлён без параметра --remote-debugging-port=0, поэтому Obsidian Prism не может подключиться.\n\n' +
+          'Перезапустить Antigravity сейчас, чтобы восстановить интерфейс Obsidian Prism?\n' +
+          '(Выберите «Позже», если выполняется задача; ярлыки уже обновлены для следующего запуска.)',
+        laterBtn: 'Позже',
+        relaunchBtn: 'Перезапустить',
       };
     }
     return {

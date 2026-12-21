@@ -38,7 +38,7 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function mkTmp(prefix) {
@@ -1183,7 +1183,7 @@ test('Settings panel 8-locale Memory/DB Guard + GOMEMLIMIT controls and engineer
   sb.window = sb;
   sb.globalThis = sb;
   const vmCtx = vm.createContext(sb);
-  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
     vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
   }
   const sysHost = doc.createElement('div');
@@ -1668,7 +1668,7 @@ test('Adversarial review regressions: stop/auto-exit Map.size flush, v2.34 searc
     sb.window = sb;
     sb.globalThis = sb;
     const vmCtx = vm.createContext(sb);
-    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
       vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
     }
     const sysHost = enDoc.createElement('div');

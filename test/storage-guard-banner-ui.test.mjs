@@ -16,7 +16,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HANZI_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 
 function createMiniDom() {
   const mkEl = (tag) => {

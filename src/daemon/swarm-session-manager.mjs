@@ -36,6 +36,7 @@ export class SwarmSessionManager {
     this._pendingAttachTimers = new Map();
     this.swarmI18nExpr = '';
     this.swarmI18nCodeHash = '';
+    this._swarmI18nLocale = '';
   }
 
   _cancelPendingAttach(targetId) {
@@ -65,6 +66,7 @@ export class SwarmSessionManager {
   resetCompiledCache() {
     this.swarmI18nExpr = '';
     this.swarmI18nCodeHash = '';
+    this._swarmI18nLocale = '';
   }
 
   _normalizeFrameUrl(rawUrl) {
@@ -127,13 +129,16 @@ export class SwarmSessionManager {
     if (!this.isSwarmI18nEnabled(cfg) || typeof cdp?.buildSwarmI18nExpression !== 'function') {
       this.swarmI18nExpr = '';
       this.swarmI18nCodeHash = '';
+      this._swarmI18nLocale = '';
       return '';
     }
-    if (this.swarmI18nExpr) return this.swarmI18nExpr;
+    const targetLocale = typeof cdp?.resolveHostI18nLocale === 'function' ? cdp.resolveHostI18nLocale(cfg?.language || cfg?.lang || 'auto') : '';
+    if (this.swarmI18nExpr && this._swarmI18nLocale === targetLocale) return this.swarmI18nExpr;
     const chOpts = this._getChannelCacheOpts(true);
     const expr = chOpts ? cdp.buildSwarmI18nExpression(cfg, null, chOpts) : cdp.buildSwarmI18nExpression(cfg);
     if (chOpts && this._isRunning()) this._scheduleBundleCacheFlush();
     this.swarmI18nExpr = expr || '';
+    this._swarmI18nLocale = targetLocale;
     this.swarmI18nCodeHash = this.swarmI18nExpr ? extractTargetCodeHash(this.swarmI18nExpr) : '';
     return this.swarmI18nExpr;
   }

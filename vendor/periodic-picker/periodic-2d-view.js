@@ -41,12 +41,12 @@
   '비금속|비활성 기체|알칼리 금속|알칼리 토금속|준금속|할로젠|전이후 금속|전이 금속|란타넘족|악티늄족',
   '경량 고속 추론 및 높은 처리량|빠르고 효율적인 실행 작업용 코어|심층 추론과 복잡한 엔지니어링|저지연 멀티모달 및 UI 구현|균형 잡힌 추론과 시각 검증',
   '심층 코드 감사, 아키텍처 설계 및 작문|일상 코딩과 빠른 반복 작업|경량 저지연 응답|빠른 경량 응답|범용 추론 및 개방형 작업|코드 생성 및 리팩터링 특화'),
-  es: mkPack(
-  'Selector de modelos Tabla Periódica|Tabla Periódica|Cerrar selector de modelos (Esc)|contexto 512K|Nivel de pensamiento|#0 ORCH · ACTIVO|Planificación dual y ejecución rápida en 1H|#0 Orch activo · Solo planificadores (clic en #0 para desactivar)|#0 Orch activo · 1H ejecuta en segundo plano (clic en #0 para desactivar)|Razonamiento adaptable · Sin niveles de pensamiento|Grupo ||No se detectaron modelos activos',
-  mkEff('Apag.|Mín.|Bajo|Medio|Alto|Extra|Máx.'),
-  'No metal|Gas noble|Metal alcalino|Alcalinotérreo|Metaloide|Halógeno|Post-transición|Metal de transición|Lantánido|Actínido',
-  'Razonamiento rápido de alto rendimiento|Núcleo rápido y eficiente para ejecución|Razonamiento profundo e ingeniería compleja|Multimodal de baja latencia e interfaces|Razonamiento equilibrado y control visual',
-  'Auditoría de código, arquitectura y redacción|Código diario e iteración rápida|Asistente ligero de baja latencia|Respuestas rápidas y ligeras|Razonamiento general y tareas abiertas|Generación y refactorización de código'),
+  ru: mkPack(
+  'Таблица элементов: выбор модели|Таблица элементов|Закрыть выбор модели (Esc)|Контекст 512K|Уровень размышлений|#0 ORCH · АКТИВЕН|Двухъядерное планирование и быстрый запуск 1H|#0 Orch активен · Только планировщики (нажмите #0 для снятия)|#0 Orch активен · 1H работает в фоне (нажмите #0 для снятия)|Адаптивные рассуждения · Без уровней усилий|Группа ||Активные модели не найдены',
+  mkEff('Выкл|Мин|Низк|Сред|Выс|Экстра|Макс'),
+  'Неметалл|Благородный газ|Щелочной металл|Щёлочноземельный|Металлоид|Галоген|Постпереходный|Переходный металл|Лантаноид|Актиноид',
+  'Быстрые рассуждения и высокая скорость|Быстрое и эффективное ядро выполнения|Глубокий вывод и сложная инженерия|Низкая задержка, мультимодальность и UI|Сбалансированный вывод и визуальный контроль',
+  'Глубокий аудит кода, архитектура и тексты|Повседневная разработка и быстрые итерации|Лёгкий ассистент с низкой задержкой|Быстрые лёгкие ответы|Универсальные рассуждения и открытые задачи|Генерация кода и рефакторинг'),
   fr: mkPack(
   'Sélecteur de modèles Tableau Périodique|Tableau Périodique|Fermer le sélecteur (Esc)|contexte 512K|Niveau de réflexion|#0 ORCH · ACTIF|Planification double cœur et exécution 1H|#0 Orch actif · Planificateurs seuls (cliquer #0 pour désactiver)|#0 Orch actif · 1H exécute en arrière-plan (cliquer #0 pour désactiver)|Raisonnement adaptatif · Aucun palier de réflexion|Groupe ||Aucun modèle actif détecté',
   mkEff('Arrêt|Min.|Bas|Moyen|Haut|Extra|Max'),
@@ -87,7 +87,7 @@
     if (/^zh(?:$|-)/.test(s)) return 'zh-CN';
     if (/^(ja|jp)(?:$|-)/.test(s) || s === 'japanese') return 'ja';
     if (/^(ko|kr)(?:$|-)/.test(s) || s === 'korean') return 'ko';
-    if (/^es(?:$|-)/.test(s) || s === 'spanish') return 'es';
+    if (/^ru(?:$|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
     if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
     if (/^tr(?:$|-)/.test(s) || s === 'turkish') return 'tr';

@@ -163,17 +163,17 @@ export const GREETING_POOLS = Object.freeze({
       '언제든 시작하세요.',
     ]),
   }),
-  es: Object.freeze({
+  ru: Object.freeze({
     withUser: Object.freeze([
-      '¡Hola, {user}!',
-      '¡Qué bueno verte, {user}!',
-      '¿Qué tienes en mente hoy, {user}?',
-      'Listo cuando quieras, {user}.',
+      'Привет, {user}!',
+      'Рад снова тебя видеть, {user}!',
+      'О чём поговорим сегодня, {user}?',
+      'Готов к работе, {user}.',
     ]),
     anonymous: Object.freeze([
-      '¡Hola!',
-      '¿Qué tienes en mente hoy?',
-      'Listo cuando quieras.',
+      'Привет!',
+      'О чём поговорим сегодня?',
+      'Готов к работе.',
     ]),
   }),
   fr: Object.freeze({
@@ -204,7 +204,7 @@ export function normalizeGreetingLang(rawLang) {
   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
   if (s.startsWith('ja')) return 'ja';
   if (s.startsWith('ko')) return 'ko';
-  if (s.startsWith('es')) return 'es';
+  if (s.startsWith('ru') || s === 'russian' || s === 'русский') return 'ru';
   if (s.startsWith('fr')) return 'fr';
   if (s.startsWith('de')) return 'de';
   if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
@@ -316,20 +316,20 @@ export const HERO_GREETING_POOLS = Object.freeze({
       '새로운 아이디어를 편하게 들려주세요.',
     ]),
   }),
-  es: Object.freeze({
+  ru: Object.freeze({
     eyebrowWithUser: Object.freeze([
-      'Hola, {user}',
-      'Bienvenido de nuevo, {user}',
+      'Привет, {user}',
+      'С возвращением, {user}',
     ]),
     eyebrowAnonymous: Object.freeze([
-      'Hola',
-      'Bienvenido de nuevo',
-      'Listo cuando quieras',
+      'Привет',
+      'С возвращением',
+      'Готов к работе',
     ]),
     headlines: Object.freeze([
-      '¿Por dónde empezamos?',
-      '¿En qué puedo ayudarte hoy?',
-      '¿Qué te gustaría explorar?',
+      'С чего начнём?',
+      'Чем помочь сегодня?',
+      'Что будем исследовать?',
     ]),
   }),
   fr: Object.freeze({

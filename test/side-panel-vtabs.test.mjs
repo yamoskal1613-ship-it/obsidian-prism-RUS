@@ -56,8 +56,8 @@ function findInvalidIsSelectors(cssText) {
   return invalid;
 }
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_TERM_RE = /octopath|\u516b\u65b9\u65c5\u4eba/i;
 const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
@@ -1279,7 +1279,7 @@ test('Ch18 Item 2 — Single top-bar toggle (0 .ag-cs-vtabs-hover-btn), rect-fre
   assert.equal(VTABS_I18N.en.hoverAutoExpand, 'Auto-expand on hover');
   assert.equal(VTABS_I18N.ja.hoverAutoExpand, 'ホバー時に自動展開');
   assert.equal(VTABS_I18N.ko.hoverAutoExpand, '호버 시 자동 확장');
-  assert.equal(VTABS_I18N.es.hoverAutoExpand, 'Expandir automáticamente al pasar el cursor');
+  assert.equal(VTABS_I18N.ru.hoverAutoExpand, 'Авторазворачивание при наведении');
   assert.equal(VTABS_I18N.fr.hoverAutoExpand, 'Déplier automatiquement au survol');
   assert.equal(VTABS_I18N.de.hoverAutoExpand, 'Bei Mauszeiger automatisch ausklappen');
   assert.equal(VTABS_I18N.tr.hoverAutoExpand, 'Üzerine gelince otomatik genişlet');

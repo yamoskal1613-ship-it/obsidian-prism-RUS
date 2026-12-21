@@ -19,7 +19,7 @@ const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
 const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
 const THEME_ASSET_BINDING = '__agPrismThemeAssetCall';
 
-const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 const ON_OFF_VALUES = Object.freeze(['on', 'off']);
 const AUTO_ON_OFF_VALUES = Object.freeze(['auto', 'on', 'off']);
 

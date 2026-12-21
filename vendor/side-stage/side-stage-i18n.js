@@ -6,7 +6,7 @@
   if (!G) return;
 
   const SUPPORTED_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR',
   ]);
 
   const DICT = Object.freeze({
@@ -115,26 +115,26 @@
       capCount: '{n}개 표시됨',
       noComposer: '메인 입력창을 찾을 수 없습니다',
     },
-    es: {
-      mainChatFallback: 'Chat principal',
-      backToMain: 'Volver al chat principal',
-      annotateBtn: 'Pedir cambios',
-      miniPodToggle: 'Mini chat',
-      exitFullscreen: 'Salir de pantalla completa',
-      podPlaceholder: 'Seguimiento rapido o instruccion de cambio...',
-      podSend: 'Enviar',
-      podRunning: 'Agente en ejecucion',
-      podStop: 'Detener',
-      podCollapse: 'Contraer barra',
-      podExpand: 'Expandir mini chat',
-      capHint: 'Seleccionar area',
-      capDone: 'Listo',
-      capCancel: 'Cancelar',
-      capNotePlaceholder: 'Describe el cambio para esta zona...',
-      capSave: 'Agregar a lista',
-      capRegionLabel: 'Zona visual #{n}',
-      capCount: '{n} marcadas',
-      noComposer: 'No se encontro el editor principal',
+    ru: {
+      mainChatFallback: 'Основной чат',
+      backToMain: 'Назад к основному чату',
+      annotateBtn: 'Запросить правки',
+      miniPodToggle: 'Мини-чат',
+      exitFullscreen: 'Выйти из полного экрана',
+      podPlaceholder: 'Быстрый вопрос или правка...',
+      podSend: 'Отправить',
+      podRunning: 'Агент работает',
+      podStop: 'Стоп',
+      podCollapse: 'Свернуть панель',
+      podExpand: 'Развернуть мини-чат',
+      capHint: 'Выбрать область',
+      capDone: 'Готово',
+      capCancel: 'Отмена',
+      capNotePlaceholder: 'Опишите правку для этой области...',
+      capSave: 'В список',
+      capRegionLabel: 'Область #{n}',
+      capCount: 'Отмечено: {n}',
+      noComposer: 'Основное поле ввода не найдено',
     },
     fr: {
       mainChatFallback: 'Discussion principale',
@@ -250,7 +250,7 @@
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
     if (s.startsWith('ja')) return 'ja';
     if (s.startsWith('ko')) return 'ko';
-    if (s.startsWith('es')) return 'es';
+    if (s.startsWith('ru') || s === 'russian' || s === 'русский') return 'ru';
     if (s.startsWith('fr')) return 'fr';
     if (s.startsWith('de')) return 'de';
     if (s.startsWith('tr')) return 'tr';

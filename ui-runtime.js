@@ -243,7 +243,7 @@ for (const v of [cfg.language, cfg.lang, baseCfg?.language, baseCfg?.lang]) { co
 if (!raw) raw = (typeof navigator !== 'undefined' && (navigator.language || navigator.languages?.[0])) || 'en';
 if (isFn(i18nCore?.normalizeLanguage)) return i18nCore.normalizeLanguage(raw, 'en');
 const low = lcw(raw).trim().replace(/_/g, '-');
-return low.startsWith('zh') ? (/tw|hk|mo|hant/.test(low) ? 'zh-TW' : 'zh-CN') : /^pt(?:-|$)/.test(low) ? 'pt-BR' : low.match(/^(en|ja|ko|es|fr|de|tr|vi)(?:-|$)/)?.[1] || 'en';
+return low.startsWith('zh') ? (/tw|hk|mo|hant/.test(low) ? 'zh-TW' : 'zh-CN') : /^pt(?:-|$)/.test(low) ? 'pt-BR' : low.match(/^(en|ja|ko|ru|fr|de|tr|vi)(?:-|$)/)?.[1] || 'en';
 };
 
 const uiText = (lang = getLang()) => getLocalesMod()?.getUiStrings?.(lang) || {};
@@ -743,7 +743,7 @@ lastCrystalPrismCore = cp || null;
 lastAbsorbedSyncKey = key;
 for (const x of [tel, eff, th]) safe(() => x?.sync?.(cfg));
 if (crystalArrived) syncMP(latestPrimaryModelInfo);
-safe(() => { if ((hiMode !== 'off' && curLang !== 'zh-CN' && curLang !== 'zh-TW' && curLang !== 'tr' && curLang !== 'vi' && curLang !== 'pt-BR') || (cfg.compatSeeded === true && hiMode === 'off')) { dstr(hiInst); ra(de(), 'data-ag-prism-host-i18n'); } else if (isFn(hiInst?.setMode)) hiInst.setMode(hiMode === 'on' ? 'on' : hiMode === 'off' ? 'off' : 'auto'); });
+safe(() => { if ((hiMode !== 'off' && curLang !== 'zh-CN' && curLang !== 'zh-TW' && curLang !== 'ru' && curLang !== 'tr' && curLang !== 'vi' && curLang !== 'pt-BR') || (cfg.compatSeeded === true && hiMode === 'off')) { dstr(hiInst); ra(de(), 'data-ag-prism-host-i18n'); } else if (isFn(hiInst?.setMode)) hiInst.setMode(hiMode === 'on' ? 'on' : hiMode === 'off' ? 'off' : 'auto'); });
 safe(() => (onOffMode('omniModule') === 'off' ? dstr(omni) : omni?.sync?.(cfg, meta)));
 safe(() => sb?.sync?.(cfg, sbMeta)); safe(() => ctxMenu?.sync?.({ enabled: ctxEnabled, lang: curLang, motionLevel: motionLv }));
 safe(() => byId(SETTINGS_SEC_ID)?.__prismMountThoughtUi?.());
@@ -1313,7 +1313,7 @@ apCh(getOverlayPortal(), pill);
 safe(() => motionEngine.glideIndicator(pill, pr || prevBtn, nr || nextBtn, { durationMs: 220 }));
 scCtl.scheduleTransient(() => pill.remove(), 240);
 };
-const SETTINGS_DLG_TITLES = new Set(['Appearance', '外观', '外觀', '外観', '외관', '모양', 'Apariencia', 'Apparence', 'Darstellung', 'Erscheinungsbild', 'Görünüm', 'Settings', '设置', '設定', '설정', 'Configuración', 'Paramètres', 'Einstellungen', 'Configurações', 'Настройки', 'Ayarlar']);
+const SETTINGS_DLG_TITLES = new Set(['Appearance', '外观', '外觀', '外観', '외관', '모양', 'Внешний вид', 'Оформление', 'Apariencia', 'Apparence', 'Darstellung', 'Erscheinungsbild', 'Görünüm', 'Settings', '设置', '設定', '설정', 'Configuración', 'Paramètres', 'Einstellungen', 'Configurações', 'Настройки', 'Ayarlar']);
 const isHostSettingsFullPage = (el) => Boolean(el?.getAttribute && (el.getAttribute('data-testid') === 'settings-main-scroller' || el.getAttribute('data-testid') === 'settings-sidebar'));
 const isHostSettingsDialog = (dlg) => {
   if (!dlg) return false;

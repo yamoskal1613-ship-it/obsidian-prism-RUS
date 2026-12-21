@@ -1252,7 +1252,7 @@ test('UX-3 & UX-6 regression: prioritizes data-ag-cs-lang over host lang="en", l
     ['zh-TW', '收起原文', '機翻降級'],
     ['ja', '原文を隠す', '機械翻訳代替'],
     ['ko', '원문 숨기기', '기계 번역 대체'],
-    ['es', 'Ocultar original', 'Respaldo MT'],
+    ['ru', 'Скрыть оригинал', 'Маш. перевод'],
     ['fr', 'Masquer l’original', 'Secours MT'],
     ['de', 'Original ausblenden', 'MT-Fallback'],
     ['en', 'Hide Raw', 'Fallback'],
@@ -1356,7 +1356,7 @@ test('UX-5 & UX-8 regression: thought-settings-ui supports 8 locales + yue migra
     ['zh-CN', '拉取模型列表', '缓存 3 条'],
     ['zh-TW', '擷取模型清單', '快取 3 筆'],
     ['ko', '모델 목록 가져오기', '캐시 3개'],
-    ['es', 'Obtener modelos', 'Caché: 3'],
+    ['ru', 'Загрузить модели', 'Кэш: 3'],
     ['fr', 'Charger les modèles', 'Cache : 3'],
     ['de', 'Modelle abrufen', 'Cache: 3'],
     ['en', 'Fetch Models', 'Cache: 3'],
@@ -2691,11 +2691,11 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     assert.equal(normalizeTargetLang('en-US'), 'en');
     assert.equal(normalizeTargetLang('ja-JP'), 'ja');
     assert.equal(normalizeTargetLang('ko-KR'), 'ko');
-    assert.equal(normalizeTargetLang('es-ES'), 'es');
+    assert.equal(normalizeTargetLang('ru-RU'), 'ru');
     assert.equal(normalizeTargetLang('fr-FR'), 'fr');
     assert.equal(normalizeTargetLang('de-DE'), 'de');
 
-    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
       assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.technical?.length > 40, `Missing technical prompt for ${loc}`);
       assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.concise?.length > 40, `Missing concise prompt for ${loc}`);
     }
@@ -2722,7 +2722,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     assert.equal(isAlreadyTargetLang(jaThought, 'ja'), true, 'Japanese thought should skip when targetLang=ja');
     assert.equal(isAlreadyTargetLang(enThought, 'ko'), false, 'English thought must translate when targetLang=ko');
     assert.equal(isAlreadyTargetLang(koThought, 'ko'), true, 'Korean thought should skip when targetLang=ko');
-    assert.equal(isAlreadyTargetLang(enThought, 'es'), false, 'English thought must translate when targetLang=es');
+    assert.equal(isAlreadyTargetLang(enThought, 'ru'), false, 'English thought must translate when targetLang=ru');
     assert.equal(isAlreadyTargetLang(enThought, 'fr'), false, 'English thought must translate when targetLang=fr');
     assert.equal(isAlreadyTargetLang(enThought, 'de'), false, 'English thought must translate when targetLang=de');
     assert.equal(isAlreadyTargetLang(zhThought, 'zh-TW'), false, 'Simplified Chinese must NOT skip when targetLang=zh-TW');
@@ -2757,8 +2757,8 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
           ? 'JA:'
           : sys.includes('한국어')
           ? 'KO:'
-          : sys.includes('español')
-          ? 'ES:'
+          : sys.includes('Вы — старший инженер')
+          ? 'RU:'
           : sys.includes('français')
           ? 'FR:'
           : sys.includes('Deutsch')
@@ -2794,7 +2794,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     const aiEn = await svc.translateThought({ text: zhThought, mode: 'ai', targetLang: 'en' });
     const aiJa = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'ja' });
     const aiKo = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'ko' });
-    const aiEs = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'es' });
+    const aiRu = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'ru' });
     const aiFr = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'fr' });
     const aiDe = await svc.translateThought({ text: enThought, mode: 'ai', targetLang: 'de' });
     const aiTw = await svc.translateThought({ text: zhThought, mode: 'ai', targetLang: 'zh-TW' });
@@ -2803,7 +2803,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     assert.equal(aiEn.text, 'EN: translated reasoning');
     assert.equal(aiJa.text, 'JA: translated reasoning');
     assert.equal(aiKo.text, 'KO: translated reasoning');
-    assert.equal(aiEs.text, 'ES: translated reasoning');
+    assert.equal(aiRu.text, 'RU: translated reasoning');
     assert.equal(aiFr.text, 'FR: translated reasoning');
     assert.equal(aiDe.text, 'DE: translated reasoning');
     assert.equal(aiTw.text, 'TW: translated reasoning');
@@ -2811,7 +2811,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     assert.ok(aiEn.key.startsWith('ai_technical_en_v3_'));
     assert.ok(aiJa.key.startsWith('ai_technical_ja_v3_'));
     assert.ok(aiKo.key.startsWith('ai_technical_ko_v3_'));
-    assert.ok(aiEs.key.startsWith('ai_technical_es_v3_'));
+    assert.ok(aiRu.key.startsWith('ai_technical_ru_v3_'));
     assert.ok(aiFr.key.startsWith('ai_technical_fr_v3_'));
     assert.ok(aiDe.key.startsWith('ai_technical_de_v3_'));
     assert.ok(aiTw.key.startsWith('ai_technical_zh-TW_v3_'));
@@ -2835,12 +2835,12 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     await svc.translateThought({ text: zhThought, mode: 'machine', targetLang: 'en' });
     await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'ja' });
     await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'ko' });
-    await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'es' });
+    await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'ru' });
     await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'fr' });
     await svc.translateThought({ text: enThought, mode: 'machine', targetLang: 'de' });
     assert.deepEqual(
       gtxRequests.map((r) => r.tl),
-      ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']
+      ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']
     );
 
     // Machine-fallback key in non-zh-CN still starts with 'mt_'
@@ -3565,7 +3565,7 @@ test('Issue #14 thought-settings-ui: renders 8-locale usage hint, 5+1 anti-trans
     ['en', 'system proxy', 'Prism background service is disconnected'],
     ['ja', 'システムプロキシ', 'Prism バックグラウンドサービスに接続されていません'],
     ['ko', '시스템 프록시', 'Prism 백그라운드 서비스가 연결되지 않았습니다'],
-    ['es', 'proxy del sistema', 'El servicio en segundo plano de Prism está desconectado'],
+    ['ru', 'системному прокси', 'Фоновая служба Prism отключена'],
     ['fr', 'proxy système', 'Le service d’arrière-plan Prism est déconnecté'],
     ['de', 'Systemproxy', 'Der Prism-Hintergrunddienst ist getrennt'],
   ];
@@ -4084,11 +4084,11 @@ test('Issue #99: thought-client + tool-step-verbs translates v2.35 tool steps be
   assert.equal(verbsApi.TOOL_STEP_VERB_KEYS.length, 24);
   assert.equal(verbsApi.lookupStaticToolVerb('Spawned', 'zh-CN'), '已派生');
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     for (const k of verbsApi.TOOL_STEP_VERB_KEYS) {
       const tr = verbsApi.lookupStaticToolVerb(k, loc);
       assert.ok(typeof tr === 'string' && tr.length > 0, `Missing static verb ${k} for ${loc}`);
-      if (['ko', 'es', 'fr', 'de', 'tr'].includes(loc)) {
+      if (['ko', 'ru', 'fr', 'de', 'tr'].includes(loc)) {
         assert.equal(cjkRe.test(tr), false, `CJK leak in ${loc} static verb for ${k}: ${tr}`);
       }
     }
@@ -4229,7 +4229,7 @@ test('SSE sync scanner: lossless split-UTF8, EOF trailing line, async-iterable b
     assert.equal(r2.text, 'Final Türkçe 结论');
 
     const store = svc.loadStore();
-    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
       assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.technical?.length > 40, `Missing technical prompt for ${loc}`);
       assert.ok(SYSTEM_PROMPTS_BY_LANG[loc]?.concise?.length > 40, `Missing concise prompt for ${loc}`);
       const sys = svc._resolveSystemPrompt(store, loc);
@@ -4500,7 +4500,7 @@ test('repo-sync deploys vendor/thought-translator/sse-delta-scanner.mjs', async 
 });
 
 test('PR #139 compromise: 11-locale concise English tool-summary prompts (incl. tr/vi/pt-BR, 0 CJK) & custom prompt keeps minimal boundary guard without language override', async () => {
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
   // 1) TOOL_SUMMARY_PROMPTS_BY_LANG 必须覆盖完整 11 语种（含补齐的 tr/vi/pt-BR）且全部为简洁英文指令（0 汉字、低 Token、规则一致）
@@ -4511,7 +4511,7 @@ test('PR #139 compromise: 11-locale concise English tool-summary prompts (incl. 
     en: 'English',
     ja: 'Japanese',
     ko: 'Korean',
-    es: 'Spanish',
+    ru: 'Russian',
     fr: 'French',
     de: 'German',
     tr: 'Turkish',

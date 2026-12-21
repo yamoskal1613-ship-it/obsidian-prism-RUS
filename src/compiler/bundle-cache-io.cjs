@@ -122,6 +122,7 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
       { rel: 'src/theme/prism-theme-tokens.css', fullPath: path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css'), optional: true },
       // i18n-locales.js 活跃语言迷你切片会打入 Channel 1 bootCfg.__uiSlice，纳入源哈希确保缓存强一致
       { rel: 'i18n-locales.js', fullPath: path.join(rootDir, 'i18n-locales.js'), optional: true },
+      { rel: 'src/runtime/i18n-ru-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-ru-locale.js'), optional: true },
       { rel: 'src/runtime/i18n-tr-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-tr-locale.js'), optional: true },
       { rel: 'src/runtime/i18n-vi-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-vi-locale.js'), optional: true },
       { rel: 'src/runtime/i18n-pt-br-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-pt-br-locale.js'), optional: true },

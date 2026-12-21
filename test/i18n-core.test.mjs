@@ -245,7 +245,7 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 11 required lang
       ['en', 'English'],
       ['ja', '日本語'],
       ['ko', '한국어'],
-      ['es', 'Español'],
+      ['ru', 'Русский'],
       ['fr', 'Français'],
       ['de', 'Deutsch'],
       ['tr', 'Türkçe'],
@@ -265,7 +265,14 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 11 required lang
   assert.equal(i18nCore.normalizeLanguage('en-US'), 'en');
   assert.equal(i18nCore.normalizeLanguage('ja-JP'), 'ja');
   assert.equal(i18nCore.normalizeLanguage('ko-KR'), 'ko');
-  assert.equal(i18nCore.normalizeLanguage('es-ES'), 'es');
+  assert.equal(i18nCore.normalizeLanguage('ru'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('ru-RU'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('russian'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('русский'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('es', 'en'), 'en');
+  assert.equal(i18nCore.intlLocale('ru'), 'ru-RU');
+  assert.equal(i18nCore.htmlLangAttr('ru'), 'ru');
+  assert.equal(i18nLocales.getUiStrings('ru').showMoreN(5), 'Показать ещё 5');
   assert.equal(i18nCore.normalizeLanguage('fr-FR'), 'fr');
   assert.equal(i18nCore.normalizeLanguage('de-DE'), 'de');
   assert.equal(i18nCore.normalizeLanguage('tr-TR'), 'tr');
@@ -276,11 +283,11 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 11 required lang
   for (const cjkLang of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjkLang), true, `isCjkLanguage(${cjkLang}) must be true`);
   }
-  for (const latinLang of ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const latinLang of ['en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     assert.equal(i18nCore.isCjkLanguage(latinLang), false, `isCjkLanguage(${latinLang}) must be false`);
   }
 
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.setLanguageTitle);
     assert.ok(ui.setLanguageDesc);
@@ -402,7 +409,7 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
     'permAutoDesc',
     'permTurboDesc',
   ];
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const k of requiredNewKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} for language ${lang}`);
@@ -432,7 +439,7 @@ test('schema SSOT, scene presets, strict apiKey-stripping JSON export, and alias
   assert.equal(CONFIG_SCHEMA.effortMemory.default, 'on');
   assert.deepEqual([...CONFIG_SCHEMA.periodicModelPicker.values], ['standard', 'keyboard3d', 'off']);
   assert.equal(CONFIG_SCHEMA.periodicModelPicker.default, 'standard');
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(typeof ui.setPeriodicPickerTitle === 'string' && ui.setPeriodicPickerTitle.trim().length > 0, `Missing setPeriodicPickerTitle for ${lang}`);
     assert.ok(typeof ui.setPeriodicPickerDesc === 'string' && ui.setPeriodicPickerDesc.trim().length > 0, `Missing setPeriodicPickerDesc for ${lang}`);
@@ -513,11 +520,11 @@ test('schema SSOT, scene presets, strict apiKey-stripping JSON export, and alias
   for (const ck of convI18nKeys) {
     assert.equal(runtimeKeySetCr.has(ck), false, `${ck} must NOT be in RUNTIME_UI_KEYS`);
   }
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const ck of convI18nKeys) {
       assert.ok(typeof ui[ck] === 'string' && ui[ck].trim().length > 0, `Missing ${ck} for ${lang}`);
-      if (['en', 'es', 'fr', 'de'].includes(lang)) {
+      if (['en', 'ru', 'fr', 'de'].includes(lang)) {
         assert.equal(CJK_RE_CR.test(ui[ck]), false, `CJK leak in ${ck} (${lang})`);
       }
     }
@@ -536,7 +543,7 @@ test('UX-1 / OP-5 / UX-4 / UX-9 regressions: secret-safe config export, lightPre
   assert.equal(exportedTech.thought.stylePreset, 'technical');
   assert.equal(buildSanitizedConfigExport({ palette: 'obsidian' }, null, '1.0.1').thought, null);
 
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.lightPresetHintDark && ui.lightPresetHintDark.length > 4);
     assert.ok(ui.lightPresetHintWarm && ui.lightPresetHintWarm.length > 4);
@@ -565,13 +572,13 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     'homeLocalScopeNote',
   ];
   const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const ui = i18nLocales.getUiStrings(lang);
     const slice = i18nLocales.getRuntimeUiSlice(lang);
     for (const k of homeKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} in UI_TABLE for ${lang}`);
       assert.equal(slice.strings[k], ui[k], `Missing ${k} in getRuntimeUiSlice(${lang})`);
-      if (['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(lang)) {
+      if (['en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(lang)) {
         assert.equal(CJK_RE.test(ui[k]), false, `CJK leak in ${k} (${lang}): ${ui[k]}`);
       }
     }
@@ -847,8 +854,8 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
 
 test('i18n-ext-beta4 11-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
   const i18nExt = require('../src/runtime/i18n-ext-beta4.js');
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const LOW_POWER_RE = /低功耗|low[\s-]?power|省電力|저전력|bajo\s+consumo|basse\s+conso|sparsam|düşük\s+güç/i;
 

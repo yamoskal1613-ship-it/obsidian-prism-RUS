@@ -5,7 +5,7 @@
   if (!G) return;
 
   const SUPPORTED_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR',
   ]);
 
   const KEYS = [
@@ -21,7 +21,7 @@
     en: 'Open full diff in Sidebar|Collapse|Soft wrap|Copy code|Copied|Loading diff...|Binary file preview unavailable|No inline diff for this step|Inline preview skipped|Current file|long line|This step|New file|View full diff|Expand all ({n} more lines)|Expand all|Total +{a} -{d}|Annotate|Describe change…|Add|Cancel|Expand {n} lines|Show {n} more changes|Edit|Delete',
     ja: 'サイドバーで完全な差分を開く|閉じる|折り返し|コードをコピー|コピー済み|差分を読み込み中...|バイ너リファイルはプレビュー不可|このステップに差分はありません|インライン表示をスキップしました|現在のファイル|長行|このステップ|新規|完全な差分を見る|すべて展開（残り {n} 行）|すべて展開|累計 +{a} -{d}|注釈を追加|修正内容を入力…|追加|キャンセル|{n} 行を展開|残り {n} 箇所の変更を表示|編集|削除',
     ko: '사이드바에서 전체 차이 열기|접기|자동 줄바꿈|코드 복사|복사됨|차이점 불러오는 중...|바이너리 파일은 미리 볼 수 없습니다|이 단계에는 차이가 없습니다|인라인 미리보기를 건너뛰었습니다|현재 파일|긴 줄|이 단계|새 파일|전체 차이 보기|전체 펼치기 ({n}줄 더 있음)|전체 펼치기|누적 +{a} -{d}|주석 추가|수정 요청 입력…|추가|취소|{n}줄 펼치기|나머지 {n}개 변경 보기|편집|삭제',
-    es: 'Abrir diff completo en barra lateral|Contraer|Ajuste de linea|Copiar codigo|Copiado|Cargando diff...|Vista previa binaria no disponible|Sin diff en linea para este paso|Vista previa omitida|Archivo actual|linea larga|Este paso|Nuevo|Ver diff completo|Expandir todo ({n} lineas mas)|Expandir todo|Total +{a} -{d}|Anotar|Describe el cambio…|Agregar|Cancelar|Expandir {n} lineas|Mostrar {n} cambios mas|Editar|Eliminar',
+    ru: 'Открыть полный diff в боковой панели|Свернуть|Перенос строк|Копировать код|Скопировано|Загрузка diff...|Бинарный файл нельзя просмотреть|Встроенный diff недоступен для этого шага|Предпросмотр пропущен|Текущий файл|длинная строка|Этот шаг|Новый файл|Полный diff|Развернуть всё (ещё {n} строк)|Развернуть всё|Всего +{a} -{d}|Заметка|Опишите изменение…|Добавить|Отмена|Развернуть {n} строк|Показать ещё {n} изменений|Изменить|Удалить',
     fr: 'Ouvrir le diff complet dans la barre laterale|Reduire|Retour a la ligne|Copier le code|Copie|Chargement du diff...|Apercu binaire indisponible|Aucun diff en ligne pour cette etape|Apercu ignore|Fichier actuel|ligne longue|Cette etape|Nouveau|Voir le diff complet|Tout deplier ({n} lignes de plus)|Tout deplier|Total +{a} -{d}|Annoter|Decrivez la modification…|Ajouter|Annuler|Deplier {n} lignes|Afficher {n} autres modifications|Modifier|Supprimer',
     de: 'Vollstaendigen Diff in Seitenleiste oeffnen|Einklappen|Zeilenumbruch|Code kopieren|Kopiert|Diff wird geladen...|Binaerdatei nicht anzeigbar|Kein Inline-Diff fuer diesen Schritt|Inline-Vorschau uebersprungen|Aktuelle Datei|lange Zeile|Dieser Schritt|Neu|Vollstaendigen Diff anzeigen|Alle ausklappen ({n} weitere Zeilen)|Alle ausklappen|Gesamt +{a} -{d}|Anmerken|Aenderungswunsch…|Hinzufuegen|Abbrechen|{n} Zeilen ausklappen|{n} weitere Aenderungen anzeigen|Bearbeiten|Loeschen',
     tr: 'Tam diffi kenar cubugunda ac|Daralt|Satir kaydir|Kodu kopyala|Kopyalandi|Diff yukleniyor...|Ikili dosya onizlenemez|Bu adim icin diff yok|Satir ici onizleme atlandi|Gecerli dosya|uzun satir|Bu adim|Yeni|Tam diffi gor|Tumunu genislet ({n} satir daha)|Tumunu genislet|Toplam +{a} -{d}|Not ekle|Degisikligi yazin…|Ekle|Iptal|{n} satir genislet|{n} degisiklik daha goster|Duzenle|Sil',
@@ -51,7 +51,7 @@
     if (/^zh/.test(s)) return 'zh-CN';
     if (/^(ja|jp)|^japanese$/.test(s)) return 'ja';
     if (/^(ko|kr)|^korean$/.test(s)) return 'ko';
-    if (/^es|^spanish$/.test(s)) return 'es';
+    if (/^ru|^(russian|русский)$/.test(s)) return 'ru';
     if (/^fr|^french$/.test(s)) return 'fr';
     if (/^de|^german$/.test(s)) return 'de';
     if (/^tr|^(turkish|türkçe|turkce)$/.test(s)) return 'tr';

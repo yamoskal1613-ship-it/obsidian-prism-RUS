@@ -1590,12 +1590,12 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
 
   // 5. Full 11 locales coverage (zero yue column) & strict 0 CJK in non-CJK locales (en/ko/es/fr/de/tr/vi/pt-BR)
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  const localeCols = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const localeCols = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const [key, row] of Object.entries(WORKBENCH_I18N)) {
     assert.equal(row.length, localeCols.length, `WORKBENCH_I18N.${key} must provide all 11 locale columns`);
     for (let i = 0; i < localeCols.length; i++) {
       assert.ok(typeof row[i] === 'string' && row[i].length > 0, `WORKBENCH_I18N.${key}[${localeCols[i]}] must be non-empty`);
-      if (['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(localeCols[i])) {
+      if (['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(localeCols[i])) {
         assert.equal(cjkRe.test(row[i]), false, `WORKBENCH_I18N.${key}[${localeCols[i]}] must contain 0 CJK chars: ${row[i]}`);
       }
     }
@@ -1607,7 +1607,7 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
     ['en', 'Canvas', 'Light Checker'],
     ['ja', 'キャンバス', '明チェッカー'],
     ['ko', '캔버스', '밝은 체커'],
-    ['es', 'Lienzo', 'Damero claro'],
+    ['ru', 'Холст', 'Светлая шахматка'],
     ['fr', 'Canevas', 'Damier clair'],
     ['de', 'Leinwand', 'Helles Raster'],
     ['tr', 'Tuval', 'Açık dama'],

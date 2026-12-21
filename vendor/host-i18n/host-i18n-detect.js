@@ -257,7 +257,7 @@ ratio: ratio,
 };
 }
 function detectExternalLocalization(rootObj, doc, options) {
-if (options && (options.locale === 'tr' || options.locale === 'vi' || options.locale === 'pt-BR')) return { detected: false, layer: 0, reason: null, provider: null, detail: null };
+if (options && (options.locale === 'tr' || options.locale === 'vi' || options.locale === 'pt-BR' || options.locale === 'ru')) return { detected: false, layer: 0, reason: null, provider: null, detail: null };
 var l1 = detectLayer1External(rootObj, doc);
 if (l1.hit) return { detected: true, layer: 1, reason: 'external-ui-zh', provider: l1.provider || 'generic-external', detail: l1.detail };
 var l2 = detectLayer2ChromeZh(doc, options);

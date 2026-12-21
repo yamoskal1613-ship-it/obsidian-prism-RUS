@@ -179,7 +179,8 @@ function mountStorageGuardBanner(cfg) {
       const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-').split(/[.@]/)[0];
       if (!s || s === 'auto') return '';
       if (/^pt(?:-|$)/.test(s)) return 'pt-BR';
-      const hit = ['en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi'].find((c) => s === c || s.startsWith(c + '-'));
+      if (s === 'russian' || s === 'русский') return 'ru';
+      const hit = ['en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi'].find((c) => s === c || s.startsWith(c + '-'));
       if (hit) return hit;
       if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return 'zh-TW';
       return /^(?:zh|yue)(?:-|$)/.test(s) ? 'zh-CN' : '';

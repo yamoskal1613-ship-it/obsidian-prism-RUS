@@ -38,11 +38,11 @@ export const ARCHIVE_COPY = Object.freeze({
     ["Prism Watcher 또는 수동 종료가 필요합니다.","Windows 사이드카는 Antigravity의 분리 불가 Job Object 내부에서 실행되어 호스트가 DB 잠금을 쥔 상태에서 독립 보관 프로세스를 띄울 수 없습니다.","Obsidian Prism Watcher를 실행한 뒤 다시 시도하거나, 아래 '저장소 상세 및 오프라인 도구'에서 스크립트를 생성해 완전 종료 후 실행하세요."],
     ["오프라인 보관 프로세스를 시작할 수 없습니다.","백그라운드 전달 또는 분리 프로세스 실행에 실패했습니다.","Watcher 상태와 폴더 권한을 확인한 뒤 다시 시도하거나, 아래 '저장소 상세 및 오프라인 도구'에서 오프라인 스크립트를 수동 실행하세요."],
   ],
-  "es": [
-    ["No se puede archivar ahora.","Hay una conversación activa, una tarea programada/en segundo plano o una sesión Swarm en ejecución.","Detén las tareas activas y reintenta, o despliega \"Detalles y scripts\" abajo para generar un script sin conexión y ejecutarlo tras cerrar Antigravity."],
-    ["Ya hay un archivado en curso.","Otra tarea de archivado o restauración está ejecutándose o bloqueada.","Espera a que finalice y reintenta, o revisa el archivo de bloqueo en la carpeta de archivo."],
-    ["Se requiere Prism Watcher o cierre manual.","En Windows, el proceso auxiliar corre dentro del Job Object inseparable de Antigravity y no puede iniciar el archivador independiente.","Inicia Obsidian Prism Watcher y reintenta, o despliega \"Detalles y scripts\" abajo para ejecutar el script sin conexión tras cerrar Antigravity."],
-    ["No se pudo iniciar el proceso de archivado.","Falló la programación o el lanzamiento del proceso independiente.","Comprueba Watcher y los permisos y reintenta, o ejecuta manualmente el script desde \"Detalles y scripts\"."],
+  "ru": [
+    ["Сейчас архивация невозможна.","Выполняется активный диалог, запланированная/фоновая задача или сессия Swarm.","Остановите активные задачи и повторите попытку либо раскройте «Детали и скрипты» ниже, чтобы создать офлайн-скрипт и запустить его после закрытия Antigravity."],
+    ["Архивация уже выполняется.","Другая задача архивации или восстановления активна либо заблокирована.","Дождитесь завершения и повторите попытку или проверьте файл блокировки в папке архива."],
+    ["Требуется Prism Watcher или ручное закрытие.","В Windows вспомогательный процесс работает внутри неотделяемого Job Object Antigravity и не может запустить отдельный архиватор.","Запустите Obsidian Prism Watcher и повторите попытку либо создайте офлайн-скрипт в разделе «Детали и скрипты» и выполните его после закрытия Antigravity."],
+    ["Не удалось запустить процесс архивации.","Сбой планирования или запуска отдельного процесса архивации.","Проверьте состояние Watcher и права доступа и повторите попытку либо запустите скрипт вручную из раздела «Детали и скрипты»."],
   ],
   "fr": [
     ["Impossible d’archiver pour le moment.","Une conversation, une tâche planifiée/en arrière-plan ou une session Swarm est active.","Arrêtez les tâches actives et réessayez, ou ouvrez « Détails et scripts » ci-dessous pour générer un script hors ligne à lancer après avoir quitté Antigravity."],

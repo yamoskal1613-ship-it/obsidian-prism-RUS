@@ -17,7 +17,7 @@
   const PERM_CARD_SEL = '[data-testid="inline-permission-card"],[data-testid="computer-confirmation-card"],[data-testid="computer-permissions-card"]';
   const OVERLAY_BAR_SEL = '[data-testid="overlay-scrollbar"]', OVERLAY_THUMB_SEL = '[data-testid="overlay-scrollbar-thumb"]';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
-  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 
   const I18N = Object.freeze({
     'zh-CN': { newOutput: '有新输出', expandDetails: '展开详情 ({n})', collapseDetails: '收起详情', outline: '大纲', quoteToMain: '引用到主对话', emptyOutline: '暂无节点', turnItem: '节点 {n}' },
@@ -25,7 +25,7 @@
     en: { newOutput: 'New output', expandDetails: 'Expand details ({n})', collapseDetails: 'Collapse details', outline: 'Outline', quoteToMain: 'Quote to main chat', emptyOutline: 'No sections yet', turnItem: 'Section {n}' },
     ja: { newOutput: '新しい出力', expandDetails: '詳細を展開 ({n})', collapseDetails: '詳細を折りたたむ', outline: 'アウトライン', quoteToMain: 'メイン会話へ引用', emptyOutline: '項目がありません', turnItem: '項目 {n}' },
     ko: { newOutput: '새 출력', expandDetails: '세부 정보 펼치기 ({n})', collapseDetails: '세부 정보 접기', outline: '개요', quoteToMain: '메인 대화로 인용', emptyOutline: '항목 없음', turnItem: '항목 {n}' },
-    es: { newOutput: 'Nueva salida', expandDetails: 'Ver detalles ({n})', collapseDetails: 'Ocultar detalles', outline: 'Indice', quoteToMain: 'Citar en chat principal', emptyOutline: 'Sin secciones', turnItem: 'Seccion {n}' },
+    ru: { newOutput: 'Новый вывод', expandDetails: 'Показать детали ({n})', collapseDetails: 'Скрыть детали', outline: 'Оглавление', quoteToMain: 'Цитировать в основной чат', emptyOutline: 'Пока нет разделов', turnItem: 'Раздел {n}' },
     fr: { newOutput: 'Nouvelle sortie', expandDetails: 'Afficher details ({n})', collapseDetails: 'Masquer details', outline: 'Plan', quoteToMain: 'Citer dans le chat principal', emptyOutline: 'Aucune section', turnItem: 'Section {n}' },
     de: { newOutput: 'Neue Ausgabe', expandDetails: 'Details anzeigen ({n})', collapseDetails: 'Details ausblenden', outline: 'Gliederung', quoteToMain: 'In Hauptchat zitieren', emptyOutline: 'Keine Abschnitte', turnItem: 'Abschnitt {n}' },
     tr: { newOutput: 'Yeni cikti', expandDetails: 'Detaylari ac ({n})', collapseDetails: 'Detaylari gizle', outline: 'Anahat', quoteToMain: 'Ana sohbete alintila', emptyOutline: 'Bolum yok', turnItem: 'Bolum {n}' },
@@ -52,7 +52,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    if (s === 'russian' || s === 'русский') return 'ru';
+    for (const loc of ['ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
     return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 
@@ -96,7 +97,7 @@
     return true;
   }
 
-  const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|顶部|頂部|先頭|맨\s*위|arriba|haut|oben|yukari|len\s*dau|topo)/i;
+  const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|顶部|頂部|先頭|맨\s*위|наверх|вверх|haut|oben|yukari|len\s*dau|topo)/i;
   function isScrollTopBtn(el) {
     if (!el) return false;
     const cls = typeof el.className === 'string' ? el.className : String(el.getAttribute?.('class') || '');

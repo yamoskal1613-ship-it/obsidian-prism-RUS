@@ -78,17 +78,17 @@
       '여백 커튼', '오른쪽 빈 여백에 마우스를 두면 원화 표시', '집중 가림', '입력 및 고속 출력 중 가림을 부드럽게 높임',
       '홈 명패', '홈 좌하단에 배경화면 명패와 색점 표시', '원화 포인트 색',
     ],
-    es: [
-      'Barra óptica', 'Óptica', 'Activar o pausar fondo', 'Sí', 'No',
-      'Auto', 'Editorial', 'Enfoque', 'Inmersivo',
-      'Mantener para ver', 'Panel', 'Abrir panel de fondo Prism Dock', 'Haz clic en el icono de Obsidian Prism arriba a la derecha (o pulsa Alt+Shift+P) para abrir los ajustes de fondo',
-      'Restaurar curado auto', 'Aspecto automático restaurado',
-      'Cuarto oscuro', 'Plegar cápsula', 'Expandir barra óptica', 'Cerrar barra',
-      'Fusión', 'Isla', 'Visor',
-      'Profundidad', 'Entrelaza el sujeto sobre la placa de Inicio',
-      'Acento', 'Adapta botones al fondo', 'Luz de video', 'Ilumina bordes al ritmo del video',
-      'Cortina', 'Posa el cursor a la derecha para ver la obra', 'Enfoque', 'Profundiza suavemente el velo al escribir',
-      'Placa Inicio', 'Muestra ficha y paleta en Inicio', 'Color de acento',
+    ru: [
+      'Оптика обоев', 'Оптика', 'Вкл/выкл обоев', 'Вкл', 'Выкл',
+      'Авто', 'Журнал', 'Фокус', 'Погружение',
+      'Удерживать для оригинала', 'Панель', 'Открыть раздел Обои в Prism Dock', 'Нажмите значок Obsidian Prism вверху справа (или Alt+Shift+P), чтобы открыть настройки обоев',
+      'Сбросить на автонастройку', 'Восстановлен автоматический вид',
+      'Тонкая настройка', 'Свернуть в капсулу', 'Развернуть панель', 'Закрыть панель',
+      'Слияние', 'Остров', 'Окно',
+      'Глубина', 'Передний план поверх карточки на главной',
+      'Акцент', 'Подбирать цвет кнопок под обои', 'Подсветка видео', 'Мягко подсвечивать края в тон видео',
+      'Шторка', 'Наведите справа, чтобы открыть изображение', 'Затемнение', 'Слегка затемнять фон при вводе',
+      'Карточка', 'Показывать карточку и палитру на главной', 'Акцентный цвет',
     ],
     fr: [
       'Barre optique', 'Optique', 'Activer ou couper le fond', 'Oui', 'Non',
@@ -168,7 +168,7 @@
     if (/^zh\b/.test(s)) return 'zh-CN';
     if (/^(ja|jp)\b/.test(s)) return 'ja';
     if (/^(ko|kr)\b/.test(s)) return 'ko';
-    if (/^es\b/.test(s)) return 'es';
+    if (/^ru\b/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr\b/.test(s)) return 'fr';
     if (/^de\b/.test(s)) return 'de';
     if (/^tr\b/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';

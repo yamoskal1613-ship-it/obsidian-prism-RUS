@@ -18,7 +18,7 @@
         'en|Expand two-column view|Collapse to compact view|Live Quotas|Sync|Inspect|Waiting for live quota snapshot…|No active quota pools|5h|Wk|{n} pools',
         'ja|2カラム表示に展開|コンパクト表示に戻す|リアルタイム枠|同期|詳細|ライブ残量を取得中…|有効な枠なし|5h|週|{n} 枠',
         'ko|2열 대시보드 펼치기|간편 보기로 접기|실시간 할당량|동기화|자세히|실시간 할당량 대기 중…|활성 할당량 풀 없음|5h|주|{n}개 풀',
-        'es|Expandir vista en dos columnas|Contraer a vista compacta|Cuotas en vivo|Sincronizar|Detalle|Esperando cuota en vivo…|Sin cuotas activas|5h|Sem|{n} grupos',
+        'ru|Развернуть в две колонки|Свернуть в компактный вид|Живые квоты|Синхр.|Детали|Ожидание снимка квот…|Нет активных пулов квот|5ч|Нед.|{n} пулов',
         'fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas en direct|Sync|Détails|En attente du quota en direct…|Aucun quota actif|5h|Sem.|{n} pools',
         'de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Live-Kontingent|Sync|Details|Warte auf Live-Kontingent…|Keine aktiven Pools|5h|Wo.|{n} Pools',
         'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz',
@@ -42,7 +42,8 @@
     const low = raw.toLowerCase();
     if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
     if (/^pt(?:$|-)|^portugu/.test(low)) return 'pt-BR';
-    const match = low.match(/^(ja|ko|es|fr|de|tr|vi)(?:$|-)/);
+    if (/^(?:ru(?:$|-)|russian|русский)/.test(low)) return 'ru';
+    const match = low.match(/^(ja|ko|fr|de|tr|vi)(?:$|-)/);
     return match ? match[1] : 'en';
   };
 

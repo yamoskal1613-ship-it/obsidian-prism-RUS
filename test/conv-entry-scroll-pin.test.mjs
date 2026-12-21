@@ -693,7 +693,7 @@ test('Ch14 (effortSlider) hosts crystal-prism-core.js with late-arrival syncMP, 
   assert.equal(sb.globalThis.__agPrismEffortSlider, undefined);
 
   // 5) Ch1 全 9 语 + auto 体积远低于 W6 目标 (389,200 B) 与 Law 4 硬上限 (390,000 B)
-  for (const locale of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const locale of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: locale }, { noDiskCache: true });
     const bytes = Buffer.byteLength(ch1Expr, 'utf8');
     assert.ok(bytes < 450000, `Ch1[${locale}] (${bytes} B) expected below 450,000 B budget`);

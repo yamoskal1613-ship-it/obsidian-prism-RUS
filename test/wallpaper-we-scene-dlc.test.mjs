@@ -569,7 +569,7 @@ test('Dock 跨页签 DLC 同步、扩展包文案防误解、scene 卡片点击�
   sandbox.globalThis = sandbox;
   const vmCtx = vm.createContext(sandbox);
   for (const name of [
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js',
     'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
     'dock-we-props-parser.js', 'dock-we-props.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js', 'dock-shell.js',
   ]) {
@@ -833,7 +833,7 @@ test('Wave L #2 (前端): dock-tab-wallpaper 切槽/切宿主主题清空 ui.sel
   sandbox.window = sandbox.globalThis = sandbox;
   const vmCtx = vm.createContext(sandbox);
   for (const name of [
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js',
     'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
     'dock-we-props-parser.js', 'dock-we-props.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js', 'dock-shell.js',
   ]) {
@@ -1434,7 +1434,7 @@ function createWaveMDockHarness({ dlcInstalledInit = false, installBehavior = nu
   sandbox.window = sandbox.globalThis = sandbox;
   const vmCtx = vm.createContext(sandbox);
   for (const name of [
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js',
     'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
     'dock-we-props-parser.js', 'dock-we-props.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js', 'dock-shell.js',
   ]) {
@@ -2123,8 +2123,8 @@ test('dock-we-props: 脏属性 flushSave 返回 config_write_failed 时中止切
 test('dock-dlc-errors dlc_untrusted_engine_binary distinguishes outdated plugin vs unofficial ZIP across all 11 locales with 0 non-CJK leaks', async () => {
   const { DLC_ACTION_IDS, DLC_COPY } = await import('../src/daemon/dock-dlc-errors.mjs');
   const { formatDockHumanError } = await import('../src/daemon/dock-human-errors.mjs');
-  const locales = ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const locales = ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const untrustedIdx = Object.keys(DLC_ACTION_IDS).indexOf('dlc_untrusted_engine_binary');
   assert.equal(untrustedIdx, 3);

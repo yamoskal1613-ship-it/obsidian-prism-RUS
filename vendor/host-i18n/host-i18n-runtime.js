@@ -18,9 +18,10 @@ if (root) root.__agPrismHostI18nFactory = api;
 'use strict';
 var hasOwn = Object.prototype.hasOwnProperty;
 var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
+var RU_CHAR_RE = /[\u0400-\u04ff]/;
 var EN_ALPHA_RE = /[a-zA-Z]/;
 var _engMod = (root && root.__agPrismHostI18nEngine) || (typeof globalThis !== 'undefined' && globalThis.__agPrismHostI18nEngine) || (typeof module === 'object' && typeof require === 'function' ? require('./host-i18n-engine.js') : null);
-var _engRes = _engMod.createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn);
+var _engRes = _engMod.createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn, RU_CHAR_RE);
 var resolveDefaultReverseModule = _engRes[0], splitOuterWhitespace = _engRes[1], createHostI18nEngine = _engRes[2];
 function toLookupMap(input) {
 var arr = typeof input === 'string' ? input.split('|') : input;
@@ -213,7 +214,7 @@ return false;
 }
 var STEP_ARG_CLASS_MAP = toLookupMap('font-mono|monospace|file-path|file-name|cmd-arg|command-text');
 var STEP_ARG_ATTRS = 'data-path|data-filename|data-command|data-symbol|data-arg'.split('|');
-var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|已讀取|已編輯|已搜尋|已執行|正在執行|已檢視|已建立|建立於|已刪除|已檢查|已發佈|已發布|已終止|已衍生|正在衍生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi|Đọc|Đã đọc|Đã sửa|Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đăng|Đã dừng|Lido|Editado|Analisado|Pesquisado|Executou|Em execução|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Publicado|Encerrado');
+var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|已讀取|已編輯|已搜尋|已執行|正在執行|已檢視|已建立|建立於|已刪除|已檢查|已發佈|已發布|已終止|已衍生|正在衍生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi|Đọc|Đã đọc|Đã sửa|Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đăng|Đã dừng|Lido|Editado|Analisado|Pesquisado|Executou|Em execução|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Publicado|Encerrado|Прочитано|Изменено|Проанализировано|Выполнен поиск|Выполнено|Выполняется|Просмотрено|Изучено|Создано|Обновлено|Удалено|Список получен|Проверено|Опубликовано|Завершено принудительно');
 function isStepPathSegChar(c) {
 return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 45;
 }
@@ -243,7 +244,7 @@ return true;
 }
 return false;
 }
-var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|任務日誌|Görev günlüğü|Nhật ký tác vụ|Log da tarefa|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
+var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|任務日誌|Görev günlüğü|Nhật ký tác vụ|Log da tarefa|Журнал задачи|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
 var STEP_PLAIN_TEXT_PREFIX_RE = /^(?:(?:Thought|Worked)\s+for\b|Thinking(?:\.\.\.|…)?$|Thought\s+process$|Asking(?:\s|$)|Waiting(?:\s|$)|Explored(?:\s|,|$)|Ran(?:\s|$)|Running(?:\s|$)|Edited(?:\s|$)|Read(?:\s|$)|Analyzed(?:\s|$)|Searched(?:\s|$)|Viewed(?:\s|$)|Listed(?:\s|$)|Checked(?:\s|$)|Deleted(?:\s|$)|Posted(?:\s|$)|Killed(?:\s|$)|Spawned(?:\s|$)|Spawning(?:\s|$)|Worked$|Timed\s+\d+|Timer\s+has\s+expired$|\d+(?:\s*\/\s*\d+)?\s+steps?$|\d+\s+tasks?\s+running$|(?:Outside|Inside)\s+of\s+Project$|Task\s+Logs?$|Agent\s+finished|Process\s+exited|Exited\s+with\s+code\s+-?\d+$|Notification\s+timeout\s+reached$|finished$|Finished$)/;
 var STEP_TAIL_EXITED_RE = /^\s*Exited\s+with\s+code\s+-?\d+$/;
 var STEP_TAIL_TIMEOUT_RE = /^\s*Notification\s+timeout\s+reached$/;
@@ -610,7 +611,8 @@ var win = opts.root || (typeof window !== 'undefined' ? window : typeof globalTh
 var doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
 try { if (win && win.__agPrismHostI18n && isFn(win.__agPrismHostI18n.destroy)) win.__agPrismHostI18n.destroy(); } catch (e) {}
 var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
-var locale = opts.locale === 'tr' || opts.locale === 'vi' || opts.locale === 'pt-BR' || opts.locale === 'zh-TW' ? opts.locale : 'zh-CN';
+var reqLoc = opts.locale || opts.targetLocale || (opts.dict && opts.dict.locale) || '';
+var locale = reqLoc === 'tr' || reqLoc === 'vi' || reqLoc === 'pt-BR' || reqLoc === 'ru' || reqLoc === 'zh-TW' ? reqLoc : 'zh-CN';
 var initialHtmlLang = doc && doc.documentElement ? getAttr(doc.documentElement, 'lang') : null;
 var nowFn = isFn(opts.nowFn) ? opts.nowFn : function () { return Date.now(); };
 var perfNowFn = isFn(opts.perfNowFn) ? opts.perfNowFn : isFn(opts.nowFn) ? nowFn : (typeof performance !== 'undefined' && isFn(performance.now) ? function () { return performance.now(); } : nowFn);
@@ -624,15 +626,15 @@ var customMutationObserver = opts.MutationObserver || null, inputDict = opts.dic
 var customReversePatterns = opts.reversePatterns || null, customReverseOverrides = opts.reverseExactOverrides || null, customReverseCrossRules = opts.reverseCrossNodeRules || null;
 var seedExact = Object.create(null);
 if (inputDict.exact && typeof inputDict.exact === 'object') for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
-var internalDictSeed = { exact: seedExact, patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [], rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [] };
+var internalDictSeed = { locale: locale, exact: seedExact, patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [], rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [] };
 inputDict = options = opts = null;
 var forwardEngine = null, reverseEngine = null, activeEngine = null, translateSingleUnit = null, translatedValues = Object.create(null), _acnr = [];
 function selectEngineForMode(targetMode) {
 if (targetMode === 'off') {
-if (!reverseEngine) reverseEngine = createHostI18nEngine(internalDictSeed, { direction: 'reverse', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
+if (!reverseEngine) reverseEngine = createHostI18nEngine(internalDictSeed, { direction: 'reverse', locale: 'zh-CN', targetLocale: 'zh-CN', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
 activeEngine = reverseEngine; translateSingleUnit = reverseEngine.translateUnit; translatedValues = Object.create(null); _acnr = reverseEngine.crossNodeRules || [];
 } else {
-if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', locale: locale, root: win });
+if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', locale: locale, targetLocale: locale, root: win });
 activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit || forwardEngine.translate; translatedValues = forwardEngine.translatedValues || Object.create(null); _acnr = [];
 }
 }
@@ -1399,7 +1401,7 @@ var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var alertChild = alertSpan.firstChild; alertChild; alertChild = alertChild.nextSibling) {
 if (alertChild.nodeType === 3 && alertChild.nodeValue && alertChild.nodeValue.trim() === 'Type') {
-var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'vi' ? 'Nhập' : state.locale === 'pt-BR' ? 'Digite' : state.locale === 'zh-TW' ? '輸入' : state.locale === 'zh-CN' ? '输入' : '';
+var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'vi' ? 'Nhập' : state.locale === 'pt-BR' ? 'Digite' : state.locale === 'ru' ? 'Введите' : state.locale === 'zh-TW' ? '輸入' : state.locale === 'zh-CN' ? '输入' : '';
 if (typeRep) _wrTx(alertChild, alertChild.nodeValue, alertChild.nodeValue.replace('Type', typeRep));
 }
 }
@@ -1407,13 +1409,19 @@ processedAlerts.add(alertSpan);
 }
 }
 _trAt(el, ctx);
-var fwdSw = (state.locale === 'zh-CN' || state.locale === 'zh-TW') && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
+var fwdSw = (state.locale === 'zh-CN' || state.locale === 'zh-TW' || state.locale === 'ru') && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
 if (fwdSw) {
+if (state.locale === 'ru') {
+var hasWsBetween = fwdSw.lead.nextSibling && fwdSw.lead.nextSibling.nodeType === 3 && !(fwdSw.lead.nextSibling.nodeValue || '').trim();
+_wrTx(fwdSw.lead, fwdSw.lead.nodeValue, hasWsBetween ? 'Также включает' : 'Также включает ');
+_wrTx(fwdSw.tail, fwdSw.tail.nodeValue, ' при работе в этом проекте.');
+} else {
 _wrTx(fwdSw.lead, fwdSw.lead.nodeValue, state.locale === 'zh-TW' ? '在此專案中工作時，也包含' : '在此项目中工作时，也包含');
 for (var bw = fwdSw.lead.nextSibling; bw && bw !== fwdSw.tail; bw = bw.nextSibling) {
 if (bw.nodeType === 3 && !(bw.nodeValue || '').trim()) _wrTx(bw, bw.nodeValue, '');
 }
 _wrTx(fwdSw.tail, fwdSw.tail.nodeValue, '。');
+}
 }
 }
 if (budget) budget.tick();
@@ -2512,7 +2520,7 @@ win.addEventListener('focus', focusHandler);
 function boot(targetMode) {
 mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
 state.mode = mode;
-if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', locale); } catch (e) {}
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR' || locale === 'ru') && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', locale); } catch (e) {}
 selectEngineForMode(mode);
 state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
 bootAt = nowFn();
@@ -2562,7 +2570,7 @@ getStatus: function () {
 var modUnits = countTranslatedUnits();
 var isOffMode = state.mode === 'off';
 return {
-active: state.active, mode: state.mode, status: state.status, reason: state.reason,
+active: state.active, mode: state.mode, locale: state.locale, targetLocale: state.locale, status: state.status, reason: state.reason,
 detectedProvider: state.detectedProvider, translatedCount: isOffMode ? 0 : modUnits,
 restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countActive() : 0, yielded: state.yielded,
 };
@@ -2570,7 +2578,7 @@ restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countAc
 destroy: function () {
 teardownRuntime('off', 'destroyed', false, null, true);
 if (win && win.__agPrismT2OwnIg === _t2OwnIg) try { delete win.__agPrismT2OwnIg; } catch (e) { win.__agPrismT2OwnIg = null; }
-if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === locale) try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR' || locale === 'ru') && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === locale) try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
 },
 setMode: function (nextMode, forceReboot) {
 var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';

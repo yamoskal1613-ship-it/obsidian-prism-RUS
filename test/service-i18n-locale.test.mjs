@@ -21,8 +21,8 @@ const messagesStorage = require(path.join(ROOT, 'src/utils/service-messages-stor
 const installSummaryI18n = require(path.join(ROOT, 'src/utils/install-summary-i18n.cjs'));
 const installPlugin = require(path.join(ROOT, 'tools/install-plugin.cjs'));
 
-const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -39,7 +39,7 @@ test('service-locale.cjs: 9-locale normalization, config priority, auto detectio
   assert.equal(serviceLocale.normalizeServiceLocale('zh-yue'), 'zh-CN');
   assert.equal(serviceLocale.normalizeServiceLocale('ja_JP.UTF-8'), 'ja');
   assert.equal(serviceLocale.normalizeServiceLocale('ko-KR'), 'ko');
-  assert.equal(serviceLocale.normalizeServiceLocale('es-MX'), 'es');
+  assert.equal(serviceLocale.normalizeServiceLocale('ru-RU'), 'ru');
   assert.equal(serviceLocale.normalizeServiceLocale('fr-CA'), 'fr');
   assert.equal(serviceLocale.normalizeServiceLocale('de-DE'), 'de');
   assert.equal(serviceLocale.normalizeServiceLocale('tr_TR.UTF-8'), 'tr');

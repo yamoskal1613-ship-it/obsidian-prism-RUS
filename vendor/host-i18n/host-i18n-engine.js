@@ -5,7 +5,8 @@
   if (root) root.__agPrismHostI18nEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function () {
   'use strict';
-  function createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn) {
+  function createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn, RU_CHAR_RE) {
+  RU_CHAR_RE = RU_CHAR_RE || /[\u0400-\u04ff]/;
 function _cnbc(maxSize) {
 var cap = maxSize > 4 ? maxSize : 2048, genCap = cap >> 1;
 var hot = Object.create(null), cold = Object.create(null), hotSize = 0, coldSize = 0;
@@ -255,7 +256,7 @@ var charList = [];
 var allValid = alts.length > 0;
 for (var aIdx = 0; aIdx < alts.length; aIdx++) {
 var alt = alts[aIdx];
-if (!alt || !/^[A-Za-z0-9\u4e00-\u9fa5]/.test(alt)) {
+if (!alt || !/^[A-Za-z0-9\u0400-\u04ff\u4e00-\u9fa5]/.test(alt)) {
 allValid = false;
 break;
 }
@@ -353,8 +354,15 @@ trailing: str.slice(end),
 function createHostI18nEngine(dictData, engineOptions) {
 var engOpts = engineOptions || {};
 var direction = engOpts.direction === 'reverse' ? 'reverse' : 'forward';
-var useCjkPunc = engOpts.locale ? (engOpts.locale === 'zh-CN' || engOpts.locale === 'zh-TW') : true;
 var data = dictData || {};
+var targetLocale =
+(engOpts.targetLocale === 'ru' || engOpts.locale === 'ru' || data.locale === 'ru') ? 'ru' :
+(engOpts.targetLocale === 'tr' || engOpts.locale === 'tr' || data.locale === 'tr') ? 'tr' :
+(engOpts.targetLocale === 'vi' || engOpts.locale === 'vi' || data.locale === 'vi') ? 'vi' :
+(engOpts.targetLocale === 'pt-BR' || engOpts.locale === 'pt-BR' || data.locale === 'pt-BR') ? 'pt-BR' :
+(engOpts.targetLocale === 'zh-TW' || engOpts.locale === 'zh-TW' || data.locale === 'zh-TW') ? 'zh-TW' : 'zh-CN';
+var isRuTarget = targetLocale === 'ru';
+var useCjkPunc = (engOpts.locale || engOpts.targetLocale || data.locale) ? (targetLocale === 'zh-CN' || targetLocale === 'zh-TW') : true;
 var exactDict = data.exact || {};
 var revModule = null;
 var revExactOverrides = null;
@@ -566,7 +574,7 @@ var normalized = normalizeWhitespace(rawStr);
 if (!normalized) return null;
 if (unitCache.has(normalized)) return unitCache.get(normalized);
 if (normalized in exactLookup) return cacheAndReturn(normalized, exactLookup[normalized]);
-if (!EN_ALPHA_RE.test(normalized) || translatedValues[normalized] || (ZH_CHAR_RE.test(normalized) && !/[a-zA-Z]{2,}/.test(normalized))) return cacheAndReturn(normalized, null);
+if (!EN_ALPHA_RE.test(normalized) || translatedValues[normalized] || ((ZH_CHAR_RE.test(normalized) || (isRuTarget && RU_CHAR_RE.test(normalized))) && !/[a-zA-Z]{2,}/.test(normalized))) return cacheAndReturn(normalized, null);
 var patRes = applyPatterns(normalized);
 if (patRes !== null) return cacheAndReturn(normalized, patRes);
 if (':：….？?!！'.indexOf(normalized.charAt(normalized.length - 1)) !== -1) {

@@ -5,7 +5,7 @@
   if (!G) return;
 
   const SUPPORTED_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR',
   ]);
 
   const KEYS = [
@@ -23,7 +23,7 @@
     en: 'Read {n} files|Ran {n} commands|Edited {n} files|Ran {n} searches|Completed {n} steps| · |Expand step details|Collapse step details|{n} images|Show {n} more|Collapse gallery|Zoom in|Zoom out|Fit|100%|Single|Side-by-side|Wipe|Quote & ask|Open in Sidebar|Close|Previous image|Next image|Inserted into composer|Regarding image "{name}": |Image unavailable|Copy image|Copied image|Reveal in folder|Copy failed|Process images · {n}|Show preview|{n} inline images|View full',
     ja: '{n} 件のファイルを読み込み|{n} 件のコマンドを実行|{n} 件のファイルを編集|{n} 回の検索を実行|{n} ステップを完了| · |ステップ詳細を展開|ステップ詳細を折りたたむ|画像 {n} 枚|残り {n} 枚を表示|ギャラリーを閉じる|拡大|縮小|全体表示|100%|単体|並列|ワイプ|引用して質問|サイドバーで開く|閉じる|前の画像|次の画像|入力欄に挿入しました|画像「{name}」について質問です: |画像を読み込めません|画像をコピー|画像をコピーしました|フォルダで表示|コピーに失敗しました|プロセス画像 · {n} 枚|プレビューを表示|インライン画像 {n} 枚|拡大表示',
     ko: '파일 {n}개 읽음|명령 {n}개 실행|파일 {n}개 수정|검색 {n}회 실행|단계 {n}개 완료| · |단계 세부 정보 펼치기|단계 세부 정보 접기|이미지 {n}장|{n}장 더 보기|갤러리 접기|확대|축소|맞춤|100%|단일|나란히|슬라이더|인용 후 질문|사이드바에서 열기|닫기|이전 이미지|다음 이미지|입력창에 삽입됨|이미지 "{name}" 관련 질문: |이미지를 불러올 수 없음|이미지 복사|이미지를 복사했습니다|폴더에서 열기|복사 실패|처리 이미지 · {n}장|미리보기 펼치기|인라인 이미지 {n}장|크게 보기',
-    es: '{n} archivos leidos|{n} comandos ejecutados|{n} archivos editados|{n} busquedas ejecutadas|{n} pasos completados| · |Expandir detalles de pasos|Contraer detalles de pasos|{n} imagenes|Mostrar {n} mas|Contraer galeria|Acercar|Alejar|Ajustar|100%|Unica|Lado a lado|Cortina|Citar y preguntar|Abrir en barra lateral|Cerrar|Imagen anterior|Imagen siguiente|Insertado en el editor|Sobre la imagen "{name}": |Imagen no disponible|Copiar imagen|Imagen copiada|Mostrar en carpeta|Error al copiar|Imagenes de proceso · {n}|Mostrar vista previa|{n} imagenes integradas|Ver completo',
+    ru: 'Прочитано файлов: {n}|Выполнено команд: {n}|Изменено файлов: {n}|Выполнено поисков: {n}|Выполнено шагов: {n}| · |Показать детали шагов|Скрыть детали шагов|Изображений: {n}|Показать ещё {n}|Свернуть галерею|Увеличить|Уменьшить|По размеру|100%|Одно|Рядом|Шторка|Цитировать и спросить|Открыть в боковой панели|Закрыть|Предыдущее|Следующее|Вставлено в поле ввода|Об изображении «{name}»: |Изображение недоступно|Копировать изображение|Изображение скопировано|Показать в папке|Ошибка копирования|Изображения процесса · {n}|Показать предпросмотр|Встроенных изображений: {n}|Полный размер',
     fr: '{n} fichiers lus|{n} commandes executees|{n} fichiers modifies|{n} recherches effectuees|{n} etapes terminees| · |Afficher le detail des etapes|Replier le detail des etapes|{n} images|Afficher {n} de plus|Replier la galerie|Zoom avant|Zoom arriere|Ajuster|100%|Simple|Cote a cote|Rideau|Citer et demander|Ouvrir dans la barre laterale|Fermer|Image precedente|Image suivante|Insere dans la zone de saisie|A propos de image "{name}" : |Image indisponible|Copier image|Image copiee|Afficher dans le dossier|Echec de copie|Images de processus · {n}|Afficher apercu|{n} images integrees|Voir en grand',
     de: '{n} Dateien gelesen|{n} Befehle ausgefuehrt|{n} Dateien bearbeitet|{n} Suchen ausgefuehrt|{n} Schritte abgeschlossen| · |Schrittdetails ausklappen|Schrittdetails einklappen|{n} Bilder|{n} weitere anzeigen|Galerie einklappen|Vergroessern|Verkleinern|Einpassen|100%|Einzeln|Nebeneinander|Vorhang|Zitieren & fragen|In Seitenleiste oeffnen|Schliessen|Vorheriges Bild|Naechstes Bild|In Eingabefeld eingefuegt|Zu Bild "{name}": |Bild nicht verfuegbar|Bild kopieren|Bild kopiert|Im Ordner anzeigen|Kopieren fehlgeschlagen|Prozessbilder · {n}|Vorschau anzeigen|{n} Inline-Bilder|Vollbild',
     tr: '{n} dosya okundu|{n} komut calistirildi|{n} dosya duzenlendi|{n} arama yapildi|{n} adim tamamlandi| · |Adim detaylarini genislet|Adim detaylarini daralt|{n} gorsel|{n} tane daha goster|Galeriyi daralt|Yakinlastir|Uzaklastir|Sigdir|100%|Tek|Yan yana|Perde|Alintila ve sor|Kenar cubugunda ac|Kapat|Onceki gorsel|Sonraki gorsel|Giris kutusuna eklendi|"{name}" gorseli hakkinda: |Gorsel kullanilamiyor|Gorseli kopyala|Gorsel kopyalandi|Klasorde goster|Kopyalama basarisiz|Islem gorselleri · {n}|Onizlemeyi goster|{n} satir ici gorsel|Tam boyut',
@@ -53,7 +53,7 @@
     if (/^zh/.test(s)) return 'zh-CN';
     if (/^(ja|jp)|^japanese$/.test(s)) return 'ja';
     if (/^(ko|kr)|^korean$/.test(s)) return 'ko';
-    if (/^es|^spanish$/.test(s)) return 'es';
+    if (/^ru|^(russian|русский)$/.test(s)) return 'ru';
     if (/^fr|^french$/.test(s)) return 'fr';
     if (/^de|^german$/.test(s)) return 'de';
     if (/^tr|^(turkish|türkçe|turkce)$/.test(s)) return 'tr';

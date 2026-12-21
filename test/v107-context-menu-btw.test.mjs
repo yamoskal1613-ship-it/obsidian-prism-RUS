@@ -706,7 +706,7 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ['en', 'en', 'Copy', 'Open side chat'],
     ['ja', 'ja', 'コピー', 'サイド会話を開く'],
     ['ko', 'ko', '복사', '사이드 채팅 열기'],
-    ['es', 'es', 'Copiar', 'Abrir chat lateral'],
+    ['ru', 'ru', 'Копировать', 'Открыть боковой чат'],
     ['fr', 'fr', 'Copier', 'Ouvrir le chat lateral'],
     ['de', 'de', 'Kopieren', 'Seitenchat oeffnen'],
   ];

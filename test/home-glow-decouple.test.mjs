@@ -381,8 +381,8 @@ test('Issue #149 9-locale i18n copy (0 CJK in non-CJK) and settings-ext-beta4 ho
 
   const ext = sb.__agPrismI18nExtBeta4;
   assert.ok(ext, 'i18n-ext-beta4 must register __agPrismI18nExtBeta4');
-  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const nonCjk = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
   for (const lang of langs) {
     const s = ext.getStrings(lang);
     assert.ok(s?.setHomeGlowTitle, `${lang} missing setHomeGlowTitle`);

@@ -170,12 +170,13 @@ test('Issue #315 batterySaver: static redlines, 4-platform schema sync, and Dock
   i18nBox.window = i18nBox.globalThis = i18nBox;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8'), i18nBox);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-latin.js'), 'utf8'), i18nBox);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-ru.js'), 'utf8'), i18nBox);
   const packs = i18nBox.__agPrismDockI18n.packs;
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr']) {
     assert.ok(typeof packs[loc]?.appBatterySaver === 'string' && packs[loc].appBatterySaver.trim(), `${loc} missing appBatterySaver`);
     assert.ok(typeof packs[loc]?.appBatterySaverDesc === 'string' && packs[loc].appBatterySaverDesc.trim(), `${loc} missing appBatterySaverDesc`);
   }
-  for (const loc of ['en', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['en', 'ru', 'fr', 'de', 'tr']) {
     assert.equal(/[\u4e00-\u9fff]/.test(packs[loc].appBatterySaver + packs[loc].appBatterySaverDesc), false, `${loc} must not contain CJK Hanzi`);
   }
 });

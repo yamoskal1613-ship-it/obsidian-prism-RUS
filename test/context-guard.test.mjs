@@ -307,7 +307,7 @@ test('Ch24 3 safety blockers (pending-approval, streaming, host-compacting) wait
 test('Ch24 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF / pure-ASCII CSS', () => {
   const expectedIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   assert.deepEqual([...new Set(Object.values(cgI18n.LOCALE_MAP))].sort((a, b) => a - b), expectedIndices);
-  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const idx = cgI18n.resolveLocaleIdx(tag);
     assert.ok(idx >= 0 && idx < 11, `Unresolved locale ${tag}`);
   }

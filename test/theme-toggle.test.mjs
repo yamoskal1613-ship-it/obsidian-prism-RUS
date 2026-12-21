@@ -418,7 +418,7 @@ test('5. #321: ui-runtime isDarkTheme honors themeOverride="light" with active w
   const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(codeOnly), false);
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['en', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['en', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const m = src.match(new RegExp(`${loc}:\\s*'([^']*)'`));
     assert.ok(m, `Missing locale ${loc} in theme-toggle.js`);
     assert.equal(cjkRe.test(m[1]), false, `Non-CJK locale ${loc} leaked Hanzi: ${m[1]}`);
@@ -668,7 +668,7 @@ test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1
   assert.ok(mergedCss.startsWith(minTokensCss), 'Ch1 readCss() must prepend minified prism-theme-tokens.css before style.css');
   assert.ok(mergedCss.length > minTokensCss.length + 1000, 'Ch1 readCss() must include full style.css after token contract layer');
 
-  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const expr = cdp.buildInjectExpression({ ...DEFAULT_CONFIG, language });
     const bytes = Buffer.byteLength(expr, 'utf8');
     assert.ok(bytes < 450000, `Ch1 ${language} bytes (${bytes}) exceeded < 450000 ADR-008 limit`);

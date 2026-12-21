@@ -24,7 +24,7 @@ const {
 } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
-const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   let s = String(raw || '').trim();
   if (!s || s.toLowerCase() === 'auto') {
@@ -35,7 +35,7 @@ function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese') || lo.startsWith('zh')) return 'zh-CN';
   if (lo.startsWith('ja')) return 'ja';
   if (lo.startsWith('ko')) return 'ko';
-  if (lo.startsWith('es')) return 'es';
+  if (lo.startsWith('ru') || lo === 'russian' || lo === 'русский') return 'ru';
   if (lo.startsWith('fr')) return 'fr';
   if (lo.startsWith('de')) return 'de';
   if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';

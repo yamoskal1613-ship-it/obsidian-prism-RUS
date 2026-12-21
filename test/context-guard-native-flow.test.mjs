@@ -652,11 +652,11 @@ test('A1/A2/A3/A4/A5/A6 + B1/B2/B3 context-guard hardening regressions', async (
   ctrlLow.destroy();
 
   // B2: all 11 locales updated wsContextGuardSafeHint
-  for (const rel of ['dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js']) {
+  for (const rel of ['dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js']) {
     require(`../vendor/prism-dock/${rel}`);
   }
   const packs = globalThis.__agPrismDockI18n?.packs || {};
-  for (const loc of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const loc of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     assert.ok(String(packs[loc]?.wsContextGuardSafeHint || '').includes('/compact'), `missing /compact hint in ${loc}`);
   }
 });

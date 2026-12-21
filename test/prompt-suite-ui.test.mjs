@@ -532,7 +532,7 @@ test('4. Conflict / missing-tokens / language-mismatch preserve draft and open c
   tid(sr, 'close').click();
 
   // Verify non-CJK locales expose new warnings with 0 Hanzi
-  for (const loc of ['en', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['en', 'ru', 'fr', 'de', 'tr']) {
     const txt = peI18n.getClientText(loc, dom.doc);
     for (const k of ['truncatedWarning', 'placeholderWarning', 'overExpandedWarning']) {
       ok(txt[k] && txt[k].length > 0, `Missing ${k} for ${loc}`);
@@ -638,8 +638,8 @@ test('6. 11 locales (0 Han in non-CJK) + all 10 error codes (incl. insecure_http
   for (const required of ['insecure_http_blocked', 'truncated', 'no_profile', 'auth_failed', 'rate_limited', 'network_error', 'timeout', 'empty_prompt', 'prompt_too_long', 'provider_error']) {
     ok(peI18n.ERROR_CODES.includes(required), `missing ${required}`);
   }
-  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const loc of ALL_11) {
     for (const [k, v] of Object.entries(peI18n.CLIENT_TEXT[loc])) {
       ok(typeof v === 'string' && v.length > 0, `${loc}.${k} empty`);

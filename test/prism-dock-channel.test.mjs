@@ -14,14 +14,14 @@ const VENDOR_DOCK_DIR = path.join(ROOT, 'vendor', 'prism-dock');
 const BUILDER_FILE = path.join(ROOT, 'src', 'channels', 'builders-prism-dock.cjs');
 const cdp = require(path.join(ROOT, 'cdp.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_TERM_RE = /octopath|八方旅人/i;
 const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
 
 const DOCK_RUNTIME_FILES = [
   'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
-  'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js',
+  'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js',
   'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js',
   'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
   'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
@@ -361,6 +361,7 @@ test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms
   const latinPath = path.join(VENDOR_DOCK_DIR, 'dock-i18n-latin.js');
   const cjkV2Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v2-cjk.js');
   const latinV2Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v2-latin.js');
+  const ruV2Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v2-ru.js');
   const latinSrc = fs.readFileSync(latinPath, 'utf8');
   const latinV2Src = fs.readFileSync(latinV2Path, 'utf8');
   assert.equal(CJK_RE.test(latinSrc), false, 'dock-i18n-latin.js must have 0 Hanzi');
@@ -374,6 +375,7 @@ test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms
   vm.runInContext(latinSrc, ctx, { filename: latinPath });
   vm.runInContext(fs.readFileSync(cjkV2Path, 'utf8'), ctx, { filename: cjkV2Path });
   vm.runInContext(latinV2Src, ctx, { filename: latinV2Path });
+  vm.runInContext(fs.readFileSync(ruV2Path, 'utf8'), ctx, { filename: ruV2Path });
 
   const packs = box.__agPrismDockI18n?.packs;
   assert.ok(packs && typeof packs === 'object', '__agPrismDockI18n.packs must be populated');
@@ -399,7 +401,7 @@ test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms
       assert.equal(typeof packs[loc][k], 'string', `${loc}.${k} must be a string`);
       assert.ok(packs[loc][k].trim().length > 0, `${loc}.${k} must be non-empty`);
       assert.equal(/[|\n]/.test(packs[loc][k]), false, `${loc}.${k} must not contain | or newline`);
-      if (loc === 'ko' || loc === 'en' || loc === 'es' || loc === 'fr' || loc === 'de' || loc === 'tr') {
+      if (loc === 'ko' || loc === 'en' || loc === 'ru' || loc === 'fr' || loc === 'de' || loc === 'tr') {
         assert.equal(CJK_RE.test(packs[loc][k]), false, `non-CJK/ko locale ${loc}.${k} must have 0 Hanzi`);
       }
     }
@@ -422,7 +424,7 @@ test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms
   assert.equal('yue' in galI18n, false, 'dock-wp-gallery.js I18N must not include standalone yue');
   const galEnKeys = Object.keys(galI18n.en || {}).sort();
   assert.ok(galEnKeys.length >= 20, 'dock-wp-gallery.js I18N en keys must be populated');
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const NON_CJK = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
   for (const loc of CANONICAL_9_LOCALES) {
     assert.ok(galI18n[loc] && typeof galI18n[loc] === 'object', `dock-wp-gallery missing locale: ${loc}`);
     assert.deepEqual(Object.keys(galI18n[loc]).sort(), galEnKeys, `dock-wp-gallery ${loc} key parity mismatch vs en`);
@@ -1384,8 +1386,8 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   const { normalizeDockLocale, createPrismDockChannelBuilders } = require(BUILDER_FILE);
   const { resolveChannelLocaleSig } = require(path.join(ROOT, 'src', 'channels', 'channel-spec.cjs'));
 
-  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK_11 = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 
   const cjkV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-cjk.js');
   const latinV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-latin.js');

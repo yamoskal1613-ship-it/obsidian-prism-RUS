@@ -172,7 +172,7 @@
     en: 'Cache|Throughput|TTFT|Latest Rate|Context Window|Active Model|used|free| sub|5h|Wk|5h Quota|Weekly Quota|avg|Using local Gemini API Key',
     ja: 'キャッシュ|スループット|初回応答|最新速度|コンテキスト|現在のモデル|使用|残り| サブ|5h|週|5h 枠|週間枠|累計|ローカル Gemini API Key を使用中',
     ko: '캐시|처리 속도|첫 토큰 지연|최근 속도|컨텍스트 창|현재 모델|사용|여유| 서브|5h|주|5h 할당|주간 할당|누적|로컬 Gemini API Key 사용 중',
-    es: 'Caché|Rendimiento|TTFT|Velocidad rec.|Ventana de ctx|Modelo activo|usado|libre| sub|5h|Sem|Cuota 5h|Cuota sem.|acum.|Usando API Key local de Gemini',
+    ru: 'Кэш|Скорость|TTFT|Посл. скор.|Окно конт.|Модель|исп.|своб.| саб|5ч|Нед|Квота 5ч|Нед. квота|всего|Используется локальный Gemini API Key',
     fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous|5h|Heb|Quota 5h|Quota hebdo|cum.|Clé API Gemini locale active',
     de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub|5h|W|5h-Kontingent|Wochenkontingent|ges.|Lokaler Gemini-API-Key aktiv',
     tr: 'Önbellek|Verim|TTFT|Son Hız|Bağlam|Aktif Model|dolu|boş| alt|5h|Hf|5s Kota|Haftalık Kota|ort.|Yerel Gemini API Key etkin',

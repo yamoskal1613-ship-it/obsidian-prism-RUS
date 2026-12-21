@@ -190,70 +190,70 @@ export function formatTimecodeMs(seconds) {
   return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
 }
 
-// 11-language table: [zh-CN, zh-TW, en, ja, ko, es, fr, de, tr, vi, pt-BR]
+// 11-language table: [zh-CN, zh-TW, en, ja, ko, ru, fr, de, tr, vi, pt-BR]
 export const WORKBENCH_I18N = {
-  viewCanvas: ['画布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Lienzo', 'Canevas', 'Leinwand'],
-  viewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Código', 'Source', 'Quelltext'],
-  viewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Vista previa', 'Aperçu', 'Vorschau'],
-  viewSplit: ['对照', '對照', 'Split', '分割', '분할', 'Dividido', 'Scindé', 'Geteilt'],
-  viewTable: ['表格', '表格', 'Table', 'テーブル', '표', 'Tabla', 'Tableau', 'Tabelle'],
-  viewRaw: ['纯文本', '純文字', 'Raw Text', 'テキスト', '원문', 'Texto sin formato', 'Texte brut', 'Rohtext'],
-  bgChecker: ['棋盘格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Damero', 'Damier', 'Raster'],
-  bgCheckerLight: ['浅棋盘格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Damero claro', 'Damier clair', 'Helles Raster'],
-  bgCheckerDark: ['深棋盘格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Damero oscuro', 'Damier sombre', 'Dunkles Raster'],
-  bgDark: ['深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Oscuro', 'Sombre', 'Dunkel'],
-  bgLight: ['浅色底', '淺色底', 'Light', 'ライト', '밝게', 'Claro', 'Clair', 'Hell'],
-  fitWin: ['适应窗口', '適應視窗', 'Fit', '全体表示', '맞춤', 'Ajustar', 'Ajuster', 'Anpassen'],
+  viewCanvas: ['画布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Холст', 'Canevas', 'Leinwand'],
+  viewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Исходник', 'Source', 'Quelltext'],
+  viewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Просмотр', 'Aperçu', 'Vorschau'],
+  viewSplit: ['对照', '對照', 'Split', '分割', '분할', 'Раздельно', 'Scindé', 'Geteilt'],
+  viewTable: ['表格', '表格', 'Table', 'テーブル', '표', 'Таблица', 'Tableau', 'Tabelle'],
+  viewRaw: ['纯文本', '純文字', 'Raw Text', 'テキスト', '원문', 'Текст', 'Texte brut', 'Rohtext'],
+  bgChecker: ['棋盘格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Шахматка', 'Damier', 'Raster'],
+  bgCheckerLight: ['浅棋盘格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Светлая шахматка', 'Damier clair', 'Helles Raster'],
+  bgCheckerDark: ['深棋盘格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Тёмная шахматка', 'Damier sombre', 'Dunkles Raster'],
+  bgDark: ['深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Тёмный', 'Sombre', 'Dunkel'],
+  bgLight: ['浅色底', '淺色底', 'Light', 'ライト', '밝게', 'Светлый', 'Clair', 'Hell'],
+  fitWin: ['适应窗口', '適應視窗', 'Fit', '全体表示', '맞춤', 'По окну', 'Ajuster', 'Anpassen'],
   zoom100: ['1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1'],
-  copySvg: ['复制 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Copiar SVG', 'Copier SVG', 'SVG kopieren'],
-  copyText: ['复制内容', '複製內容', 'Copy', 'コピー', '복사', 'Copiar', 'Copier', 'Kopieren'],
+  copySvg: ['复制 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Копировать SVG', 'Copier SVG', 'SVG kopieren'],
+  copyText: ['复制内容', '複製內容', 'Copy', 'コピー', '복사', 'Копировать', 'Copier', 'Kopieren'],
   prevFrame: ['< 1帧', '< 1幀', '-1F', '< 1F', '-1F', '-1F', '-1F', '-1F'],
   nextFrame: ['1帧 >', '1幀 >', '+1F', '1F >', '+1F', '+1F', '+1F', '+1F'],
-  playPause: ['播放 / 暂停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Reproducir / Pausa', 'Lire / Pause', 'Wiedergabe / Pause'],
-  loopOne: ['循环', '循環', 'Loop', 'ループ', '반복', 'Bucle', 'Boucle', 'Schleife'],
-  setPointA: ['设 A 点', '設 A 點', 'Set A', 'A点', 'A 지정', 'Fijar A', 'Définir A', 'A setzen'],
-  setPointB: ['设 B 点', '設 B 點', 'Set B', 'B点', 'B 지정', 'Fijar B', 'Définir B', 'B setzen'],
-  clearAB: ['清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Borrar A-B', 'Effacer A-B', 'A-B löschen'],
-  saveFrame: ['下载帧 PNG', '下載幀 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Guardar fotograma', 'Enregistrer l’image', 'Frame speichern'],
-  copyFrame: ['复制帧', '複製幀', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Copiar fotograma', 'Copier l’image', 'Frame kopieren'],
-  addMarker: ['+ 打点', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Marcador', '+ Marqueur', '+ Marker'],
-  copyMarkers: ['复制时间点', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Copiar códigos', 'Copier les codes', 'Timecodes kopieren'],
-  vpDesktop: ['桌面', '桌面', 'Desktop', 'デスクトップ', '데스크톱', 'Escritorio', 'Bureau', 'Desktop'],
-  vpTablet: ['平板', '平板', 'Tablet', 'タブレット', '태블릿', 'Tableta', 'Tablette', 'Tablet'],
-  vpMobile: ['手机', '手機', 'Mobile', 'モバイル', '모바일', 'Móvil', 'Mobile', 'Mobil'],
-  reloadBtn: ['刷新', '重新整理', 'Reload', '再読込', '새로고침', 'Recargar', 'Recharger', 'Neu laden'],
-  filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Filtrar filas…', 'Filtrer les lignes…', 'Zeilen filtern…'],
-  loadMore: ['加载更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Cargar más', 'Charger plus', 'Mehr laden'],
-  prevPage: ['上一页', '上一頁', 'Prev', '前へ', '이전', 'Anterior', 'Préc.', 'Zurück'],
-  nextPage: ['下一页', '下一頁', 'Next', '次へ', '다음', 'Siguiente', 'Suiv.', 'Weiter'],
-  rowsUnit: ['行', '列', 'rows', '行', '행', 'filas', 'lignes', 'Zeilen'],
-  colsUnit: ['列', '欄', 'cols', '列', '열', 'cols', 'cols', 'Spalten'],
-  fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Escribe texto de prueba…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
-  fontLiga: ['编程连字', '程式連字', 'Ligatures', '合字', '합자', 'Ligaduras', 'Ligatures', 'Ligaturen'],
-  wrapLines: ['自动换行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Ajuste de línea', 'Retour à la ligne', 'Zeilenumbruch'],
-  copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Copiado al portapapeles', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
-  savedPng: ['已导出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG exportado', 'PNG exporté', 'PNG exportiert'],
-  loading: ['正在加载…', '正在載入…', 'Loading…', '読み込み中…', '불러오는 중…', 'Cargando…', 'Chargement…', 'Wird geladen…'],
-  emptyData: ['暂无可展示内容', '暫無可顯示內容', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Sin contenido para mostrar', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
-  loadError: ['加载失败', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Error al cargar el archivo', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
-  waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Esperando datos del diagrama…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
-  sandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert'],
-  mdFrontmatter: ['文档属性', '文件屬性', 'Frontmatter', 'メタデータ', '메타데이터', 'Metadatos', 'Métadonnées', 'Metadaten'],
-  mdToc: ['目录', '目錄', 'Contents', '目次', '목차', 'Índice', 'Sommaire', 'Inhalt'],
-  fullscreen: ['全屏', '全螢幕', 'Fullscreen', '全画面', '전체 화면', 'Pantalla completa', 'Plein écran', 'Vollbild'],
-  exportAlpha: ['透明 PNG', '透明 PNG', 'Alpha PNG', '透過 PNG', '투명 PNG', 'PNG transparente', 'PNG transparent', 'Transp. PNG'],
-  exportWithBg: ['含背景 PNG', '含背景 PNG', 'Solid PNG', '背景付き PNG', '배경 포함 PNG', 'PNG con fondo', 'PNG avec fond', 'PNG mit HG'],
-  copyPng: ['复制 PNG', '複製 PNG', 'Copy PNG', 'PNG コピー', 'PNG 복사', 'Copiar PNG', 'Copier PNG', 'PNG kopieren'],
-  expandAll: ['全部展开', '全部展開', 'Expand', 'すべて展開', '모두 펼치기', 'Expandir', 'Tout déplier', 'Aufklappen'],
-  collapseAll: ['全部折叠', '全部摺疊', 'Collapse', 'すべて閉じる', '모두 접기', 'Contraer', 'Tout replier', 'Zuklappen'],
-  copyPath: ['复制路径', '複製路徑', 'Path', 'パス', '경로', 'Ruta', 'Chemin', 'Pfad'],
-  fullWidth: ['铺满宽屏', '鋪滿寬屏', 'Full width', 'ワイド表示', '전체 너비', 'Ancho completo', 'Pleine largeur', 'Volle Breite'],
-  narrowWidth: ['舒适居中', '舒適置中', 'Comfortable width', '標準幅', '편한 너비', 'Ancho comodo', 'Largeur confortable', 'Lesebreite'],
-  openEditor: ['在编辑器打开', '在編輯器開啟', 'Open in editor', 'エディタで開く', '편집기에서 열기', 'Abrir en editor', 'Ouvrir dans editeur', 'Im Editor oeffnen'],
-  annotateBtn: ['框选修改范围', '框選修改範圍', 'Select Region to Edit', '範囲を選択して編集', '영역 선택 수정', 'Seleccionar región', 'Sélectionner une zone', 'Bereich markieren'],
-  exportMenu: ['复制 / 导出', '複製 / 匯出', 'Copy / Export', 'コピー / 書き出し', '복사 / 내보내기', 'Copiar / Exportar', 'Copier / Exporter', 'Kopieren / Export'],
-  consoleErrors: ['控制台报错', '主控台錯誤', 'Console Errors', 'コンソールエラー', '콘솔 오류', 'Errores de consola', 'Erreurs console', 'Konsolenfehler'],
-  clearErrors: ['清空', '清空', 'Clear', 'クリア', '지우기', 'Limpiar', 'Effacer', 'Leeren'],
+  playPause: ['播放 / 暂停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Пуск / Пауза', 'Lire / Pause', 'Wiedergabe / Pause'],
+  loopOne: ['循环', '循環', 'Loop', 'ループ', '반복', 'Повтор', 'Boucle', 'Schleife'],
+  setPointA: ['设 A 点', '設 A 點', 'Set A', 'A点', 'A 지정', 'Точка A', 'Définir A', 'A setzen'],
+  setPointB: ['设 B 点', '設 B 點', 'Set B', 'B点', 'B 지정', 'Точка B', 'Définir B', 'B setzen'],
+  clearAB: ['清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Сброс A-B', 'Effacer A-B', 'A-B löschen'],
+  saveFrame: ['下载帧 PNG', '下載幀 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Сохранить кадр', 'Enregistrer l’image', 'Frame speichern'],
+  copyFrame: ['复制帧', '複製幀', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Копировать кадр', 'Copier l’image', 'Frame kopieren'],
+  addMarker: ['+ 打点', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Метка', '+ Marqueur', '+ Marker'],
+  copyMarkers: ['复制时间点', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Копировать таймкоды', 'Copier les codes', 'Timecodes kopieren'],
+  vpDesktop: ['桌面', '桌面', 'Desktop', 'デスクトップ', '데스크톱', 'Десктоп', 'Bureau', 'Desktop'],
+  vpTablet: ['平板', '平板', 'Tablet', 'タブレット', '태블릿', 'Планшет', 'Tablette', 'Tablet'],
+  vpMobile: ['手机', '手機', 'Mobile', 'モバイル', '모바일', 'Смартфон', 'Mobile', 'Mobil'],
+  reloadBtn: ['刷新', '重新整理', 'Reload', '再読込', '새로고침', 'Обновить', 'Recharger', 'Neu laden'],
+  filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Фильтр строк…', 'Filtrer les lignes…', 'Zeilen filtern…'],
+  loadMore: ['加载更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Загрузить ещё', 'Charger plus', 'Mehr laden'],
+  prevPage: ['上一页', '上一頁', 'Prev', '前へ', '이전', 'Назад', 'Préc.', 'Zurück'],
+  nextPage: ['下一页', '下一頁', 'Next', '次へ', '다음', 'Далее', 'Suiv.', 'Weiter'],
+  rowsUnit: ['行', '列', 'rows', '行', '행', 'строк', 'lignes', 'Zeilen'],
+  colsUnit: ['列', '欄', 'cols', '列', '열', 'столб.', 'cols', 'Spalten'],
+  fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Введите пробный текст…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
+  fontLiga: ['编程连字', '程式連字', 'Ligatures', '合字', '합자', 'Лигатуры', 'Ligatures', 'Ligaturen'],
+  wrapLines: ['自动换行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Перенос строк', 'Retour à la ligne', 'Zeilenumbruch'],
+  copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Скопировано в буфер', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
+  savedPng: ['已导出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG сохранён', 'PNG exporté', 'PNG exportiert'],
+  loading: ['正在加载…', '正在載入…', 'Loading…', '読み込み中…', '불러오는 중…', 'Загрузка…', 'Chargement…', 'Wird geladen…'],
+  emptyData: ['暂无可展示内容', '暫無可顯示內容', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Нет данных для показа', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
+  loadError: ['加载失败', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Ошибка загрузки файла', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
+  waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Ожидание данных диаграммы…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
+  sandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Изолировано в песочнице', 'Isolé en sandbox', 'Sandbox-isoliert'],
+  mdFrontmatter: ['文档属性', '文件屬性', 'Frontmatter', 'メタデータ', '메타데이터', 'Метаданные', 'Métadonnées', 'Metadaten'],
+  mdToc: ['目录', '目錄', 'Contents', '目次', '목차', 'Содержание', 'Sommaire', 'Inhalt'],
+  fullscreen: ['全屏', '全螢幕', 'Fullscreen', '全画面', '전체 화면', 'На весь экран', 'Plein écran', 'Vollbild'],
+  exportAlpha: ['透明 PNG', '透明 PNG', 'Alpha PNG', '透過 PNG', '투명 PNG', 'PNG прозрачн.', 'PNG transparent', 'Transp. PNG'],
+  exportWithBg: ['含背景 PNG', '含背景 PNG', 'Solid PNG', '背景付き PNG', '배경 포함 PNG', 'PNG с фоном', 'PNG avec fond', 'PNG mit HG'],
+  copyPng: ['复制 PNG', '複製 PNG', 'Copy PNG', 'PNG コピー', 'PNG 복사', 'Копировать PNG', 'Copier PNG', 'PNG kopieren'],
+  expandAll: ['全部展开', '全部展開', 'Expand', 'すべて展開', '모두 펼치기', 'Развернуть', 'Tout déplier', 'Aufklappen'],
+  collapseAll: ['全部折叠', '全部摺疊', 'Collapse', 'すべて閉じる', '모두 접기', 'Свернуть', 'Tout replier', 'Zuklappen'],
+  copyPath: ['复制路径', '複製路徑', 'Path', 'パス', '경로', 'Путь', 'Chemin', 'Pfad'],
+  fullWidth: ['铺满宽屏', '鋪滿寬屏', 'Full width', 'ワイド表示', '전체 너비', 'Во всю ширину', 'Pleine largeur', 'Volle Breite'],
+  narrowWidth: ['舒适居中', '舒適置中', 'Comfortable width', '標準幅', '편한 너비', 'По центру', 'Largeur confortable', 'Lesebreite'],
+  openEditor: ['在编辑器打开', '在編輯器開啟', 'Open in editor', 'エディタで開く', '편집기에서 열기', 'Открыть в редакторе', 'Ouvrir dans editeur', 'Im Editor oeffnen'],
+  annotateBtn: ['框选修改范围', '框選修改範圍', 'Select Region to Edit', '範囲を選択して編集', '영역 선택 수정', 'Выделить область', 'Sélectionner une zone', 'Bereich markieren'],
+  exportMenu: ['复制 / 导出', '複製 / 匯出', 'Copy / Export', 'コピー / 書き出し', '복사 / 내보내기', 'Копировать / Экспорт', 'Copier / Exporter', 'Kopieren / Export'],
+  consoleErrors: ['控制台报错', '主控台錯誤', 'Console Errors', 'コンソールエラー', '콘솔 오류', 'Ошибки консоли', 'Erreurs console', 'Konsolenfehler'],
+  clearErrors: ['清空', '清空', 'Clear', 'クリア', '지우기', 'Очистить', 'Effacer', 'Leeren'],
 };
 for (const extra of [WORKBENCH_I18N_TR, WORKBENCH_I18N_VI, WORKBENCH_I18N_PT_BR]) for (const [k, v] of Object.entries(extra)) if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v);
 
@@ -282,12 +282,13 @@ function extractFileName(filePath = '') {
 }
 
 function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
-  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
+  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, ru: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
   const normalizeLang = (raw) => {
     const s = String(raw || '').trim();
     const lo = s.toLowerCase().replace(/_/g, '-');
     if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
     if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+    if (/^ru(?:$|-)|^russian|^русский/.test(lo)) return 'ru';
     if (/^tr(?:$|-)|^turkish|^türkçe/.test(lo)) return 'tr';
     if (/^vi(?:$|-)|^vietnamese|^tiếng việt|^tieng viet/.test(lo)) return 'vi';
     if (/^pt(?:$|-)|^portugu/.test(lo)) return 'pt-BR';
@@ -1847,10 +1848,11 @@ export function renderWorkbenchHtml(ctx = {}) {
   const lang =
     /^(?:yue|zh-yue)(?:$|-)|cantonese/.test(rawLangLow) ? 'zh-CN'
       : /^(?:zh-(?:hk|mo|tw|hant))/.test(rawLangLow) ? 'zh-TW'
+      : /^ru(?:$|-)|^russian|^русский/.test(rawLangLow) ? 'ru'
       : /^tr(?:$|-)|^turkish|^türkçe/.test(rawLangLow) ? 'tr'
       : /^vi(?:$|-)|^vietnamese|^tiếng việt|^tieng viet/.test(rawLangLow) ? 'vi'
       : /^pt(?:$|-)|^portugu/.test(rawLangLow) ? 'pt-BR'
-      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(rawLang) ? rawLang : 'zh-CN';
+      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(rawLang) ? rawLang : 'zh-CN';
   const fileName = String(ctx.name ?? ctx.fileName ?? (extractFileName(filePath) || (resolvedKind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench')));
 
   const explicitKind = rawKind && rawKind !== 'auto' && SUPPORTED_KINDS.has(rawKind) ? rawKind : '';

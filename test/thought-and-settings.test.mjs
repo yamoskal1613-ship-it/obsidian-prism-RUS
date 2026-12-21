@@ -379,7 +379,7 @@ test('settings-panel Wave 0b native Settings -> Prism Dock bridge mounts on 2.39
       ['en', 'en'],
       ['ja', 'ja'],
       ['ko', 'ko'],
-      ['es', 'es'],
+      ['ru', 'ru'],
       ['fr', 'fr'],
       ['de', 'de'],
       ['tr', 'tr'],
@@ -390,7 +390,7 @@ test('settings-panel Wave 0b native Settings -> Prism Dock bridge mounts on 2.39
       assert.equal(sec.getAttribute('data-ag-locale'), expectedLocale);
       const copyText = sec.textContent;
       assert.ok(copyText.includes('Prism Dock'));
-      if (['en', 'ko', 'es', 'fr', 'de', 'tr'].includes(expectedLocale)) {
+      if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(expectedLocale)) {
         assert.equal(HANZI_RE.test(copyText), false, `Hanzi leak in ${expectedLocale}: ${copyText}`);
       }
     }
@@ -997,7 +997,7 @@ test('Dock Workspace blocks keyboard3d when DLC is missing/corrupted, wakes slee
     sb.globalThis = sb;
     const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
     const vmCtx = vm.createContext(sb);
-    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
       vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
     }
 
@@ -1299,10 +1299,10 @@ test('Thought AI allowInsecureHttp passthrough, daemon RPC failure logging (reda
   assert.ok(packMatch, 'CLIENT_I18N block must be parseable');
   const packs = vm.runInNewContext(`(() => { const ZH_TW_PACK = ${packMatch[1]}; return ${packMatch[2]}; })()`);
   const hanRe = /[\u4e00-\u9fff]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     assert.equal(packs[loc].length, 27, `CLIENT_I18N[${loc}] must have 27 entries (0..26)`);
     assert.ok(packs[loc][25] && packs[loc][26], `CLIENT_I18N[${loc}] must define insecure_http error & badge text`);
-    if (['en', 'es', 'fr', 'de', 'tr'].includes(loc)) {
+    if (['en', 'ru', 'fr', 'de', 'tr'].includes(loc)) {
       assert.equal(hanRe.test(packs[loc][25]) || hanRe.test(packs[loc][26]), false, `Non-CJK ${loc} must contain 0 Han chars`);
     }
   }

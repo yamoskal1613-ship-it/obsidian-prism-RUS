@@ -38,7 +38,7 @@
     en: { focusLabel: 'Focused', resetAll: 'Reset View' },
     ja: { focusLabel: 'フォーカス中', resetAll: '全体に戻す' },
     ko: { focusLabel: '포커스', resetAll: '전체 보기' },
-    es: { focusLabel: 'Enfocado', resetAll: 'Ver todo' },
+    ru: { focusLabel: 'Фокус', resetAll: 'Показать все' },
     fr: { focusLabel: 'Ciblé', resetAll: 'Tout afficher' },
     de: { focusLabel: 'Fokussiert', resetAll: 'Alle zeigen' },
     tr: { focusLabel: 'Odak', resetAll: 'Tümünü göster' },
@@ -53,7 +53,8 @@
     if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
     if (low.startsWith('pt')) return 'pt-BR';
     if (low.startsWith('vi')) return 'vi';
-    const match = low.match(/^(en|ja|ko|es|fr|de|tr)/);
+    if (/^(?:ru(?:$|-)|russian|русский)/.test(low)) return 'ru';
+    const match = low.match(/^(en|ja|ko|fr|de|tr)/);
     return match ? match[1] : 'en';
   };
 

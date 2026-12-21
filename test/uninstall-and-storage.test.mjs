@@ -607,7 +607,7 @@ test('Dock About uninstall modal & settingsPanel.clearPrismLocalStorage purge al
     sb.window = sb;
     sb.globalThis = sb;
     const vmCtx = vm.createContext(sb);
-    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-about.js']) {
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-about.js']) {
       vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
     }
     const aboutHost = doc.createElement('div');

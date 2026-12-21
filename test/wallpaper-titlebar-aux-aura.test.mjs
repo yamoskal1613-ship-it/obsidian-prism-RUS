@@ -222,7 +222,7 @@ test('4. Bottom ambient glow: recipe-store default/validation, 9-locale Dock tog
   const uiKitSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-ui-kit.js'), 'utf8');
 
   const CJK_RE = /[\u3400-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const { doc, win } = createSettingsMiniDom();
     doc.documentElement.setAttribute('data-ag-wp-live', 'dark');
     doc.documentElement.setAttribute('data-ag-cs-lang', loc);
@@ -241,7 +241,7 @@ test('4. Bottom ambient glow: recipe-store default/validation, 9-locale Dock tog
     const searchItems = mod.getOpticsSearchItems(ctx);
     const auraSearch = searchItems.find((it) => it.key === 'wp.bottomAura');
     assert.ok(auraSearch && auraSearch.label.length > 2, `Locale ${loc} must expose wp.bottomAura search item`);
-    if (['en', 'es', 'fr', 'de', 'tr'].includes(loc)) {
+    if (['en', 'ru', 'fr', 'de', 'tr'].includes(loc)) {
       assert.equal(CJK_RE.test(auraSearch.label + auraSearch.title + auraSearch.keywords), false, `Non-CJK locale ${loc} must contain 0 CJK chars (got ${auraSearch.label})`);
     }
     if (loc === 'ko') {

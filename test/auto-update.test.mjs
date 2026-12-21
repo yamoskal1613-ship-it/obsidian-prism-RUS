@@ -1667,6 +1667,7 @@ test('Issue #404: UpdateService HTTP 429 propagates ok:false/http_429 through ch
       'dock-i18n-v2-latin.js',
       'dock-i18n-v2-vi.js',
       'dock-i18n-v2-pt-br.js',
+      'dock-i18n-v2-ru.js',
       'dock-bridges.js',
       'dock-ui-kit.js',
       'dock-tab-system-about.js',

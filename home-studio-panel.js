@@ -43,7 +43,7 @@ zh-TW|子代理|Token|蜂群|入|出|額度偏低|餘量偏緊|充裕|接下來�
 en|subagents|tokens||in|out|Low Quota|Running Low|Healthy|What's up next|||All|Current|Active|History|Local only|Counts saved local sessions only (excludes cloud)|Includes usage from deleted and archived sessions to keep totals continuous|Using local Gemini API Key — cloud model quotas are unavailable
 ja|サブエージェント|トークン||入力|出力|残枠少|残り少なめ|余裕あり|次は何をしますか|、|？|履歴含む|現在のみ|現在|履歴|ローカルのみ|ローカル保存済みセッションのみ集計（クラウド除く）|削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します|ローカルの Gemini API Key を使用中のため、クラウドモデルのクォータは利用できません
 ko|서브에이전트|토큰||입력|출력|할당량 부족|잔여량 적음|여유|다음은 무엇을 할까요|||이력 포함|현재만|현재|이력|로컬만|로컬 저장 세션만 집계 (클라우드 제외)|삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다|로컬 Gemini API Key를 사용 중이므로 클라우드 모델 할당량을 사용할 수 없습니다
-es|subagentes|tokens||entr.|sal.|Cuota baja|Casi agotada|Óptima|¿Qué hacemos ahora|||Todo|Actuales|Activas|Hist.|Solo local|Solo sesiones locales guardadas (sin nube)|Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo|Usando una API Key local de Gemini — las cuotas de modelos en la nube no están disponibles
+ru|суб.|ток.||вх.|исх.|Мало|Тесно|Норма|Что дальше|||Все|Тек.|Акт.|История|Локально|Только локальные сессии (без облака)|Включает использование удалённых и архивных сессий для непрерывности статистики|Используется локальный ключ Gemini API — квоты облачных моделей недоступны
 fr|sous-agents|tokens||entr.|sort.|Quota bas|Presque épuisé|Optimal|Que faisons-nous ensuite|| ?|Tout|Actuelles|Actives|Hist.|Local|Sessions locales enregistrées uniquement (hors cloud)|Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu|Clé API Gemini locale utilisée — les quotas des modèles cloud sont indisponibles
 de|Subagenten|Token||Ein|Aus|Wenig Kontingent|Wird knapp|Reichlich|Was steht als Nächstes an|||Alle|Aktuell|Aktiv|Verlauf|Nur lokal|Nur lokal gespeicherte Sitzungen (ohne Cloud)|Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik|Lokaler Gemini-API-Schlüssel aktiv — Cloud-Modellkontingente sind nicht verfügbar
 tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne var|||Tümü|Geçerli|Etkin|Geçmiş|Yalnızca yerel|Yalnızca yerel kayıtlı oturumlar (bulut hariç)|Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir|Yerel Gemini API Anahtarı kullanılıyor — bulut model kotaları kullanılamıyor
@@ -56,7 +56,7 @@ zh-TW|總計|計費|計費 Token|統計全部 Token 用量（含快取讀取）|
 en|Total|Billable|Billable tokens|Includes all tokens (including cache reads)|Excludes non-billable cache reads
 ja|合計|課金|課金トークン|キャッシュ読込を含む総トークン|無料のキャッシュ読込を除外
 ko|합계|과금|과금 토큰|캐시 읽기 포함 전체 토큰|무료 캐시 읽기 제외
-es|Total|Facturable|Tokens facturables|Incluye lectura de caché|Excluye lecturas de caché gratuitas
+ru|Всего|Оплач.|Оплачиваемые токены|Включает все токены (в т.ч. чтение кэша)|Без бесплатного чтения кэша
 fr|Total|Facturé|Jetons facturés|Inclut la lecture du cache|Exclut les lectures de cache gratuites
 de|Gesamt|Berechnet|Berechnete Token|Inklusive Cache-Lesevorgängen|Ohne kostenfreie Cache-Lesevorgänge
 tr|Toplam|Ücretli|Ücretli token|Önbellek okuma dahil tümü|Ücretsiz önbellek okumalarını hariç tutar

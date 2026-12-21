@@ -349,10 +349,10 @@ test('locked uninstall reports a truthful failure with localized humanError', as
     const result = await uninstallDlcPackage(id, { dlcDir, retryDelaysMs: [], rmSyncImpl() { const error = new Error('busy'); error.code = 'EBUSY'; throw error; } });
     assert.equal(result.ok, false); assert.equal(result.removed, false); assert.equal(result.code, 'dlc_files_locked');
     assert.equal(fs.existsSync(path.join(dlcDir, id)), true);
-    for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    for (const locale of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
       const localized = await uninstallDlcPackage(id, { dlcDir, locale, retryDelaysMs: [], rmSyncImpl() { const error = new Error('busy'); error.code = 'EPERM'; throw error; } });
       assert.deepEqual(Object.keys(localized.humanError).sort(), ['action', 'message', 'what', 'why']);
-      if (['en', 'es', 'fr', 'de', 'tr'].includes(locale)) assert.doesNotMatch(JSON.stringify(localized.humanError), /[\u3400-\u9fff]/);
+      if (['en', 'ru', 'fr', 'de', 'tr'].includes(locale)) assert.doesNotMatch(JSON.stringify(localized.humanError), /[\u3400-\u9fff]/);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

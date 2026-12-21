@@ -31,9 +31,9 @@ const WORDS = Object.freeze({
     failed: (id) => `DLC ${id} 작업에 실패했습니다`, locked: '실행 중인 프로세스가 파일을 사용 중입니다', untrusted: '엔진 패키지 또는 네이티브 파일의 서명을 확인하지 못했습니다', extension: '이 패키지 종류에서 허용하지 않는 파일 확장자입니다', security: '패키지 내용이 정적 보안 검사를 통과하지 못했습니다', undeclared: '무결성 목록에 없는 파일이 패키지에 포함되어 있습니다', integrity: '무결성 목록이 없거나 파일 검증에 실패했습니다', kind: '등록되지 않은 패키지 종류입니다',
     action: '관련 프로세스를 중지한 뒤 다시 시도하거나 패키지 출처와 폴더 권한을 확인하세요',
   },
-  es: {
-    failed: (id) => `La operación del DLC ${id} ha fallado`, locked: 'Un proceso en ejecución mantiene los archivos bloqueados', untrusted: 'El paquete del motor o un archivo nativo no tiene una firma válida', extension: 'La extensión no está permitida para este tipo de paquete', security: 'El contenido no superó el análisis de seguridad estático', undeclared: 'El paquete contiene un archivo ausente de la lista de integridad', integrity: 'Falta la lista de integridad o falla la verificación de un archivo', kind: 'El tipo de paquete no está registrado',
-    action: 'Detén el proceso relacionado y vuelve a intentarlo, o revisa el origen del paquete y los permisos',
+  ru: {
+    failed: (id) => `Не удалось выполнить операцию с DLC ${id}`, locked: 'Файлы всё ещё заняты работающим процессом', untrusted: 'Пакет движка или нативный файл не прошёл проверку подписи', extension: 'Расширение файла не разрешено для этого типа пакета', security: 'Содержимое пакета не прошло статическую проверку безопасности', undeclared: 'В пакете есть файл, отсутствующий в списке целостности', integrity: 'Список целостности отсутствует или проверка файла не удалась', kind: 'Тип пакета не зарегистрирован',
+    action: 'Остановите связанный процесс и повторите попытку либо проверьте источник пакета и права доступа к папке',
   },
   fr: {
     failed: (id) => `Échec de l’opération du DLC ${id}`, locked: 'Un processus en cours utilise encore les fichiers', untrusted: 'Le paquet moteur ou un fichier natif a une signature invalide', extension: 'Cette extension est interdite pour ce type de paquet', security: 'Le contenu a échoué au contrôle de sécurité statique', undeclared: 'Le paquet contient un fichier absent de la liste d’intégrité', integrity: 'La liste d’intégrité manque ou un fichier a échoué à la vérification', kind: 'Le type de paquet n’est pas enregistré',

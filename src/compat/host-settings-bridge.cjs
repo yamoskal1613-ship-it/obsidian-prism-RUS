@@ -13,7 +13,7 @@
       (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
     );
 
-  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const IGNORED_ANCESTOR_SELECTORS = Object.freeze([
     '#ag-cs-settings-sec', '#ag-prism-periodic-picker-root', '.ag-cs-home-panel',
     '.ag-prism-thought-overlay', '[data-ag-prism-ui]', '[data-testid="step-plan"]',
@@ -25,7 +25,7 @@
     en: Object.freeze(['show thinking', 'enable thinking mode', 'enable thinking', 'thinking mode', 'thinking process', 'show thought']),
     ja: Object.freeze(['思考を表示', '思考モード', '思考プロセス']),
     ko: Object.freeze(['생각 표시', '사고 모드', '사고 과정']),
-    es: Object.freeze(['mostrar pensamiento', 'modo de pensamiento', 'proceso de pensamiento']),
+    ru: Object.freeze(['показать размышления', 'режим размышлений', 'процесс размышлений']),
     fr: Object.freeze(['afficher la réflexion', 'mode réflexion', 'processus de réflexion']),
     de: Object.freeze(['denken anzeigen', 'denkmodus', 'denkprozess']),
     tr: Object.freeze(['düşünmeyi göster', 'düşünme modunu etkinleştir', 'düşünme modu', 'düşünme süreci']),
@@ -39,7 +39,7 @@
     en: Object.freeze(['open settings', 'open settings menu', 'settings']),
     ja: Object.freeze(['設定を開く', '設定メニューを開く', '設定']),
     ko: Object.freeze(['설정 열기', '설정 메뉴 열기', '설정']),
-    es: Object.freeze(['abrir configuración', 'configuración', 'ajustes']),
+    ru: Object.freeze(['открыть настройки', 'меню настроек', 'настройки']),
     fr: Object.freeze(['ouvrir les paramètres', 'paramètres']),
     de: Object.freeze(['einstellungen öffnen', 'einstellungen']),
     tr: Object.freeze(['ayarları aç', 'ayarlar menüsünü aç', 'ayarlar']),

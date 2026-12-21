@@ -29,7 +29,7 @@ const FOLLOWUP_LABELS = {
  en: 'Suggested follow-ups:|Suggested follow-ups',
  ja: '続けて質問できます：|フォローアップ候補',
  ko: '이어서 물어보기:|후속 질문 제안',
- es: 'Puedes seguir preguntando:|Sugerencias de seguimiento',
+ ru: 'Можно спросить дальше:|Предложенные вопросы',
  fr: 'Vous pouvez demander ensuite :|Suggestions de suivi',
  de: 'Mögliche Rückfragen:|Vorgeschlagene Rückfragen',
  tr: 'Şunlarla devam edebilirsiniz:|Takip önerileri',
@@ -67,7 +67,7 @@ function markNoTrOwned(el) {
 const LANG_MAP = [
  [/^(?:zh-)?yue(?=-|$)|cantonese/, 'zh-CN'], [/^zh-(?:tw|hk|mo|hant)|^(?:tw|hant)$/, 'zh-TW'],
  [/^zh(?:\b|-)/, 'zh-CN'], [/^(?:ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(?:ko|kr)(?:\b|-)|^korean$/, 'ko'],
- [/^es(?:\b|-)|^spanish$/, 'es'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'],
+ [/^ru(?:\b|-)|^russian$|^русский$/, 'ru'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'],
  [/^tr(?:\b|-)|^turk(?:ish|ce)$|^türkçe$/, 'tr'], [/^vi(?:\b|-)|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'],
  [/^pt(?:\b|-)|^portugu(?:e|ê)s|^portuguese$/, 'pt-BR'], [/^en(?:\b|-)|^english$/, 'en'],
 ];

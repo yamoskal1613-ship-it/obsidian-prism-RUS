@@ -81,7 +81,7 @@ function loadDockScripts(files, extraGlobals = {}) {
       expanded.push('dock-we-props-parser.js');
     }
     if (name === 'dock-i18n-latin.js' && !files.includes('dock-i18n-v2-cjk.js') && !expanded.includes('dock-i18n-v2-cjk.js')) {
-      expanded.push(name, 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js');
+      expanded.push(name, 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js');
       continue;
     }
     expanded.push(name);
@@ -1331,8 +1331,8 @@ test('17. Wave R Track 3: openDlcUninstallModal purgePrefs, 9-locale dlcUninstPu
 
   // 4) Verify 9-locale dlcUninstPurge completeness & hygiene in dock-wp-gallery.js
   const galSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-wp-gallery.js'), 'utf8');
-  const CANON9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const CANON9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const NON_CJK = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
   assert.ok(galSrc.includes('同时清除个人场景调参偏好'), 'zh-CN dlcUninstPurge copy must match spec');
   assert.ok(galSrc.includes('同時清除個人場景調參偏好'), 'zh-TW dlcUninstPurge copy must match spec');
   for (const loc of CANON9) {
@@ -1861,7 +1861,7 @@ test('21. F2 Item 6: AI isolated draft + sanitizer + fetch-models race + key mas
 
 test('22. H2 Audit-Zero regressions: AI modal inline dirty confirm & copy guard, decouple redraw, WP card role/dedupe/slot isolation, Appearance dlcEpoch, WS 3D modal, System routing & real actions', async () => {
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
     'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
@@ -2099,7 +2099,7 @@ test('22. H2 Audit-Zero regressions: AI modal inline dirty confirm & copy guard,
 
 test('23. Wave U4 consumer polish: dismissible errors/toasts, 6-param wallpaper optics, 3D hard-lock loop, AI legacy sync & zero-jargon modules', async () => {
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-wallpaper-optics.js', 'dock-tab-workspace.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     'dock-tab-system-modules.js', 'dock-host-trigger.js',
@@ -2280,7 +2280,7 @@ test('23. Wave U4 consumer polish: dismissible errors/toasts, 6-param wallpaper 
 
 test('24. Wave U regression: installed 3D DLC in 2D standard mode never shows sleeping/disabled in Workspace or System Modules', async () => {
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-workspace.js', 'dock-tab-system-modules.js', 'dock-host-trigger.js',
   ]);
@@ -2359,7 +2359,7 @@ test('24. Wave U regression: installed 3D DLC in 2D standard mode never shows sl
 
 test('25. Corrupted 3D DLC keeps Workspace keyboard3d locked, blocks enable, and hides Enable button in System Modules', async () => {
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-workspace.js', 'dock-tab-system-modules.js', 'dock-host-trigger.js',
   ]);
@@ -2437,7 +2437,7 @@ test('26. Phase 2 UI/UX closure: Ch22 Appearance controls, stale themeId fallbac
   const wpCalls = [];
   const winListeners = new Map();
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
     'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
@@ -2690,7 +2690,7 @@ test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear
   const winListeners = new Map();
   const tabCleanups = [];
   const { doc: appDoc, sandbox: appWin } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-appearance.js',
   ], {
     addEventListener: (ev, fn) => {
@@ -2774,7 +2774,7 @@ test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear
 
   // 2) System: language='auto' + navigator.languages=['en-US'] disables hostLocalization, switching to 'zh-CN' re-enables it
   const { doc: sysDoc, sandbox: sysWin } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
   ], {
@@ -2816,7 +2816,7 @@ test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear
   const dockCalls = [];
   let resolveLateLlm = null;
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     'dock-host-trigger.js', 'dock-shell.js',
@@ -3580,7 +3580,7 @@ test('29. P0-B frontend broken-link regressions: allowInsecureHttp & HTTP errors
   // A) AI profiles: nu() preserves explicit http://, non-loopback http:// requires allowInsecureHttp opt-in, clearStaleOverrides on model change, HTTP 502 error surfacing without Error.message leakage
   {
     const { doc, sandbox } = loadDockScripts([
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     ]);
     const profMod = sandbox.__agPrismDockAiProfiles;
@@ -3687,7 +3687,7 @@ test('29. P0-B frontend broken-link regressions: allowInsecureHttp & HTTP errors
   // B) Wallpaper: blocks premature wc.applyConfig() L0 race before L1 ready & preserves preWallpaperTheme on light-paused re-enable
   {
     const { doc, sandbox } = loadDockScripts([
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-wallpaper.js',
     ]);
     const bridges = sandbox.__agPrismDockBridges;
@@ -3734,7 +3734,7 @@ test('29. P0-B frontend broken-link regressions: allowInsecureHttp & HTTP errors
   // C) Workspace disabled controls & System About auto update-status & Appearance dead themeId / uiFontSize
   {
     const { doc, sandbox } = loadDockScripts([
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
       'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-workspace.js', 'dock-tab-system-about.js',
     ]);
@@ -3778,7 +3778,7 @@ test('29. P0-B frontend broken-link regressions: allowInsecureHttp & HTTP errors
 
 test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss RPCs, Workspace telemetry/contextGuard/vtabs, AI promptEnhancer, Mascot codex, System storageGuard', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-workspace.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     'dock-tab-mascot.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -3999,7 +3999,7 @@ test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss
 
 test('33. Track 5B regressions: P0-B1 system proxy dk action channel, P1-B5 telemetryCardOrder reorder+sync+reset, P1-B6 profileId switch clears modelOverride', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-system.js', 'dock-tab-workspace.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
   ]);
@@ -4175,8 +4175,8 @@ test('33. Track 5B regressions: P0-B1 system proxy dk action channel, P1-B5 tele
 test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get guard, and FRESH_OVR configVersion>=2', async () => {
   const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
   const schema = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
-  const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const BANNED_TERM_RE = /octopath|八方旅人/i;
 
@@ -4184,14 +4184,25 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
   {
     const inspectPack = (fileName) => {
       const src = fs.readFileSync(path.join(DOCK_DIR, fileName), 'utf8');
+      if (fileName === 'dock-i18n-v2-ru.js') {
+        const reg = { packs: {} };
+        const box = { window: { __agPrismDockI18n: reg }, globalThis: { __agPrismDockI18n: reg } };
+        vm.runInNewContext(src, box);
+        const ruKeys = src.match(/var K=\[\]\.concat\(([\s\S]*?)\);/);
+        const K = vm.runInNewContext(`[].concat(${ruKeys[1]})`, {});
+        const ruMap = reg.packs.ru || {};
+        return { K, R: { ru: K.map((k) => ruMap[k]) } };
+      }
       const wrapped = src.replace(/\}\)\(typeof globalThis[\s\S]*$/, 'return { K, R };})({})');
       return vm.runInNewContext(wrapped, {});
     };
     const cjkPack = inspectPack('dock-i18n-v2-cjk.js');
     const latinPack = inspectPack('dock-i18n-v2-latin.js');
+    const ruPack = inspectPack('dock-i18n-v2-ru.js');
     assert.deepEqual([...cjkPack.K], [...latinPack.K], 'v2 CJK and Latin packs must share identical key list K');
+    assert.deepEqual([...cjkPack.K], [...ruPack.K], 'v2 CJK and Russian packs must share identical key list K');
 
-    const allR = { ...cjkPack.R, ...latinPack.R };
+    const allR = { ...cjkPack.R, ...latinPack.R, ...ruPack.R };
     assert.deepEqual(Object.keys(allR).sort(), [...CANONICAL_9_LOCALES].sort(), 'v2 packs must cover all 9 canonical locales');
     for (const loc of CANONICAL_9_LOCALES) {
       const vals = allR[loc];
@@ -4216,7 +4227,7 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
       'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer', 'codexSuite',
     ];
     const { doc, sandbox } = loadDockScripts([
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js',
     ]);
     const bridges = sandbox.__agPrismDockBridges;
@@ -4294,7 +4305,7 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
   // C) Slow proxy-get dirty / focus (doc.activeElement & shadow.activeElement) / saving protection
   {
     const { doc, sandbox } = loadDockScripts([
-      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+      'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
       'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system.js',
     ]);
     const bridges = sandbox.__agPrismDockBridges;
@@ -4420,7 +4431,7 @@ test('35. Primary-rail System Modules IA slimming, Appearance customAssets/visua
   const dockCalls = [];
 
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
     'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
@@ -4600,6 +4611,7 @@ test('Wallpaper tab preview card syncs real covers across builtin/local-image/lo
     'dock-i18n-latin.js',
     'dock-i18n-v2-cjk.js',
     'dock-i18n-v2-latin.js',
+    'dock-i18n-v2-ru.js',
     'dock-bridges.js',
     'dock-store.js',
     'dock-ui-kit.js',
@@ -4822,7 +4834,7 @@ test('Wallpaper tab preview card syncs real covers across builtin/local-image/lo
 test('System Modules DLC install routes remote ZIP when url is present and falls back to localBridge only when url is absent', async () => {
   const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js',
   ]);
   const bridges = sandbox.__agPrismDockBridges;
@@ -4889,7 +4901,7 @@ test('System Modules DLC install routes remote ZIP when url is present and falls
 
 test('dock-bridges createEl isolates non-factory children as text nodes while preserving openModal external content and showToast text rendering', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js',
   ]);
   const bridges = sandbox.__agPrismDockBridges;
@@ -4947,6 +4959,7 @@ test('Issue #343: System tab surfaces lastArchiveResult failure notice with bloc
     'dock-i18n-latin.js',
     'dock-i18n-v2-cjk.js',
     'dock-i18n-v2-latin.js',
+    'dock-i18n-v2-ru.js',
     'dock-bridges.js',
     'dock-ui-kit.js',
     'dock-tab-system.js',
@@ -4998,7 +5011,7 @@ test('Issue #343: System tab surfaces lastArchiveResult failure notice with bloc
 
 test('Issue #349: language="auto" ignores host <html lang="en"> and honors data-ag-cs-lang / navigator.language', () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js',
   ], {
     navigator: { language: 'zh-CN', languages: ['zh-CN', 'en-US'] },
@@ -5023,7 +5036,7 @@ test('Issue #349: language="auto" ignores host <html lang="en"> and honors data-
 
 test('Issue #366: dock-tab-ai-profiles defaults timeoutMs to 60000, falls back to 60000 on cleared/zero input, and preserves custom timeoutMs', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
   ]);
   const bridges = sandbox.__agPrismDockBridges;
@@ -5116,7 +5129,7 @@ test('Issue #366: dock-tab-ai-profiles defaults timeoutMs to 60000, falls back t
 
 test('Issue #373: Appearance exposes palette="host" in light mode while preserving lightPreset and search visibility', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-specimen.js', 'dock-theme-covers.js', 'dock-theme-gallery.js', 'dock-tab-themes.js', 'dock-tab-appearance.js',
   ]);
@@ -5191,7 +5204,7 @@ test('Issue #373: Appearance exposes palette="host" in light mode while preservi
 
 test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle hints, and on-demand mutex banner (0 DOM when clean)', () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-host-trigger.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
     'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -5200,10 +5213,10 @@ test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle 
   const bridges = sandbox.__agPrismDockBridges;
   const packs = sandbox.__agPrismDockI18n?.packs || {};
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr']) {
     assert.ok(String(packs[loc]?.tpSwitchHint || '').trim().length > 0, `tpSwitchHint missing for ${loc}`);
     assert.ok(String(packs[loc]?.tpMutexWarn || '').trim().length > 0, `tpMutexWarn missing for ${loc}`);
-    if (['en', 'es', 'fr', 'de', 'tr', 'ko'].includes(loc)) {
+    if (['en', 'ru', 'fr', 'de', 'tr', 'ko'].includes(loc)) {
       assert.equal(CJK_RE.test(packs[loc].tpSwitchHint), false, `tpSwitchHint[${loc}] must have 0 Hanzi`);
       assert.equal(CJK_RE.test(packs[loc].tpMutexWarn), false, `tpMutexWarn[${loc}] must have 0 Hanzi`);
     }
@@ -5256,7 +5269,7 @@ test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle 
 test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, while codexSuite and Workspace context-guard are graduated (no Beta badge)', async () => {
   const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
   const { doc, sandbox: win } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
     'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
@@ -5342,7 +5355,7 @@ test('Beta badges: mascot keeps primary System card + mascot tab header & first 
 
 test('dock-shell preserves open <details> folds across in-place patchConfig rerenders', () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-host-trigger.js',
     'dock-tab-appearance.js', 'dock-shell.js',
   ]);
@@ -5751,7 +5764,7 @@ test('Issue #429: Dock System tab enables hostLocalization control for zh-TW (ex
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     const ctxVm = vm.createContext(sandbox);
-    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v3-cjk.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-i18n-v3-cjk.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
       vm.runInContext(fs.readFileSync(path.join(DOCK_DIR, f), 'utf8'), ctxVm);
     }
     const host = doc.createElement('div');
@@ -5786,7 +5799,7 @@ test('Wave 4 Seat 1 Dock: supportsWallpaper defaults false, ceramic unsupported 
     'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-tab-appearance.js', 'dock-tab-themes.js',
   ]);
   const i18nPacks = sandbox.__agPrismDockI18n.packs;
-  for (const lc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const lc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     for (const k of ['wpUnsupportedTitle', 'wpUnsupportedDesc', 'wpUnsupportedCta']) {
       assert.ok(String(i18nPacks?.[lc]?.[k] || '').trim().length > 0, `${lc} missing ${k}`);
     }
@@ -5874,7 +5887,7 @@ test('Wave 4 Seat 1 Dock: supportsWallpaper defaults false, ceramic unsupported 
 
 test('dock-shell ignores outside clicks during and spanning ag-th-sw theme ViewTransition', () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-host-trigger.js', 'dock-shell.js',
   ]);
   const docLs = { pointerdown: new Set(), click: new Set() };
@@ -5906,8 +5919,8 @@ test('dock-shell ignores outside clicks during and spanning ag-th-sw theme ViewT
 test('Borealis supportsMascot:false renders ceramic scrim on Mascot tab (0 RPC/write/listener), 11-locale keys, and T2-E module badges', async () => {
   const bondListeners = [];
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
-    'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
+    'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js', 'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-mascot.js', 'dock-tab-system-modules.js',
   ], {
     addEventListener(type, fn) { if (type === 'ag-prism:mascot-bond-updated') bondListeners.push(fn); },
@@ -5920,7 +5933,7 @@ test('Borealis supportsMascot:false renders ceramic scrim on Mascot tab (0 RPC/w
 
   // 1) All 11 locales contain masUnsupportedTitle / masUnsupportedDesc / modThemeUnsupported & 0 CJK in latin
   const packs = sandbox.__agPrismDockI18n.packs;
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'de', 'fr', 'es', 'tr', 'vi', 'pt-BR']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'de', 'fr', 'ru', 'tr', 'vi', 'pt-BR']) {
     for (const key of ['masUnsupportedTitle', 'masUnsupportedDesc', 'modThemeUnsupported']) {
       assert.ok(typeof packs[loc]?.[key] === 'string' && packs[loc][key].trim().length > 0, `${loc}.${key} must be non-empty`);
     }
@@ -6019,15 +6032,15 @@ test('Borealis supportsMascot:false renders ceramic scrim on Mascot tab (0 RPC/w
 
 test('Dock Gallery Brief: two-tier .dock-dlc-node + v1.1.0, breathing cover cards, push/slide detail preview & auto-activate, and search deep-link', async () => {
   const { doc, sandbox } = loadDockScripts([
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
-    'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
+    'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js', 'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
     'dock-theme-covers.js', 'dock-theme-gallery.js', 'dock-tab-appearance.js', 'dock-tab-themes.js',
     'dock-tab-system-modules.js', 'dock-host-trigger.js', 'dock-shell.js',
   ]);
   const covers = sandbox.__agPrismThemeCovers;
   // 1) All 11 locales in dock-theme-covers.js have clean taglines and non-CJK locales have 0 Hanzi
-  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const pack = covers.DICT[loc];
     assert.ok(pack?.classicTag && pack?.borealisTag && pack?.backAll && pack?.enableThisBtn, `${loc} gallery dictionary incomplete`);
     if (!['zh-CN', 'zh-TW', 'ja'].includes(loc)) {

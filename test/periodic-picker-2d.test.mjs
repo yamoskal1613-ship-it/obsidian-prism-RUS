@@ -27,8 +27,8 @@ const LOAD_ORDER_2D = [
   path.join(PP_DIR, 'periodic-2d-picker.js'),
 ];
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -1623,8 +1623,8 @@ test('Gemini Helium (2He) 2D & Cold Stub regression: stub <4096B heli->2He/0·2H
   assert.ok(css.includes('--p2-el2-fg:#0F766E'), 'Light 2D CSS must define celadon-jade --p2-el2-fg');
   assert.ok(css.includes('[data-z="2"]'), '2D CSS must bind elBind(2)');
   assert.ok(css.includes('[data-active-z="2"]'), '2D CSS must bind followBind(2)');
-  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK_11 = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const loc of CANONICAL_11) {
     const pk = sb.win.__agPeriodic2dView.getI18nPack(loc);
     assert.ok(pk.elSub && typeof pk.elSub[2] === 'string' && pk.elSub[2].length > 3, `Locale ${loc} missing 2D elSub[2]`);

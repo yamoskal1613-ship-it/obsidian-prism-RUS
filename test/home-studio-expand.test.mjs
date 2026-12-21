@@ -400,8 +400,8 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
 });
 
 test('9-locale expansion dictionary is complete and strictly 0 CJK in non-CJK locales', () => {
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const nonCjkLocales = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const nonCjkLocales = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
   const cjkRe = /[\u4e00-\u9fff\u3040-\u30ff]/;
   for (const loc of expectedLocales) {
     const entry = homeExpand.EXPAND_I18N[loc];
@@ -695,7 +695,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
 
   // All 10 locales (including auto with dual-slice fallback) must remain <= 86,016 B (84 KB)
   const hashes = new Map();
-  for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
     const bytes = Buffer.byteLength(expr, 'utf8');
     assert.ok(bytes > 0 && bytes <= 86_016, `homeStudio (${loc}) must be <= 86,016 B, got ${bytes} B`);
@@ -707,7 +707,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
 
   // Non-English auto mode must include both resolved locale and en fallback slice while staying <= 73,728 B across all 9 locales
   const { createStudioChannelBuilders } = require(path.join(ROOT, 'src', 'channels', 'builders-studio.cjs'));
-  for (const sysLoc of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'tr-TR']) {
+  for (const sysLoc of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'ru-RU', 'fr-FR', 'de-DE', 'tr-TR']) {
     const autoBuilders = createStudioChannelBuilders({
       rootDir: ROOT,
       readConfig: () => ({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: 'auto' }),

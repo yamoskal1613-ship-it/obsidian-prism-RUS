@@ -394,7 +394,7 @@ enum CdpHelper {
         return String(h, radix: 36)
     }
 
-    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr","vi","pt-BR"]
+    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","ru","fr","de","tr","vi","pt-BR"]
     private static let onOffValues = ["on","off"]
     private static let autoOnOffValues = ["auto","on","off"]
     private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]

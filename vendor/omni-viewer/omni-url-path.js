@@ -24,7 +24,7 @@
     [/^zh\b/, 'zh-CN'],
     [/^(?:ja|jp)\b|^japanese$/, 'ja'],
     [/^(?:ko|kr)\b|^korean$/, 'ko'],
-    [/^es\b|^spanish$/, 'es'],
+    [/^ru\b|^russian$|^русский$/, 'ru'],
     [/^fr\b|^french$/, 'fr'],
     [/^de\b|^german$/, 'de'],
     [/^tr\b|^turkish$|^türkçe$|^turkce$/, 'tr'],

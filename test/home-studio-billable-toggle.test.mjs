@@ -366,8 +366,8 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     // 5) 11-locale completeness & zero CJK leakage in non-CJK locales
     env.home.querySelector('[data-tab="overview"]').click();
     env.home.querySelector('[data-metric-mode="billable"]').click();
-    const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-    const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+    const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+    const nonCjk = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
     const hanRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
     for (const loc of locales) {
       curLang = loc;

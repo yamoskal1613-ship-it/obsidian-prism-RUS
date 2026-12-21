@@ -42,7 +42,7 @@
     en: 'Raw|Hide Raw|Fallback|AI unavailable; machine fallback|Retranslate|Translation incomplete|↻ Retry|Translating…|AI polishing…|Streaming…|Settling…|Proxy or network unreachable|Rate-limited (cooling down)|API key or auth error|Translation timed out|Daemon service offline|Proxy error · Retry|Rate limit · Retry|Auth error · Retry|Timed out · Retry|Offline · Retry|Failed · Retry|Translated first {0}k / {1}k chars|Free MT exit rate-limited (switch proxy or use direct)|MT limit · Retry|Plain HTTP blocked. Use HTTPS.|Plain HTTP · Retry'.split('|'),
     ja: '原文|原文を隠す|機械翻訳代替|AI未設定・機械翻訳代替|再翻訳|翻訳未完了|↻ 再試行|翻訳中…|AI翻訳中…|出力中…|整理中…|プロキシまたは接続不可|レート制限クールダウン中|APIキーまたは認証エラー|翻訳タイムアウト|バックグラウンド未接続|プロキシ失敗 · 再試行|制限中 · 再試行|認証エラー · 再試行|タイムアウト · 再試行|オフライン · 再試行|失敗 · 再試行|先頭 {0}k 字を翻訳済（全 {1}k 字）|無料機械翻訳が制限中（ノード変更か直結へ切替）|機翻制限 · 再試行|平文HTTPがブロックされました|平文HTTP · 再試行'.split('|'),
     ko: '원문|원문 숨기기|기계 번역 대체|AI 미준비로 기계 번역 사용|재번역|번역 미완료|↻ 재시도|번역 중…|AI 다듬는 중…|출력 중…|정리 중…|프록시 또는 네트워크 연결 불가|요청 제한 대기 중|API 키 또는 인증 오류|번역 시간 초과|백그라운드 서비스 오프라인|프록시 오류 · 재시도|요청 제한 · 재시도|인증 실패 · 재시도|시간 초과 · 재시도|오프라인 · 재시도|번역 실패 · 재시도|앞부분 {0}k / 전체 {1}k자 번역 완료|무료 기계 번역 속도 제한(노드 변경 또는 직접 연결)|기계 번역 제한 · 재시도|평문 HTTP가 차단되었습니다. HTTPS를 사용하세요.|평문 HTTP · 재시도'.split('|'),
-    es: 'Original|Ocultar original|Respaldo MT|IA no disponible; traducción automática|Retraducir|Traducción incompleta|↻ Reintentar|Traduciendo…|Puliendo con IA…|Transmitiendo…|Finalizando…|Proxy o red inaccesible|Límite de tasa (en espera)|Error de clave API o autenticación|Tiempo de espera agotado|Servicio en segundo plano desconectado|Error de proxy · Reintentar|Límite · Reintentar|Error auth · Reintentar|Tiempo agotado · Reintentar|Sin conexión · Reintentar|Error · Reintentar|Primeros {0}k / {1}k caracteres traducidos|Límite en MT gratuita (cambia de nodo o usa conexión directa)|Límite MT · Reintentar|HTTP sin cifrar bloqueado|HTTP bloqueado · Reintentar'.split('|'),
+    ru: 'Оригинал|Скрыть оригинал|Маш. перевод|ИИ недоступен; маш. перевод|Перевести заново|Перевод неполный|↻ Повтор|Перевод…|ИИ-обработка…|Поток…|Завершение…|Прокси или сеть недоступны|Лимит запросов (ожидание)|Ошибка API-ключа или авторизации|Превышено время ожидания перевода|Фоновая служба отключена|Ошибка прокси · Повтор|Лимит · Повтор|Ошибка авторизации · Повтор|Тайм-аут · Повтор|Офлайн · Повтор|Ошибка · Повтор|Переведены первые {0}k / {1}k симв.|Лимит бесплатного MT (смените прокси или напрямую)|Лимит MT · Повтор|Открытый HTTP заблокирован. Используйте HTTPS.|HTTP заблокирован · Повтор'.split('|'),
     fr: 'Original|Masquer l’original|Secours MT|IA indisponible ; traduction auto|Retraduire|Traduction incomplète|↻ Réessayer|Traduction…|Affinage IA…|Diffusion…|Finalisation…|Proxy ou réseau inaccessible|Limite atteinte (refroidissement)|Erreur de clé API ou d’authentification|Délai dépassé|Service d’arrière-plan hors ligne|Erreur proxy · Réessayer|Limite · Réessayer|Erreur auth · Réessayer|Délai · Réessayer|Hors ligne · Réessayer|Échec · Réessayer|Premiers {0}k / {1}k caractères traduits|Limite sur la MT gratuite (changez de nœud ou passez en direct)|Limite MT · Réessayer|HTTP en clair bloqué|HTTP bloqué · Réessayer'.split('|'),
     de: 'Original|Original ausblenden|MT-Fallback|KI nicht verfügbar; maschineller Fallback|Neu übersetzen|Übersetzung unvollständig|↻ Erneut|Übersetze…|KI-Feinschliff…|Streaming…|Abschluss…|Proxy oder Netzwerk nicht erreichbar|Rate-Limit (Abkühlung)|API-Schlüssel- oder Auth-Fehler|Zeitüberschreitung|Hintergrunddienst offline|Proxy-Fehler · Erneut|Rate-Limit · Erneut|Auth-Fehler · Erneut|Zeitlimit · Erneut|Offline · Erneut|Fehlgeschlagen · Erneut|Erste {0}k / {1}k Zeichen übersetzt|Gratis-MT-Limit erreicht (Proxy wechseln oder Direktverbindung)|MT-Limit · Erneut|Klartext-HTTP blockiert|HTTP blockiert · Erneut'.split('|'),
     tr: 'Ham|Ham Gizle|Yedek|YZ kullanılamıyor; makine yedeği|Yeniden çevir|Çeviri tamamlanmadı|↻ Tekrar|Çevriliyor…|YZ iyileştiriyor…|Akışta…|Sonlanıyor…|Proxy veya ağ erişilemiyor|Hız sınırı (beklemede)|API anahtarı veya kimlik hatası|Çeviri zaman aşımına uğradı|Arka plan servisi çevrimdışı|Proxy hatası · Tekrar|Hız sınırı · Tekrar|Kimlik hatası · Tekrar|Zaman aşımı · Tekrar|Çevrimdışı · Tekrar|Başarısız · Tekrar|İlk {0}k / {1}k karakter çevrildi|Ücretsiz MT hız sınırı (düğümü değiştirin veya doğrudan bağlanın)|MT sınırı · Tekrar|Düz HTTP engellendi|HTTP engelli · Tekrar'.split('|'),
@@ -222,7 +222,7 @@
     if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
     if (/^(ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
     if (/^(ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
-    if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
+    if (/^ru(?:\b|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
     if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
     if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
     if (/^tr(?:\b|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
@@ -416,7 +416,7 @@ trackedWaitPanels.delete(panel);
       .replace(/\r\n/g, '\n')
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/https?:\/\/\S+/g, ' ')
-      .replace(/[^a-zA-Z0-9\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]+/g, '')
+      .replace(/[^a-zA-Z0-9\u0400-\u04ff\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]+/g, '')
       .toLowerCase();
   }
 
@@ -432,13 +432,13 @@ trackedWaitPanels.delete(panel);
   }
 
   function countScripts(str) {
-    let lw = 0, lc = 0, cjk = 0, kana = 0, han = 0, run = 0;
+    let lw = 0, lc = 0, cjk = 0, kana = 0, han = 0, cyr = 0, run = 0;
     for (let i = 0, n = str.length; i < n; i++) {
       const c = str.charCodeAt(i);
       if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { lc++; if (++run === 3) lw++; }
-      else { run = 0; if (c >= 0x4e00 && c <= 0x9fa5) cjk++; else if (c >= 0x3040 && c <= 0x30ff) kana++; else if (c >= 0xac00 && c <= 0xd7af) han++; }
+      else { run = 0; if (c >= 0x4e00 && c <= 0x9fa5) cjk++; else if (c >= 0x3040 && c <= 0x30ff) kana++; else if (c >= 0xac00 && c <= 0xd7af) han++; else if (c >= 0x0400 && c <= 0x04ff) cyr++; }
     }
-    return { lw, lc, cjk, kana, han };
+    return { lw, lc, cjk, kana, han, cyr };
   }
 
   function hasForeignProseParagraph(prose, tl) {
@@ -452,7 +452,9 @@ trackedWaitPanels.delete(panel);
       } else if (tl === 'ko') {
         if ((c.lw >= 6 && c.han < c.lw * 1.5) || (c.cjk >= 12 && c.han === 0) || c.kana >= 6) return true;
       } else if (tl === 'en') {
-        if (c.cjk + c.kana + c.han >= 4) return true;
+        if (c.cjk + c.kana + c.han + c.cyr >= 4) return true;
+      } else if (tl === 'ru') {
+        if ((c.lw >= 6 && c.cyr < c.lw * 1.5) || c.cjk + c.kana + c.han >= 4) return true;
       } else if ((c.lw >= 6 && c.cjk < c.lw * 1.5) || c.kana >= 6 || c.han >= 6) {
         return true;
       }
@@ -473,12 +475,12 @@ trackedWaitPanels.delete(panel);
     if (!prose.trim()) return true;
 
     const c = countScripts(prose);
-    const totalAlpha = c.lc + c.cjk + c.kana + c.han;
+    const totalAlpha = c.lc + c.cjk + c.kana + c.han + c.cyr;
 
     if (tl === 'en') {
-      if (c.cjk + c.kana + c.han >= 4) return false;
+      if (c.cjk + c.kana + c.han + c.cyr >= 4) return false;
       if (totalAlpha < 4) return true;
-      return c.cjk + c.kana + c.han < 4;
+      return c.cjk + c.kana + c.han + c.cyr < 4;
     }
 
     if (totalAlpha < 10) return true;
@@ -493,7 +495,12 @@ trackedWaitPanels.delete(panel);
       return c.han >= 8;
     }
 
-    if (tl === 'es' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') return false;
+    if (tl === 'ru') {
+      if (c.lw >= 8 || c.cjk >= 4 || c.kana >= 4 || c.han >= 4 || hasForeignProseParagraph(prose, 'ru')) return false;
+      return c.cyr >= 8;
+    }
+
+    if (tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') return false;
 
     if (c.lw >= 8 || c.kana >= 6 || c.han >= 6 || hasForeignProseParagraph(prose, tl)) {
       return false;
@@ -558,13 +565,14 @@ trackedWaitPanels.delete(panel);
     const cjk = (prose.match(/[\u4e00-\u9fa5]/g) || []).length;
     const kana = (prose.match(/[\u3040-\u30ff]/g) || []).length;
     const han = (prose.match(/[\uac00-\ud7af]/g) || []).length;
-    if (tl === 'en') return cjk + kana + han >= 2;
+    const cyr = (prose.match(/[\u0400-\u04ff]/g) || []).length;
+    if (tl === 'en') return cjk + kana + han + cyr >= 2;
     const hasPascalTok = skipZhCn && tokens.some((t) => /^[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*$/.test(t));
     const hasLatin = latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && (TOOL_VERB_RE.test(prose) || hasPascalTok));
     if (tl === 'ja') return hasLatin || (cjk >= 4 && kana === 0);
     if (tl === 'ko') return hasLatin || cjk >= 4 || kana >= 3;
     if (skipZhCn && tl === 'zh-CN' && cjk >= 2 && latinWords < 2 && kana === 0 && han === 0) return false;
-    return hasLatin || kana >= 3 || han >= 3 || ((tl === 'es' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') && cjk >= 2);
+    return hasLatin || kana >= 3 || han >= 3 || ((tl === 'ru' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') && cjk >= 2);
   }
 
   function isTitleCandidate(raw, targetLang = currentLang) {

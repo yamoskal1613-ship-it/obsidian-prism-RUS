@@ -105,7 +105,7 @@ function findAll(root, pred, out = []) {
 
 const I18N_FILES = [
   'dock-i18n-cjk.js', 'dock-i18n-latin.js',
-  'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+  'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
   'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
 ];
 

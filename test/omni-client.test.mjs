@@ -1394,11 +1394,11 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
     assert.equal(toggleBtnB3.getAttribute(attr), expected, `Header toggle must set ${attr}="${expected}"`);
   }
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     document.documentElement.setAttribute('data-ag-cs-lang', lang);
     client.sync({ omniModule: 'on' });
     assert.ok(toggleBtnB3.title.length > 0, `Header toggle title must be non-empty for ${lang}`);
-    if (['en', 'ko', 'es', 'fr', 'de', 'tr'].includes(lang)) {
+    if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(lang)) {
       assert.equal(cjkRe.test(toggleBtnB3.title), false, `${lang} toggle title must contain 0 CJK chars`);
     }
   }
@@ -2272,11 +2272,11 @@ test('auto-preview circuit breaker skips >128KB HTML/SVG via sync hint, resolveP
 
     // Verify all 9 locales render valid notice with 0 CJK in non-CJK locales
     const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
       env1.document.documentElement.setAttribute('data-ag-cs-lang', lang);
       client1.sync({ omniModule: 'on' });
       assert.ok(toggleC.title.includes('128KB'), `${lang} toggle title must mention 128KB`);
-      if (['en', 'ko', 'es', 'fr', 'de', 'tr'].includes(lang)) {
+      if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(lang)) {
         assert.equal(cjkRe.test(toggleC.title), false, `${lang} toggle title must have 0 CJK chars`);
       }
     }

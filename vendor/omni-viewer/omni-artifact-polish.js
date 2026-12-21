@@ -21,7 +21,7 @@
   const MM_HOVER_INTENT_MS = 150;
   const MM_LEAVE_GRACE_MS = 140;
   const MAX_HOPS = 12;
-  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1,data-ag-artifact-owned:1'.split(',').map((s) => s.split(':'));
   const SVG_ATTRS = 'viewBox:0 0 24 24,fill:none,stroke:currentColor,stroke-width:1.8,stroke-linecap:round,stroke-linejoin:round,aria-hidden:true'.split(',').map((s) => s.split(':'));
 
@@ -31,7 +31,7 @@
     en: { fm: 'Frontmatter', toc: 'Contents', fields: '{n} fields', wide: 'Full width', center: 'Readable' },
     ja: { fm: 'フロントマター', toc: '目次', fields: '{n} 項目', wide: 'ワイド表示', center: '中央寄せ' },
     ko: { fm: '프론트매터', toc: '목차', fields: '{n}개 항목', wide: '전체 너비', center: '읽기 너비' },
-    es: { fm: 'Metadatos', toc: 'Indice', fields: '{n} campos', wide: 'Ancho total', center: 'Centrado' },
+    ru: { fm: 'Метаданные', toc: 'Содержание', fields: '{n} полей', wide: 'Во всю ширину', center: 'По центру' },
     fr: { fm: 'Metadonnees', toc: 'Sommaire', fields: '{n} champs', wide: 'Pleine largeur', center: 'Centre' },
     de: { fm: 'Frontmatter', toc: 'Inhalt', fields: '{n} Felder', wide: 'Volle Breite', center: 'Zentriert' },
     tr: { fm: 'Ustveri', toc: 'Icindekiler', fields: '{n} alan', wide: 'Tam genislik', center: 'Okuma genisligi' },
@@ -92,7 +92,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    if (s.startsWith('ru') || s === 'russian' || s === 'русский') return 'ru';
+    for (const loc of ['ja', 'ko', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
     return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 

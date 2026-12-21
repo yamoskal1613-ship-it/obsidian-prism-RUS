@@ -161,17 +161,26 @@ function packLzssJsExpr(text, protectFirstList = []) {
   if (typeof text !== 'string' || text.length < 1024) return null;
   const n = text.length, usedLow = new Uint8Array(2048);
   for (let i = 0; i < n; i++) { const cc = text.charCodeAt(i); if (cc >= 0x00a1 && cc < 0x0800) usedLow[cc] = 1; }
-  // 寻找 0x00A1..0x07FF（全部 2 字节 UTF-8、无转义、无代理项）内最长连续空闲区间
-  let bestStart = -1, bestLen = 0, curStart = -1;
+  // 寻找 0x00A1..0x07FF（全部 2 字节 UTF-8、无转义、无代理项）内最长空闲区间（Cyrillic 等双区间时合并前二）
+  const runs = [];
+  let curStart = -1;
   for (let cc = 0x00a1; cc <= 0x0800; cc++) {
     if (cc < 0x0800 && !usedLow[cc]) { if (curStart < 0) curStart = cc; }
-    else if (curStart >= 0) { const len = cc - curStart; if (len > bestLen) { bestLen = len; bestStart = curStart; } curStart = -1; }
+    else if (curStart >= 0) { runs.push([curStart, cc, cc - curStart]); curStart = -1; }
   }
+  runs.sort((a, b) => b[2] - a[2]);
+  if (!runs.length) return null;
+  let r1s = runs[0][0], r1e = runs[0][1], r2s = r1e, r2e = r1e, useDual = false;
+  if (runs.length >= 2 && runs[0][2] < 1200 && runs[1][2] >= 256) {
+    const pair = [runs[0], runs[1]].sort((a, b) => a[0] - b[0]);
+    r1s = pair[0][0]; r1e = pair[0][1]; r2s = pair[1][0]; r2e = pair[1][1]; useDual = true;
+  }
+  const r1Len = r1e - r1s, bestLen = r1Len + (r2e - r2s);
   if (bestLen < 512) return null;
-
-  const tokStart = bestStart, tokEnd = bestStart + bestLen, BASE = LZSS_SAFE_ASCII.length, isLarge = n > 80000;
+  const tokStart = r1s, tokEnd = r2e, BASE = LZSS_SAFE_ASCII.length, isLarge = n > 80000;
   const shortLenSpan = isLarge ? 18 : 22, longLenSpan = isLarge ? 56 : 96, shortMaxLen = 2 + shortLenSpan, longMaxLen = 3 + longLenSpan, maxSteps = isLarge ? 1024 : 768;
   const shortSlots = Math.floor(bestLen * (isLarge ? 0.5 : 0.62)), longBase = tokStart + shortSlots, longSlots = bestLen - shortSlots;
+  const slotCode = (idx) => (useDual && idx >= r1Len ? r2s + (idx - r1Len) : r1s + idx);
   const shortMaxDist = Math.floor((shortSlots * BASE) / shortLenSpan), longMaxDist = Math.min(262144, Math.floor((longSlots * BASE * BASE) / longLenSpan));
   if (shortMaxDist < 64 || longMaxDist < 512) return null;
 
@@ -284,13 +293,13 @@ function packLzssJsExpr(text, protectFirstList = []) {
       }
       if (m.dist <= shortMaxDist && m.len <= shortMaxLen) {
         const st = (m.dist - 1) * shortLenSpan + (m.len - 3);
-        out.push(String.fromCharCode(tokStart + Math.floor(st / BASE), LZSS_SAFE_ASCII[st % BASE]));
+        out.push(String.fromCharCode(slotCode(Math.floor(st / BASE)), LZSS_SAFE_ASCII[st % BASE]));
       } else {
         const st = (m.dist - 1) * longLenSpan + (m.len - 4);
         const q = Math.floor(st / BASE);
         out.push(
           String.fromCharCode(
-            longBase + Math.floor(q / BASE),
+            slotCode(shortSlots + Math.floor(q / BASE)),
             LZSS_SAFE_ASCII[q % BASE],
             LZSS_SAFE_ASCII[st % BASE]
           )
@@ -312,21 +321,19 @@ function packLzssJsExpr(text, protectFirstList = []) {
   const decG = (c) => c - 32 - (c > 34) - (c > 60) - (c > 62) - (c > 92);
   for (let idx = 0; idx < encoded.length; ) {
     const c = encoded.charCodeAt(idx++);
-    if (c < tokStart || c >= tokEnd) {
+    if (c < tokStart || c >= tokEnd || (useDual && c >= r1e && c < r2s)) {
       if (p >= n) return null;
       o[p++] = c;
       continue;
     }
-    const v1 = decG(encoded.charCodeAt(idx++));
-    let st;
-    let l;
-    let d;
-    if (c < longBase) {
-      st = (c - tokStart) * BASE + v1;
+    const v1 = decG(encoded.charCodeAt(idx++)), k = useDual && c >= r2s ? c - r2s + r1Len : c - r1s;
+    let st, l, d;
+    if (k < shortSlots) {
+      st = k * BASE + v1;
       l = 3 + (st % shortLenSpan);
       d = 1 + ((st / shortLenSpan) | 0);
     } else {
-      st = ((c - longBase) * BASE + v1) * BASE + decG(encoded.charCodeAt(idx++));
+      st = ((k - shortSlots) * BASE + v1) * BASE + decG(encoded.charCodeAt(idx++));
       l = 4 + (st % longLenSpan);
       d = 1 + ((st / longLenSpan) | 0);
     }
@@ -341,6 +348,9 @@ function packLzssJsExpr(text, protectFirstList = []) {
   }
   if (verify !== text) return null;
 
+  if (useDual) {
+    return `(()=>{let s=${serializeJsValue(encoded)},o=new Uint16Array(${n}),p=0,g=c=>c-32-(c>34)-(c>60)-(c>62)-(c>92),r="",i=0;for(;i<s.length;){let c=s.charCodeAt(i++);if(c<${r1s}||c>=${r2e}||(c>=${r1e}&&c<${r2s})){o[p++]=c;continue}let v=g(s.charCodeAt(i++)),k=c<${r1e}?c-${r1s}:c-${r2s - r1Len},t,l,d;if(k<${shortSlots}){t=k*${BASE}+v;l=3+t%${shortLenSpan};d=1+(t/${shortLenSpan}|0)}else{t=((k-${shortSlots})*${BASE}+v)*${BASE}+g(s.charCodeAt(i++));l=4+t%${longLenSpan};d=1+(t/${longLenSpan}|0)}for(let q=p-d;l--;)o[p++]=o[q++]}for(i=0;i<p;i+=16384)r+=String.fromCharCode.apply(null,o.subarray(i,i+16384<p?i+16384:p));return r})()`;
+  }
   const rangeCheck = tokEnd === 2048 ? `c<${tokStart}||c>=2048` : `c<${tokStart}||c>=${tokEnd}`;
   return `(()=>{let s=${serializeJsValue(encoded)},o=new Uint16Array(${n}),p=0,g=c=>c-32-(c>34)-(c>60)-(c>62)-(c>92),r="",i=0;for(;i<s.length;){let c=s.charCodeAt(i++);if(${rangeCheck}){o[p++]=c;continue}let v=g(s.charCodeAt(i++)),t,l,d;if(c<${longBase}){t=(c-${tokStart})*${BASE}+v;l=3+t%${shortLenSpan};d=1+(t/${shortLenSpan}|0)}else{t=((c-${longBase})*${BASE}+v)*${BASE}+g(s.charCodeAt(i++));l=4+t%${longLenSpan};d=1+(t/${longLenSpan}|0)}for(let q=p-d;l--;)o[p++]=o[q++]}for(i=0;i<p;i+=16384)r+=String.fromCharCode.apply(null,o.subarray(i,i+16384<p?i+16384:p));return r})()`;
 }

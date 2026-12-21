@@ -14,8 +14,8 @@ const THOUGHT_CLIENT_SRC = fs.readFileSync(path.join(ROOT, 'vendor/thought-trans
 const THOUGHT_DEPS_SRC = ['thought-markdown-pills.js', 'thought-stream-dom.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor/thought-translator', f), 'utf8')).join(';\n');
 const THOUGHT_UI_SRC = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/thought-settings-ui.js'), 'utf8');
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+const NON_CJK_LOCALES = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 function createDomSandbox(opts = {}) {

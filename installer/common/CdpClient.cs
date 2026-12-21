@@ -837,7 +837,7 @@ namespace AgyClaudeStyle
             return pages;
         }
 
-        private static readonly string[] CanonicalLangValues = new string[]{"auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr","vi","pt-BR"};
+        private static readonly string[] CanonicalLangValues = new string[]{"auto","zh-CN","zh-TW","en","ja","ko","ru","fr","de","tr","vi","pt-BR"};
         private static readonly string[] OnOffValues = new string[]{"on","off"};
         private static readonly string[] AutoOnOffValues = new string[]{"auto","on","off"};
         private static readonly string[] StrictOnBoolKeys = new string[]{"ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"};

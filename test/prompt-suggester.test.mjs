@@ -803,9 +803,9 @@ test('parseSingleSuggestion cleans output and detectConversationLang supports 8 
   assert.equal(detectConversationLang([{ role: 'user', text: 'テストを実行してください' }]), 'ja');
   assert.equal(detectConversationLang([{ role: 'user', text: '단위 테스트를 실행해 주세요' }]), 'ko');
   assert.equal(
-    detectConversationLang([{ role: 'user', text: 'Ejecuta las pruebas unitarias ahora' }], 'es'),
-    'es',
-    'Spanish fallback must NOT be overwritten to en by latinWords >= 2'
+    detectConversationLang([{ role: 'user', text: 'Запусти модульные тесты сейчас' }], 'en'),
+    'ru',
+    'Cyrillic Russian input must be detected as ru'
   );
   assert.equal(
     detectConversationLang([{ role: 'user', text: 'Lance les tests unitaires maintenant' }], 'fr'),
@@ -1348,8 +1348,8 @@ test('9-language alignment (no yue, 0 CJK leak in non-CJK locales) and .bundle-c
   // 静态验证客户端源码词典不含 yue 键，且 FOLLOWUP_LABELS 覆盖完整 9 语
   const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-client.js'), 'utf8');
   assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(clientSrc), false, 'suggester-client.js must not declare yue locale key');
-  const FOLLOWUP_9_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const FOLLOWUP_ZERO_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const FOLLOWUP_9_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const FOLLOWUP_ZERO_CJK = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   const labelsMatch = clientSrc.match(/const FOLLOWUP_LABELS = \{([\s\S]*?)\};/);
   assert.ok(labelsMatch, 'Expected FOLLOWUP_LABELS in suggester-client.js');
   for (const l of FOLLOWUP_9_LANGS) {

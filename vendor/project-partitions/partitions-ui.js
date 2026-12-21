@@ -75,7 +75,8 @@
     if (s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
     if (s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
     if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
-    for (const k of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(k)) return k;
+    if (s === 'russian' || s === 'русский') return 'ru';
+    for (const k of ['ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(k)) return k;
     return 'en';
   }
 

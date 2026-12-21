@@ -656,7 +656,7 @@ test('#6 Dock About update-status sends { version, channel } & #8a Dock Workspac
   sb.globalThis = sb;
   const vmCtx = vm.createContext(sb);
   for (const f of [
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-workspace.js', 'dock-tab-ai.js', 'dock-tab-system-about.js',
   ]) {
@@ -737,7 +737,7 @@ test('CSS hygiene, dual-split :not([data-split-overlaid]), dead brand SVG CSS re
   // 2-1A i18n-locales.js 8-locale setTargetFpsDesc check + yue->zh-CN migration
   const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
   const locales = require(path.join(ROOT, 'i18n-locales.js'));
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const desc = locales.getUiStrings(lang).setTargetFpsDesc;
     assert.ok(typeof desc === 'string' && desc.length >= 20, `${lang} setTargetFpsDesc must be non-empty`);
   }
@@ -749,7 +749,7 @@ test('CSS hygiene, dual-split :not([data-split-overlaid]), dead brand SVG CSS re
   assert.ok(/crystal bar.*vial/i.test(locales.getUiStrings('en').setTargetFpsDesc));
   assert.ok(locales.getUiStrings('ja').setTargetFpsDesc.includes('クリスタル/バイアル'));
   assert.ok(locales.getUiStrings('ko').setTargetFpsDesc.includes('바이알'));
-  assert.ok(locales.getUiStrings('es').setTargetFpsDesc.includes('barra de cristal'));
+  assert.ok(locales.getUiStrings('ru').setTargetFpsDesc.includes('FPS'));
   assert.ok(locales.getUiStrings('fr').setTargetFpsDesc.includes('barre cristal'));
   assert.ok(locales.getUiStrings('de').setTargetFpsDesc.includes('Phiole'));
 

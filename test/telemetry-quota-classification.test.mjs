@@ -438,8 +438,8 @@ test('PR #411 placeholder skip & isUsingLocalGeminiApiKey 11-locale notice in ca
   assert.equal(claudeGroup?.windows?.['5h']?.remaining, 0, 'Exhausted pool with valid resetTime must remain 0%');
 
   // 2) All 11 locales carry apiKeyHint in capsule-skin & localApiKeyHint in i18n-locales with strict 0 Han chars in non-CJK locales
-  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = new Set(['en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
   const fsMod = require('node:fs');
   const homePanelSrc = fsMod.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -923,12 +924,15 @@ test('Channel 4 isolation: main bundle < 690 KiB without dict, shouldEnableHostI
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'off', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'off', language: 'en' }), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'en' }), false);
-  for (const nonSupportedLang of ['en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const nonSupportedLang of ['en', 'ja', 'ko', 'fr', 'de']) {
     assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: nonSupportedLang }), false, `${nonSupportedLang} must not enable zh-CN host i18n even when hostLocalization=on`);
     assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: nonSupportedLang }), false);
     assert.equal(cdp.getHostI18nDictionaryPath({ hostLocalization: 'on', language: nonSupportedLang }), '');
     assert.equal(cdp.buildHostI18nExpression({ hostLocalization: 'on', language: nonSupportedLang }), '');
   }
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'ru' }), true);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'ru' }), true);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'auto' }, 'ru-RU'), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'zh-TW' }), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'tr' }), true);
@@ -1054,7 +1058,7 @@ test('settings-panel bridge mounts in Appearance and Dock System tab renders hos
   sb.window = sb;
   sb.globalThis = sb;
   const ctxVm = vm.createContext(sb);
-  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
     vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), ctxVm);
   }
   const sysHost = sDoc.createElement('div');
@@ -1744,7 +1748,7 @@ test('[P1-1 & P2-1] Dock hostLocalization reflects off state without tpSwitchHin
   sb.window = sb;
   sb.globalThis = sb;
   const ctxVm = vm.createContext(sb);
-  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
     vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), ctxVm);
   }
   const sysHost = sDoc.createElement('div');
@@ -6219,7 +6223,7 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
     assert.equal(path.basename(cdp.getHostI18nDictionaryPath({ language: loc })), 'zh-CN.json', `Law 9a dict for ${loc}`);
     assert.equal(path.basename(cdp.getSwarmI18nDictionaryPath({ language: loc })), 'swarm-zh-CN.json', `Law 9a swarm dict for ${loc}`);
   }
-  for (const loc of ['en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const loc of ['en', 'ja', 'ko', 'fr', 'de']) {
     assert.equal(cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: loc }), '');
     assert.equal(cdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: loc }), '');
   }
@@ -6464,4 +6468,288 @@ test('queued-messages-title and queued-messages-status translate inside agent-in
   env.win.__agPrismHostI18n?.destroy?.();
   assert.equal(qTitle.textContent, 'Queued Messages');
   assert.equal(qStatus.textContent, 'Sends after agent finishes working');
+});
+
+test('Russian ("ru") Host UI i18n: ru.json hygiene, resolveHostI18nLocale, auto/on/off gating, disk cache separation, auto-yield safety, and lossless restore', async () => {
+  const ruDictPath = path.join(ROOT, 'vendor', 'host-i18n', 'ru.json');
+  const ruRaw = fs.readFileSync(ruDictPath, 'utf8');
+  assert.equal(ruRaw.includes('\n  '), false, 'ru.json must be compact JSON');
+  const ruDict = JSON.parse(ruRaw);
+  const ruKeys = Object.keys(ruDict.exact || {});
+  assert.equal(ruKeys.length, 4911);
+  assert.equal((ruDict.patterns || []).length, 474);
+  const zhCheckRe = /[\u4e00-\u9fa5]/;
+  for (const k of ruKeys) {
+    assert.equal(zhCheckRe.test(ruDict.exact[k]), false, `Chinese char leaked in ru.json exact["${k}"]`);
+  }
+  for (const p of ruDict.patterns) {
+    assert.equal(zhCheckRe.test(p.replacement), false, `Chinese char leaked in ru.json pattern: ${p.regex}`);
+    assert.doesNotThrow(() => new RegExp(p.regex));
+  }
+
+  // resolveHostI18nLocale & shouldEnableHostI18n matrix
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'ru' }), 'ru');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'auto' }, 'ru_RU.UTF-8'), 'ru');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'on', language: 'ru' }), 'ru');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'zh-CN' }), 'zh-CN');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'auto' }, 'zh_CN.UTF-8'), 'zh-CN');
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'on', language: 'en' }), null);
+  assert.equal(cdp.resolveHostI18nLocale({ hostLocalization: 'auto', language: 'en' }), null);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'ru' }), true);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'auto' }, 'ru-RU'), true);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'auto' }, 'ru_RU.UTF-8'), true);
+
+  // Windows UI locale 'ru-RU' enables auto mode and Russian relaunch dialog copy
+  cdp._setWindowsUiLocaleReaderForTest(() => 'ru-RU');
+  try {
+    assert.equal(cdp.detectSystemUiLocale(), 'ru-RU');
+    assert.equal(cdp.resolveSystemLangNode(), 'ru');
+    assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'auto' }), true);
+    const ruCopy = cdp.buildRelaunchDialogCopy('auto');
+    assert.equal(ruCopy.relaunchBtn, 'Перезапустить');
+  } finally {
+    cdp._setWindowsUiLocaleReaderForTest(null);
+  }
+
+  // Graceful fallback when ru.json is missing on disk
+  const tmpPluginDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-host-ru-fallback-'));
+  try {
+    const { createI18nChannelBuilders } = require(path.join(ROOT, 'src', 'channels', 'builders-i18n.cjs'));
+    fs.mkdirSync(path.join(tmpPluginDir, 'vendor', 'host-i18n'), { recursive: true });
+    fs.copyFileSync(
+      path.join(ROOT, 'vendor', 'host-i18n', 'host-i18n-runtime.js'),
+      path.join(tmpPluginDir, 'vendor', 'host-i18n', 'host-i18n-runtime.js')
+    );
+    fs.copyFileSync(
+      path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json'),
+      path.join(tmpPluginDir, 'vendor', 'host-i18n', 'zh-CN.json')
+    );
+    const isolatedI18n = createI18nChannelBuilders({
+      rootDir: tmpPluginDir,
+      readConfig: () => cdp.DEFAULT_CONFIG,
+      detectSystemUiLocale: () => 'en-US',
+      bundleCache: {
+        getChannelMemCache: () => null,
+        resolveChannelAssetsWithDiskCache: ({ compileFn }) => compileFn(),
+      },
+    });
+    assert.equal(isolatedI18n.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'ru' }), false);
+    assert.equal(isolatedI18n.buildHostI18nExpression({ hostLocalization: 'auto', language: 'ru' }), '');
+    // zh-CN reverse expression still builds cleanly even if ru.json is absent
+    assert.ok(isolatedI18n.buildHostI18nExpression({ hostLocalization: 'off', language: 'zh-CN' }).length > 10000);
+  } finally {
+    fs.rmSync(tmpPluginDir, { recursive: true, force: true });
+  }
+
+  // Disk cache isolation: 'zh-CN' and 'ru' differentiate by extraTag sourceHash without cross-locale collision
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-host-ru-cache-'));
+  const cachePath = path.join(cacheDir, '.bundle-cache.json');
+  try {
+    cdp.resetBundleCacheStats();
+    const zhExpr = cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' }, null, { cachePath });
+    const ruExpr = cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'ru' }, null, { cachePath });
+    assert.ok(zhExpr.length > 100000);
+    assert.ok(ruExpr.length > 100000);
+    assert.notEqual(zhExpr, ruExpr);
+
+    const parsedCache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    assert.ok(parsedCache.channels.hostI18n, 'Expected canonical cache slot channels.hostI18n');
+
+    const cdpPath = require.resolve(path.join(ROOT, 'cdp.js'));
+    const prevMod = require.cache[cdpPath];
+    delete require.cache[cdpPath];
+    try {
+      const freshCdp = require(cdpPath);
+      freshCdp.resetBundleCacheStats();
+      const ruHit = freshCdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'ru' }, null, { cachePath });
+      assert.equal(ruHit, ruExpr);
+      const st = freshCdp.getBundleCacheStats();
+      assert.equal(st.channelCompileRuns, 0, 'Cached ru payload must hit disk cache with 0 compiles');
+      assert.equal(st.channelHitsByName.hostI18n, 1);
+      // Switching to zh-CN invalidates extraTag cleanly and never serves stale ru payload
+      const zhRebuilt = freshCdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' }, null, { cachePath });
+      assert.equal(zhRebuilt, zhExpr);
+    } finally {
+      if (prevMod) require.cache[cdpPath] = prevMod;
+    }
+  } finally {
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+  }
+
+  // Runtime: Russian punctuation (ASCII ':' and '.'), cross-node rules, no false-yield on Cyrillic, external zh-CN still yields, lossless destroy()
+  const env = createTestEnv(1000);
+  env.doc.documentElement.setAttribute('lang', 'ru');
+  const nav = env.makeEl('nav');
+  const btnSettings = env.makeEl('button', { text: 'Settings', attrs: { 'aria-label': 'Open Settings' } });
+  const btnNew = env.makeEl('button', { text: 'New Conversation' });
+  const btnTerm = env.makeEl('button', { text: 'Terminal' });
+  const btnSaveColon = env.makeEl('button', { text: 'Settings:' });
+  const multiSent = env.makeEl('span', { text: 'Save. Cancel.' });
+  const inlineWrap = env.makeEl('div');
+  const i1 = env.makeText('Also includes');
+  const iSpan = env.makeEl('span', { text: 'Global Permissions' });
+  const i2 = env.makeText('when working in this project.');
+  inlineWrap.append(i1, iSpan, i2);
+  nav.append(btnSettings, btnNew, btnTerm, btnSaveColon, multiSent);
+  env.doc.body.append(nav, inlineWrap);
+
+  const inst = runtime.mountHostI18n({
+    root: env.win,
+    doc: env.doc,
+    dict: ruDict,
+    targetLocale: 'ru',
+    mode: 'auto',
+    nowFn: env.nowFn,
+    setTimeoutFn: env.setTimeoutFn,
+    clearTimeoutFn: env.clearTimeoutFn,
+    rafFn: env.rafFn,
+    cancelRafFn: env.cancelRafFn,
+  });
+
+  assert.equal(inst.getStatus().status, 'active');
+  assert.equal(inst.getStatus().targetLocale, 'ru');
+  assert.equal(btnSettings.textContent, ruDict.exact.Settings);
+  assert.equal(btnSettings.getAttribute('aria-label'), ruDict.exact['Open Settings']);
+  assert.equal(btnSaveColon.textContent, `${ruDict.exact.Settings}:`, 'Russian must keep ASCII colon, not fullwidth Chinese colon');
+  assert.equal(multiSent.textContent.includes('。'), false, 'Russian multi-sentence must NOT insert Chinese period');
+  assert.equal(i1.nodeValue, 'Также включает ');
+  assert.equal(i2.nodeValue, ' при работе в этом проекте.');
+
+  // Advance through Layer 2b delayed window + re-scan: must NOT mistake own Russian UI for external Chinese!
+  env.advanceTime(1300);
+  const lateRuBtn = env.makeEl('button', { text: 'Search' });
+  nav.append(lateRuBtn);
+  env.advanceTime(100);
+  assert.equal(inst.getStatus().status, 'active', 'Russian translations must NEVER trigger external Chinese auto-yield');
+  assert.equal(lateRuBtn.textContent, ruDict.exact.Search);
+
+  // Lossless destroy() restores original English DOM 100%
+  inst.destroy();
+  assert.equal(btnSettings.textContent, 'Settings');
+  assert.equal(btnSettings.getAttribute('aria-label'), 'Open Settings');
+  assert.equal(btnSaveColon.textContent, 'Settings:');
+  assert.equal(multiSent.textContent, 'Save. Cancel.');
+  assert.equal(i1.nodeValue, 'Also includes');
+  assert.equal(i2.nodeValue, 'when working in this project.');
+  assert.equal(lateRuBtn.textContent, 'Search');
+
+  // v1.1.1 host-i18n-detect skips Layer 1/2 Chinese auto-yield for non-zh targets (tr/vi/pt-BR/ru)
+  const extEnv = createTestEnv(1000);
+  extEnv.win.__AGY_I18N_INITIALIZED__ = true;
+  const extBtn = extEnv.makeEl('button', { text: 'Settings' });
+  extEnv.doc.body.append(extBtn);
+  const extInst = runtime.mountHostI18n({
+    root: extEnv.win,
+    doc: extEnv.doc,
+    dict: ruDict,
+    targetLocale: 'ru',
+    mode: 'auto',
+  });
+  assert.equal(extInst.getStatus().status, 'active');
+  assert.equal(extBtn.textContent, ruDict.exact.Settings);
+  extInst.destroy();
+
+  // End-to-end VM execution + live config refresh switching zh-CN <-> ru <-> en
+  const vmEnv = createTestEnv();
+  const vmBtn = vmEnv.makeEl('button', { text: 'Settings' });
+  vmEnv.doc.body.append(vmBtn);
+  const sandbox = {
+    window: vmEnv.win,
+    globalThis: vmEnv.win,
+    document: vmEnv.doc,
+    navigator: { language: 'ru-RU', languages: ['ru-RU'] },
+    MutationObserver: vmEnv.win.MutationObserver,
+    setTimeout: vmEnv.setTimeoutFn,
+    clearTimeout: vmEnv.clearTimeoutFn,
+  };
+  vmEnv.win.window = vmEnv.win;
+  vmEnv.win.globalThis = vmEnv.win;
+
+  const zhRuntimeExpr = cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' });
+  const ruRuntimeExpr = cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'ru' });
+  const rZh = vm.runInNewContext(zhRuntimeExpr, sandbox);
+  assert.equal(rZh.status, 'active');
+  assert.equal(vmBtn.textContent, '设置');
+
+  // Switch to Russian expression -> replaces zh-CN with Russian cleanly
+  const rRu = vm.runInNewContext(ruRuntimeExpr, sandbox);
+  assert.equal(rRu.status, 'active');
+  assert.equal(rRu.targetLocale, 'ru');
+  assert.equal(vmBtn.textContent, ruDict.exact.Settings);
+
+  // buildConfigRefreshExpression with language:'ru' preserves Russian in auto mode
+  const refreshRuCfg = { ...cdp.DEFAULT_CONFIG, hostLocalization: 'auto', language: 'ru' };
+  const refRuExpr = cdp.buildConfigRefreshExpression(refreshRuCfg);
+  const refHash = /"codeHash":"([^"]+)"/.exec(refRuExpr)[1];
+  vmEnv.win.__agPrism = {
+    version: cdp.PLUGIN_VERSION,
+    codeHash: refHash,
+    refreshConfig: () => true,
+    getState: () => ({ cfg: refreshRuCfg }),
+  };
+  const refRes = vm.runInNewContext(refRuExpr, sandbox);
+  assert.equal(refRes.refreshed, true);
+  assert.equal(vmBtn.textContent, ruDict.exact.Settings);
+
+  // Switch to 'en' destroys and restores English
+  const refreshEnCfg = { ...cdp.DEFAULT_CONFIG, hostLocalization: 'auto', language: 'en' };
+  const refEnExpr = cdp.buildConfigRefreshExpression(refreshEnCfg);
+  vmEnv.win.__agPrism.getState = () => ({ cfg: refreshEnCfg });
+  vm.runInNewContext(refEnExpr, sandbox);
+  assert.equal(vmBtn.textContent, 'Settings');
+});
+
+test('settings-panel mounts into Russian-localized Appearance dialog ("Внешний вид" / "Оформление") and syncs dialog chrome', () => {
+  const ruDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'ru.json'), 'utf8'));
+  const hostEnhancer = require(path.join(ROOT, 'host-workbench-enhancer.js'));
+
+  for (const headingText of [ruDict.exact.Appearance || 'Внешний вид', 'Оформление']) {
+    const env = createTestEnv();
+    const dialog = env.makeEl('div', { attrs: { role: 'dialog' } });
+    const shell = env.makeEl('div', { className: 'flex' });
+    const navCol = env.makeEl('div', { className: 'w-48' });
+    const btnGen = env.makeEl('button', { text: ruDict.exact.General || 'Общие' });
+    const btnApp = env.makeEl('button', { text: headingText });
+    const btnClose = env.makeEl('button', { text: '×', attrs: { 'aria-label': ruDict.exact.Close || 'Закрыть' } });
+    navCol.append(btnGen, btnApp, btnClose);
+
+    const panel = env.makeEl('div', { className: 'p-6' });
+    const h2 = env.makeEl('h2', { text: headingText });
+    const anchor = env.makeEl('div', { className: 'space-y-2' });
+    panel.append(h2, anchor);
+    shell.append(navCol, panel);
+    dialog.append(shell);
+    env.doc.body.append(dialog);
+
+    const origDoc = globalThis.document;
+    const origEnh = globalThis.__agPrismHostEnhancer;
+    globalThis.document = env.doc;
+    globalThis.__agPrismHostEnhancer = hostEnhancer;
+    try {
+      settingsPanel.mountOrSyncSettingsSection({
+        version: cdp.PLUGIN_VERSION,
+        getLang: () => 'ru',
+        uiText: (l) => i18nLocales.getUiStrings(l),
+        isZh: () => false,
+        i18nCore,
+        formatSettingsSummary: () => 'Obsidian · Кристалл · Стандарт',
+        resolveSettingRowActiveValue: (k) => (k === 'language' ? 'ru' : undefined),
+        isSettingButtonMatch: (k, vJson, cur) => vJson === JSON.stringify(cur),
+        saveSetting: () => {},
+        saveSettingsBatch: () => {},
+        getThoughtTranslateMode: () => 'off',
+        handledGroupClicks: new WeakSet(),
+        runSettingsGroupGlide: () => {},
+        runGuardedMut: (fn) => fn(),
+      });
+    } finally {
+      globalThis.document = origDoc;
+      if (origEnh === undefined) delete globalThis.__agPrismHostEnhancer;
+      else globalThis.__agPrismHostEnhancer = origEnh;
+    }
+
+    const sec = env.doc.getElementById('ag-cs-settings-sec');
+    assert.ok(sec, `settings-panel must mount when h2 is "${headingText}"`);
+    assert.equal(sec.getAttribute('data-ag-locale'), 'ru');
+  }
 });

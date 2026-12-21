@@ -777,8 +777,8 @@ test('W5-4: 0 innerHTML, 0 :has(), pure ASCII CSS, 8-locale 0-CJK leak, 0 BOM/CR
   // 11-locale completeness & 0 CJK in non-CJK locales via vendor/inline-diff/inline-diff-i18n.js
   const i18nMod = require(path.join(ROOT, 'vendor/inline-diff/inline-diff-i18n.js'));
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const key of [
     'openSidebar', 'collapse', 'wrap', 'copy', 'copied', 'loading', 'binary', 'noPreview', 'sensitive',
     'snapshotNotice', 'longLineTag', 'stepBadge', 'newFileBadge', 'largeExpandBtn',

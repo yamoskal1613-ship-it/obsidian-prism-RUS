@@ -17,7 +17,7 @@ function matchLocaleTag(lo) {
   if (/^zh(?:$|-)/.test(lo)) return 'zh-CN';
   if (/^(?:ja|jp)(?:$|-)/.test(lo) || lo === 'japanese') return 'ja';
   if (/^(?:ko|kr)(?:$|-)/.test(lo) || lo === 'korean') return 'ko';
-  if (/^es(?:$|-)/.test(lo) || lo === 'spanish') return 'es';
+  if (/^ru(?:$|-)/.test(lo) || lo === 'russian' || lo === 'русский') return 'ru';
   if (/^fr(?:$|-)/.test(lo) || lo === 'french') return 'fr';
   if (/^de(?:$|-)/.test(lo) || lo === 'german') return 'de';
   if (/^tr(?:$|-)/.test(lo) || lo === 'turkish' || lo === 'türkçe' || lo === 'turkce') return 'tr';

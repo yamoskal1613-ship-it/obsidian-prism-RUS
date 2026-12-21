@@ -489,19 +489,20 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
     const bindingCalls = [];
     sandbox[cdp.SETTING_BINDING] = (payload) => bindingCalls.push(JSON.parse(payload));
     const CJK_BRIDGE_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
-    for (const loc of ['zh-TW', 'ko', 'es', 'fr', 'de', 'tr', 'en', 'ja', 'zh-CN']) {
+    for (const loc of ['zh-TW', 'ko', 'ru', 'fr', 'de', 'tr', 'en', 'ja', 'zh-CN']) {
       sandbox.window.__agPrism.saveSettingsBatch({ language: loc });
       assert.equal(html.getAttribute('data-ag-cs-lang'), loc);
       const secLoc = appearancePanel.querySelector('#ag-cs-settings-sec');
       assert.equal(secLoc.getAttribute('data-ag-locale'), loc);
       const btnText = secLoc.querySelector('[data-ag-prism-open-dock-btn="1"]')?.textContent || '';
       assert.ok(btnText.trim().length > 0);
-      if (['ko', 'es', 'fr', 'de', 'tr', 'en'].includes(loc)) {
+      if (['ko', 'ru', 'fr', 'de', 'tr', 'en'].includes(loc)) {
         assert.equal(CJK_BRIDGE_RE.test(btnText), false, `CJK leak in Ch9 bridge ${loc}: ${btnText}`);
       }
     }
     bindingCalls.length = 0;
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'i18n-tr-locale.js'), 'utf8'), sandbox);
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'i18n-ru-locale.js'), 'utf8'), sandbox);
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'i18n-locales.js'), 'utf8'), sandbox);
     const checkLangSwitch = (targetLang, hostTitle, expectedOverviewTab, expectedGreeting, expectedPlaceholder) => {
       appearanceH2.textContent = hostTitle;
@@ -519,7 +520,7 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
     checkLangSwitch('zh-TW', '外觀', '概覽', '接下來做什麼？', '描述任務或提出問題');
     checkLangSwitch('ko', 'Appearance', '개요', '다음은 무엇을 할까요?', '작업 설명이나 질문을 입력하세요');
     assert.equal(html.getAttribute('data-ag-cs-cjk'), '1');
-    checkLangSwitch('es', 'Appearance', 'Resumen', '¿Qué hacemos ahora?', 'Describe una tarea o haz una pregunta');
+    checkLangSwitch('ru', 'Appearance', 'Обзор', 'Что дальше?', 'Опишите задачу или задайте вопрос');
     assert.equal(html.hasAttribute('data-ag-cs-cjk'), false);
     checkLangSwitch('fr', 'Appearance', 'Aperçu', 'Que faisons-nous ensuite ?', 'Décrivez une tâche ou posez une question');
     assert.equal(html.hasAttribute('data-ag-cs-cjk'), false);
@@ -538,7 +539,7 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
       [
         ['patch-batch', 'zh-TW'],
         ['patch-batch', 'ko'],
-        ['patch-batch', 'es'],
+        ['patch-batch', 'ru'],
         ['patch-batch', 'fr'],
         ['patch-batch', 'de'],
         ['patch-batch', 'tr'],

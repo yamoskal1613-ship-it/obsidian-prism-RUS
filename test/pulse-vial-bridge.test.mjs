@@ -1319,7 +1319,7 @@ test('OP-5.2 / HS-8.3 / UX-9 & <36,864B gate: light+warm alabaster alignment, ta
       ['en', 'Vial', /Main .* Swarm\/Sub\(3\)/, /Tool Output/],
       ['ja', '試験管', /メイン .* Swarm\/サブ\(3\)/, /ツール出力/],
       ['ko', '시험관', /메인 .* Swarm\/서브\(3\)/, /도구 출력/],
-      ['es', 'Tubo', /Principal .* Swarm\/Sub\(3\)/, /Salida/],
+      ['ru', 'Колба', /Осн\. .* Swarm\/Суб\(3\)/, /Инстр\./],
       ['fr', 'Fiole', /Principal .* Swarm\/Sous\(3\)/, /Outils/],
       ['de', 'Gefäß', /Haupt .* Swarm\/Sub\(3\)/, /Ausgabe/],
       ['tr', 'Tüp', /Ana .* Swarm\/Alt\(3\)/, /Araç Çıktısı/],
@@ -2016,7 +2016,7 @@ test('Turkish / Vietnamese / Portuguese-BR (9th-11th locales) in pulse-vial-brid
   assert.equal(rows.length, 19, 'L0 must contain all 19 localization rows');
   for (let i = 0; i < rows.length; i++) {
     assert.equal(rows[i].length, 11, `L0 row ${i} must have exactly 11 locale columns`);
-    for (const [colIdx, code] of [[2, 'en'], [4, 'ko'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr'], [9, 'vi'], [10, 'pt-BR']]) {
+    for (const [colIdx, code] of [[2, 'en'], [4, 'ko'], [5, 'ru'], [6, 'fr'], [7, 'de'], [8, 'tr'], [9, 'vi'], [10, 'pt-BR']]) {
       const txt = rows[i][colIdx];
       assert.ok(typeof txt === 'string' && txt.length > 0, `L0[${i}][${code}] must be non-empty`);
       assert.equal(CJK_RE.test(txt), false, `L0[${i}][${code}] must contain 0 CJK chars: "${txt}"`);

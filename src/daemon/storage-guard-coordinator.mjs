@@ -411,7 +411,7 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
     en: 'Close',
     ja: '閉じる',
     ko: '닫기',
-    es: 'Cerrar',
+    ru: 'Закрыть',
     fr: 'Fermer',
     de: 'Schließen',
     tr: 'Kapat',

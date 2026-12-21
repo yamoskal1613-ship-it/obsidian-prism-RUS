@@ -228,8 +228,8 @@ test('1. home-studio-models-chart hygiene: <=450 lines, <=40KB, 0 BOM/CRLF/inner
   assert.equal(txt.includes(':has('), false, '0 :has(');
   assert.equal(modelsChart.MODELS_CHART_CSS.includes(':has('), false, 'CSS 0 :has(');
 
-  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const hanRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   for (const l of locales) {
     const row = modelsChart.MODELS_CHART_I18N[l];

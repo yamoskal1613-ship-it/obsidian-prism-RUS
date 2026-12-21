@@ -628,7 +628,7 @@ const WATCHER_UNCLAIMED_MSG = Object.freeze({
   en: 'Local Prism Watcher did not claim the offline archive task within 6.5s; verify Watcher is running and retry.',
   ja: 'ローカル Prism Watcher が 6.5 秒以内にアーカイブタスクを受理しませんでした。稼働状況を確認して再試行してください。',
   ko: '로컬 Prism Watcher가 6.5초 내에 보관 작업을 인수하지 못했습니다. 실행 상태를 확인한 후 다시 시도하세요.',
-  es: 'El Watcher local no reclamó la tarea de archivo en 6,5 s; comprueba que Watcher esté activo e inténtalo de nuevo.',
+  ru: 'Локальный Prism Watcher не принял задачу офлайн-архивации за 6,5 с; убедитесь, что Watcher запущен, и повторите попытку.',
   fr: 'Le Watcher local n’a pas pris en charge l’archivage sous 6,5 s ; vérifiez que Watcher fonctionne puis réessayez.',
   de: 'Der lokale Prism Watcher hat den Archivierungsauftrag nicht innerhalb von 6,5 s übernommen; bitte Watcher prüfen.',
   tr: 'Yerel Prism Watcher arşiv görevini 6,5 sn içinde devralmadı; Watcher çalıştığından emin olup tekrar deneyin.',

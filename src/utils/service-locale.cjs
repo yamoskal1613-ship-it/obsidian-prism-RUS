@@ -7,7 +7,7 @@ const SUPPORTED_SERVICE_LOCALES = Object.freeze([
   'en',
   'ja',
   'ko',
-  'es',
+  'ru',
   'fr',
   'de',
   'tr',
@@ -15,7 +15,7 @@ const SUPPORTED_SERVICE_LOCALES = Object.freeze([
   'pt-BR',
 ]);
 
-const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 
 function normalizeServiceLocale(raw, fallback = 'en') {
   const s = String(raw || '')
@@ -27,7 +27,7 @@ function normalizeServiceLocale(raw, fallback = 'en') {
   if (s === 'en' || s.startsWith('en-')) return 'en';
   if (s === 'ja' || s.startsWith('ja-')) return 'ja';
   if (s === 'ko' || s.startsWith('ko-')) return 'ko';
-  if (s === 'es' || s.startsWith('es-')) return 'es';
+  if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский') return 'ru';
   if (s === 'fr' || s.startsWith('fr-')) return 'fr';
   if (s === 'de' || s.startsWith('de-')) return 'de';
   if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';

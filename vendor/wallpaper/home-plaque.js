@@ -133,27 +133,27 @@
       builtin_monolith: '새벽 자오선',
       untitled: '현재 배경화면',
     },
-    es: {
-      'anime-vibrant': 'Anime Vivo',
-      'dark-neon': 'Noche Neon',
-      'bright-scenic': 'Paisaje Claro',
-      'minimal-editorial': 'Galeria Minimal',
-      tone_crimson: 'Carmesi',
-      tone_cobalt: 'Cobalto',
-      tone_emerald: 'Esmeralda',
-      tone_amber: 'Ambar',
-      tone_violet: 'Violeta',
-      tone_cyan: 'Cian',
-      tone_rose: 'Rosa',
-      tone_silver: 'Plata',
-      peek: 'Mantener vista',
-      hide: 'Ocultar placa',
-      builtin_obsidian: 'Causticas Obsidiana',
-      builtin_caustics: 'Causticas Obsidiana',
-      builtin_daylight: 'Persianas de Dia',
-      builtin_mica: 'Mica Liquida',
-      builtin_monolith: 'Meridiano Alba',
-      untitled: 'Fondo actual',
+    ru: {
+      'anime-vibrant': 'Яркое аниме',
+      'dark-neon': 'Ночной неон',
+      'bright-scenic': 'Светлый пейзаж',
+      'minimal-editorial': 'Минимализм',
+      tone_crimson: 'Алый',
+      tone_cobalt: 'Кобальт',
+      tone_emerald: 'Изумруд',
+      tone_amber: 'Янтарь',
+      tone_violet: 'Фиолет',
+      tone_cyan: 'Циан',
+      tone_rose: 'Розовый',
+      tone_silver: 'Серебро',
+      peek: 'Удерживать',
+      hide: 'Скрыть карточку',
+      builtin_obsidian: 'Обсидиановые каустики',
+      builtin_caustics: 'Обсидиановые каустики',
+      builtin_daylight: 'Дневные жалюзи',
+      builtin_mica: 'Жидкая слюда',
+      builtin_monolith: 'Утренний меридиан',
+      untitled: 'Текущие обои',
     },
     fr: {
       'anime-vibrant': 'Anime Vif',
@@ -285,7 +285,7 @@
     if (raw.startsWith('zh')) return 'zh-CN';
     if (raw.startsWith('ja')) return 'ja';
     if (raw.startsWith('ko')) return 'ko';
-    if (raw.startsWith('es')) return 'es';
+    if (raw.startsWith('ru') || raw === 'russian' || raw === 'русский') return 'ru';
     if (raw.startsWith('fr')) return 'fr';
     if (raw.startsWith('de')) return 'de';
     if (raw.startsWith('tr')) return 'tr';

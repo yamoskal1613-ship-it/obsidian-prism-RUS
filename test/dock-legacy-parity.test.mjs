@@ -325,7 +325,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
   let suggesterCache = 4;
 
   const files = [
-    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
     'dock-tab-ai-profiles.js', 'dock-tab-ai.js',

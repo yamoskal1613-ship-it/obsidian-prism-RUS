@@ -10,8 +10,8 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WP_DIR = path.join(ROOT, 'vendor', 'wallpaper');
 
-const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_6 = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+const NON_CJK_6 = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
 const CANONICAL_TONE_KEYS = new Set(['crimson', 'amber', 'emerald', 'cyan', 'cobalt', 'violet', 'rose', 'silver']);
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_RE = /八方旅人|octopath/i;

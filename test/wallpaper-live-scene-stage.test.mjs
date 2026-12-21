@@ -505,8 +505,8 @@ test('dock-we-props & 9 语种词典: 9 语完整、非 CJK 0 汉字、100ms liv
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-cjk.js'), 'utf8'), i18nSb);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-latin.js'), 'utf8'), i18nSb);
   const packs = i18nSb.__agPrismDockI18n.packs;
-  const locales = ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr'];
-  const nonCjk = ['en', 'es', 'fr', 'de', 'tr'];
+  const locales = ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'ru', 'fr', 'de', 'tr'];
+  const nonCjk = ['en', 'ru', 'fr', 'de', 'tr'];
   const newKeys = [
     'wpSceneLiveRunning', 'wpSceneLiveStarted', 'wpSceneModeNowLive',
     'wpSceneModeNowBaked', 'wpSceneSwitchToBaked', 'wpSceneSwitchToLive',

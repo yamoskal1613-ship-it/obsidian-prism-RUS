@@ -8617,8 +8617,8 @@ test('Phase 2 tri-state config compatibility, Ch8 conditional 2D/3D bundling, ho
 
   // 5) 9-locale i18n completeness (0 CJK in non-CJK locales) & 3-segment settings UI control
   const i18nExt = require(path.join(ROOT_DIR, 'src', 'runtime', 'i18n-ext-beta4.js'));
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const NON_CJK = new Set(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   for (const loc of CANONICAL_9) {
     const s = i18nExt.getStrings(loc);
@@ -8668,7 +8668,7 @@ test('Phase 2 tri-state config compatibility, Ch8 conditional 2D/3D bundling, ho
   wSb.window = wSb;
   wSb.globalThis = wSb;
   const wVm = vm.createContext(wSb);
-  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
     vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), wVm);
   }
   const savedSettings = [];
@@ -8900,7 +8900,7 @@ test('Gemini Helium (2He) 501.6nm emerald-cyan regression: catalog 4-tier Extra 
   assert.notEqual(heMiniDark.fg, bento.miniKeycapColorsForZ(10, { id: 'obsidian-dark', isLight: false, isMono: false }).fg, '2He emerald-cyan must differ from adjacent 10Ne coral');
 
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const loc of ['zh-TW', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const pk = i18n9.getPack(loc);
     assert.ok(pk && pk.elLore[2] && pk.elTag[2] && Array.isArray(pk.elScenes[2]) && pk.elScenes[2].length === 3, `Locale ${loc} missing 3D 2He i18n`);
     if (loc !== 'zh-TW' && loc !== 'ja') {
