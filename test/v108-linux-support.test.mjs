@@ -493,7 +493,7 @@ test('LINUX_DETACHED_RELAUNCH_SH and spawnDetachedHostRelaunchHelper obey inject
   }
 });
 
-test('Daemon SIGHUP shutdown hook triggers stop(false) with re-entrancy guard', async () => {
+test('Daemon SIGHUP shutdown hook triggers stop(true) with re-entrancy guard', async () => {
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGHUP'));
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGTERM'));
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGINT'));
@@ -521,10 +521,10 @@ test('Daemon SIGHUP shutdown hook triggers stop(false) with re-entrancy guard', 
     fakeProc.emit('SIGTERM');
     fakeProc.emit('SIGINT');
     await new Promise((r) => setImmediate(r));
-    assert.deepEqual(stopCalls, [false]);
+    assert.deepEqual(stopCalls, [true]);
     releaseStop();
     await reg.shutdown();
-    assert.deepEqual(stopCalls, [false]);
+    assert.deepEqual(stopCalls, [true]);
     assert.deepEqual(exitCodes, [0]);
   } finally {
     reg.dispose();
@@ -731,6 +731,8 @@ test('scripts/build-linux.mjs builds valid zero-dependency portable tar.gz in tm
       'native-plugin/tools/install-plugin.cjs',
       'native-plugin/sidecars/daemon/main.mjs',
       'native-plugin/sidecars/daemon/conversation-archive.mjs',
+      'native-plugin/sidecars/daemon/archive-workbench-i18n.mjs',
+      'native-plugin/sidecars/daemon/archive-host-control.mjs',
       'native-plugin/assets/logo.svg',
       'assets/obsidian-prism-256.png',
     ]) {
@@ -775,7 +777,7 @@ test('style.css Antigravity 2.29.1 selectors, zero :has(), ASCII-only, Ch1 budge
   assert.ok(css.includes('.agy-sheet'), 'style.css must cover non-Home .agy-sheet');
   assert.match(
     css,
-    /\.agy-shell :is\(div,aside\)\.bg-sidebar\{background-color:var\(--sidebar\)\s*!important;?\}/,
+    /\.agy-shell :is\(div,aside\)\.bg-sidebar\{background(?:-color)?:var\(--sidebar\)\s*!important;?\}/,
     'style.css must cover Antigravity 2.29.1 .bg-sidebar'
   );
 

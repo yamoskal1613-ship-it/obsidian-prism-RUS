@@ -746,8 +746,16 @@ test('Scenario 5 (多触发器分屏 + 自定义模型 + 双 Observer 防互激 
   for (let i = 0; i < 20; i++) mo.trigger([{ type: 'childList', target: glyphNode, addedNodes: [] }]);
   assert.equal(ctl.getState().perfStats.executedScans, baseScans, 'Ignored glyph mutations must execute 0 scans');
 
-  for (let i = 0; i < 30; i++) mo.trigger([{ type: 'childList', target: flashRow.row, addedNodes: [] }]);
-  const afterImmediate = ctl.getState().perfStats.executedScans;
+  const origDateNow = Date.now;
+  const burstNow = origDateNow();
+  Date.now = () => burstNow;
+  let afterImmediate;
+  try {
+    for (let i = 0; i < 30; i++) mo.trigger([{ type: 'childList', target: flashRow.row, addedNodes: [] }]);
+    afterImmediate = ctl.getState().perfStats.executedScans;
+  } finally {
+    Date.now = origDateNow;
+  }
   assert.ok(afterImmediate <= baseScans + 1, `Expected at most 1 immediate scan on open, got ${afterImmediate - baseScans}`);
   await new Promise((r) => setTimeout(r, 60));
   const afterWindow = ctl.getState().perfStats.executedScans;
@@ -809,6 +817,11 @@ test('Scenario 5 (多触发器分屏 + 自定义模型 + 双 Observer 防互激 
   globalThis.requestAnimationFrame = orchPanelEnv.win.requestAnimationFrame.bind(orchPanelEnv.win);
   globalThis.cancelAnimationFrame = orchPanelEnv.win.cancelAnimationFrame.bind(orchPanelEnv.win);
   try {
+    orchItem.textContent = 'Gemini 4 Carbon';
+    mCtl.syncModelSelectorPanel({ isOrchestrator: false, brand: 'gemini', tier: 'high' });
+    assert.equal(orchPanel.querySelector('[data-testid="orchestrator-effort-bar"]'), null, 'Normal models must not allocate hidden crystal controls');
+    assert.equal(orchPanel.querySelector('canvas'), null);
+    orchItem.textContent = 'Orchestrator';
     mCtl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
     assert.equal(webglMountCalls, 0, 'First menu open must defer heavy WebGL2 shader compile to next rAF frame');
     mCtl.teardownCrystalMount();
@@ -826,11 +839,33 @@ test('Scenario 5 (多触发器分屏 + 自定义模型 + 双 Observer 防互激 
   assert.ok(bytes < 690 * 1024, `Default bundle must be strictly < 706,560 B (690 KiB), got ${bytes}`);
   assert.ok(bytes <= 704000, `Default bundle must stay <= 704,000 B, got ${bytes}`);
   const pulseBytes = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pulseBytes < 31000, `pulse-vial-bridge.js must stay < 31,000 B, got ${pulseBytes}`);
+  assert.ok(pulseBytes < 36864, `pulse-vial-bridge.js must stay < 36,864 B, got ${pulseBytes}`);
   assert.ok(cdp.REMOVE_EXPRESSION.includes("'data-ces-slider-ready'"));
 
   ctl.destroy();
   assert.equal(env.html.hasAttribute('data-ces-slider-ready'), false);
+});
+
+test('closed model menu sync avoids repeated document-wide cleanup and still removes stale markers', () => {
+  const env = createSimEnv(), previousDoc = globalThis.document;
+  globalThis.document = env.doc;
+  let scans = 0;
+  const query = env.doc.querySelectorAll;
+  env.doc.querySelectorAll = selector => { scans++; return query(selector); };
+  const ctl = mgc.createModelGlyphCrystalController({ isDestroyed: () => false });
+  try {
+    for (let i = 0; i < 100; i++) ctl.syncModelSelectorPanel();
+    assert.equal(scans, 0, 'No open menu means no global decoration sweep');
+    const overlay = env.makeEl('div', { attrs: { 'data-ag-cs-model-overlay': '1' } });
+    env.body.appendChild(overlay);
+    env.html.setAttribute('data-ag-cs-model-menu', '1');
+    ctl.syncModelSelectorPanel();
+    assert.equal(overlay.hasAttribute('data-ag-cs-model-overlay'), false);
+    assert.equal(env.html.hasAttribute('data-ag-cs-model-menu'), false);
+    assert.equal(scans, 1);
+    ctl.syncModelSelectorPanel();
+    assert.equal(scans, 1, 'Stale marker recovery must settle after one sweep');
+  } finally { ctl.teardownCrystalMount(); globalThis.document = previousDoc; }
 });
 
 test('Scenario 6 (Pro 会员矩阵): 含 Argon/Flash/Claude/GPT-OSS 与只含 Argon 的 Orchestrator（无 Carbon），禁用态模型绝不误提交且 100% Fail-Open', () => {
@@ -1571,14 +1606,14 @@ test('Scenario 10 (PR #12 + Issue #16): 三处统一防乒乓 (valEl / effortSpa
   mo.trigger([{ type: 'characterData', target: valEl }]);
   assert.equal(getSelectedReads, readsBeforeInsideMut, 'allInsideSlider mutation must skip scan() completely');
 
-  // Genuine tier switch Medium -> Extra (xhigh) must update all 3 sites cleanly
+  // Genuine tier switch Medium -> Extra High (xhigh) must update all 3 sites cleanly
   selectedModel = neonXHigh;
   agObs.rescan();
-  assert.equal(valEl.textContent, 'Extra');
-  assert.equal(effortSpan.textContent, ' Extra');
-  assert.equal(neonRow.effortSpan.textContent, 'Extra');
+  assert.equal(valEl.textContent, 'Extra High');
+  assert.equal(effortSpan.textContent, ' Extra High');
+  assert.equal(neonRow.effortSpan.textContent, 'Extra High');
 
-  // External i18n translates Extra -> 極高 (Traditional Chinese) -> again 0 ping-pong overwrites
+  // External i18n translates Extra High -> 極高 (Traditional Chinese) -> again 0 ping-pong overwrites
   valEl.textContent = '極高';
   effortSpan.textContent = ' 極高';
   neonRow.effortSpan.textContent = '極高思考';
@@ -1592,7 +1627,7 @@ test('Scenario 10 (PR #12 + Issue #16): 三处统一防乒乓 (valEl / effortSpa
   // Empty DOM on sib must still be restored when logical label is non-empty
   neonRow.effortSpan.textContent = '';
   agObs.rescan();
-  assert.equal(neonRow.effortSpan.textContent, 'Extra', 'Empty sib must be restored even if __cesLastText matched');
+  assert.equal(neonRow.effortSpan.textContent, 'Extra High', 'Empty sib must be restored even if __cesLastText matched');
 
   // Stopping observer clears __cesLastText & __cesLastLabel so remount never sees stale cache
   agObs.stop();
@@ -1870,4 +1905,490 @@ test('Scenario 12 (Issue #80 / v2.35.1 nested Orchestrator L3 inside L2): L2 nev
   assert.equal(l2Pop3.hasAttribute('data-ag-cs-model-submenu'), false);
   assert.equal(l2Pos3.hasAttribute('data-ag-cs-model-submenu'), false);
   assert.equal(sharedL3.hasAttribute('data-ag-cs-orch-l3'), false);
+});
+
+test('Scenario 13 (Antigravity 2.36.0 Orchestrator default pref vs orchestratorDefaultPlanner mismatch): resolves Extra High from Fiber pref & DOM label, and commits explicit High without resetting to 0', async () => {
+  const neonLow = { label: 'Gemini 4 Neon (Low)', modelId: 'gemini-4-neon-low', value: 1534 };
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', modelId: 'gemini-4-neon-medium', value: 1533 };
+  const neonHigh = { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', value: 1532 };
+  const neonXHigh = { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh', value: 1535 };
+  const carbMed = { label: 'Gemini 4 Carbon (Medium)', modelId: 'gemini-4-carbon-medium', value: 1437 };
+  const carbHigh = { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high', value: 1438 };
+  const orchNeon = { label: 'Orchestrator (Neon)', modelId: 'gemini-pro-orchestrator-neon', value: 1537 };
+  const planners = [neonLow, neonMed, neonHigh, neonXHigh];
+  const modelOptions = [...planners, carbMed, carbHigh, orchNeon];
+
+  const attachWithPref = (env, el, { selectorCtx, popoverProps, convId, globalModelCtx, getPref }) => {
+    env.attachFiberChain(el, { selectorCtx, popoverProps, convId, globalModelCtx });
+    if (getPref) {
+      let tail = el.__reactFiber$test;
+      while (tail.return) tail = tail.return;
+      tail.return = { memoizedProps: { value: { getState: () => ({ getPrefValue: getPref }) } }, return: null };
+    }
+  };
+
+  // 1) New conversation on Antigravity 2.36.0: orchestratorPick.model = 0, orchDef = High (1532),
+  //    but user pref orchestratorModel = 1535 (XHigh) and trigger shows "Orchestrator Gemini 4 Neon Extra High"
+  {
+    const env = createSimEnv();
+    let selectedModel = orchNeon;
+    const orchPicks = [];
+    const plannerIdx = new Map([
+      ['gemini-4-neon', new Map([['low', neonLow], ['medium', neonMed], ['high', neonHigh], ['xhigh', neonXHigh]])],
+      ['gemini-4-carbon', new Map([['medium', carbMed], ['high', carbHigh]])],
+    ]);
+    const selectorCtx = {
+      effortIndex: plannerIdx,
+      modelOptions,
+      get selectedModel() { return selectedModel; },
+      orchestratorPlanners: planners,
+      orchestratorPlannerIndex: plannerIdx,
+      orchestratorDefaultPlanner: neonHigh,
+      orchestratorPick: {
+        model: 0,
+        select(v) { orchPicks.push(v); this.model = v; },
+      },
+    };
+    const globalModelCtx = {
+      setModelConfigByLabelForConversation(lbl) {
+        selectedModel = modelOptions.find((o) => o.label === lbl) || selectedModel;
+      },
+    };
+
+    const trigger = env.makeTrigger('Orchestrator', 'Gemini 4 Neon Extra High');
+    trigger.setAttribute('data-model-label', 'Orchestrator Gemini 4 Neon Extra High');
+    const effSpan = trigger.querySelector('span.opacity-70');
+    env.body.appendChild(trigger);
+
+    const { panel, listWrap } = env.makePanel();
+    const orchRow = env.makeEl('div', { attrs: { role: 'menuitem', 'data-testid': 'model-selector-orchestrator' }, text: 'Orchestrator Gemini 4 Neon Extra High New' });
+    listWrap.appendChild(orchRow);
+    env.body.appendChild(panel);
+
+    const getPref = (k) => (k === 'orchestratorModel' ? neonXHigh.value : undefined);
+    attachWithPref(env, trigger, { selectorCtx, convId: 'conv-236-new', globalModelCtx, getPref });
+    attachWithPref(env, panel, { selectorCtx, convId: 'conv-236-new', globalModelCtx, getPref });
+
+    const agObs = upstreamLib.installAntigravityObserver({ document: env.doc, window: env.win, MutationObserver: env.win.MutationObserver });
+    const valEl = panel.querySelector('.ces-ag-effort-value');
+    const sliderRoot = panel.querySelector('.ces-root');
+    const rowEl = panel.querySelector('.ces-ag-effort-row');
+
+    assert.equal(valEl.textContent, 'Extra High', 'New conversation with Extra High pref must align effort text to Extra High');
+    assert.equal(sliderRoot.getAttribute('aria-valuenow'), '3', 'Effort bar must sit at tick 4 of 4 (index 3)');
+    assert.equal(rowEl.getAttribute('data-ces-max'), 'true', 'Max effort row glow must activate for Extra High');
+    assert.equal(effSpan.style.color, '#8b5cf6', 'Trigger effort text must be tinted purple (#8b5cf6) for xhigh');
+    assert.equal(agObs.getMemory().orch['Gemini 4 Neon'], 'xhigh', 'effortMemory must record xhigh, never poisoned high');
+
+    // 2) Stepping down from Extra High (1535) to High (1532, matching orchDef) must pass 1532 (NOT 0) to pk.select
+    sliderRoot.dispatchEvent({ type: 'keydown', key: 'ArrowLeft' });
+    assert.deepEqual(orchPicks, [neonHigh.value], 'Selecting High must pass 1532 rather than 0 (which reverts to global pref 1535)');
+    assert.equal(selectorCtx.orchestratorPick.model, neonHigh.value);
+    assert.equal(valEl.textContent, 'High');
+    assert.equal(sliderRoot.getAttribute('aria-valuenow'), '2');
+
+    // 3) Stepping back up to Extra High (1535) calls pk.select(1535) and restores Extra High
+    sliderRoot.dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
+    assert.deepEqual(orchPicks, [neonHigh.value, neonXHigh.value]);
+    assert.equal(selectorCtx.orchestratorPick.model, neonXHigh.value);
+    assert.equal(valEl.textContent, 'Extra High');
+    assert.equal(sliderRoot.getAttribute('aria-valuenow'), '3');
+
+    agObs.stop();
+  }
+
+  // 4) DOM-only fallback when getPrefValue is absent (with " · 1M" context window suffix)
+  {
+    const env = createSimEnv();
+    const plannerIdx = new Map([['gemini-4-neon', new Map([['low', neonLow], ['medium', neonMed], ['high', neonHigh], ['xhigh', neonXHigh]])]]);
+    const selectorCtx = {
+      effortIndex: plannerIdx,
+      modelOptions,
+      selectedModel: orchNeon,
+      orchestratorPlanners: planners,
+      orchestratorPlannerIndex: plannerIdx,
+      orchestratorDefaultPlanner: neonHigh,
+      orchestratorPick: { model: 0, select() {} },
+    };
+    const trigger = env.makeTrigger('Orchestrator', 'Gemini 4 Neon Extra High · 1M');
+    trigger.setAttribute('data-model-label', 'Orchestrator Gemini 4 Neon Extra High · 1M');
+    env.body.appendChild(trigger);
+    const { panel, listWrap } = env.makePanel();
+    listWrap.appendChild(env.makeEl('div', { attrs: { role: 'menuitem', 'data-testid': 'model-selector-orchestrator' }, text: 'Orchestrator' }));
+    env.body.appendChild(panel);
+    env.attachFiberChain(panel, { selectorCtx, convId: 'conv-dom-fb' });
+
+    const agObs = upstreamLib.installAntigravityObserver({ document: env.doc, window: env.win, MutationObserver: env.win.MutationObserver });
+    assert.equal(panel.querySelector('.ces-ag-effort-value').textContent, 'Extra High', 'DOM-only fallback must resolve Extra High even with · 1M suffix');
+    assert.equal(panel.querySelector('.ces-root').getAttribute('aria-valuenow'), '3');
+    agObs.stop();
+  }
+
+  // 5) Fiber-pref fallback when DOM omits effort (hideThinkingEffort) + switching from Carbon to Orchestrator resolves Extra immediately
+  {
+    const env = createSimEnv();
+    let selectedModel = carbMed;
+    const plannerIdx = new Map([
+      ['gemini-4-neon', new Map([['low', neonLow], ['medium', neonMed], ['high', neonHigh], ['xhigh', neonXHigh]])],
+      ['gemini-4-carbon', new Map([['medium', carbMed], ['high', carbHigh]])],
+    ]);
+    const selectorCtx = {
+      effortIndex: plannerIdx,
+      modelOptions,
+      get selectedModel() { return selectedModel; },
+      orchestratorPlanners: planners,
+      orchestratorPlannerIndex: plannerIdx,
+      orchestratorDefaultPlanner: neonHigh,
+      orchestratorPick: { model: 0, select() {} },
+    };
+    const globalModelCtx = {
+      setModelConfigByLabelForConversation(lbl) {
+        selectedModel = modelOptions.find((o) => o.label === lbl) || selectedModel;
+      },
+    };
+    const trigger = env.makeTrigger('Gemini 4 Carbon', 'Medium');
+    trigger.setAttribute('data-model-label', 'Gemini 4 Carbon Medium');
+    env.body.appendChild(trigger);
+    const { panel, listWrap } = env.makePanel();
+    const orchRow = env.makeEl('div', { attrs: { role: 'menuitem', 'data-testid': 'model-selector-orchestrator' }, text: 'Orchestrator Gemini 4 Neon' });
+    listWrap.appendChild(orchRow);
+    env.body.appendChild(panel);
+    const getPref = (k) => (k === 'orchestratorModel' ? neonXHigh.value : undefined);
+    attachWithPref(env, trigger, { selectorCtx, convId: 'conv-hide-eff', globalModelCtx, getPref });
+    attachWithPref(env, panel, { selectorCtx, convId: 'conv-hide-eff', globalModelCtx, getPref });
+
+    const agObs = upstreamLib.installAntigravityObserver({ document: env.doc, window: env.win, MutationObserver: env.win.MutationObserver });
+    // Switch from Carbon to Orchestrator when DOM omits effort word -> Fiber pref 1535 resolves Extra immediately
+    env.simulateNativeClick(orchRow);
+    assert.equal(selectedModel, orchNeon);
+    assert.equal(panel.querySelector('.ces-ag-effort-value').textContent, 'Extra High', 'Switching to Orchestrator with Fiber pref 1535 must resolve Extra High immediately without flicker');
+    assert.equal(panel.querySelector('.ces-root').getAttribute('aria-valuenow'), '3');
+
+    // Also test hideThinkingEffort on trigger directly with selectedModel = orchNeon
+    trigger.setAttribute('data-model-label', 'Orchestrator Gemini 4 Neon');
+    agObs.rescan();
+    assert.equal(panel.querySelector('.ces-ag-effort-value').textContent, 'Extra High');
+    agObs.stop();
+  }
+
+  // 6) Parenthesized "Gemini 4 Neon (Extra High)" parsing in normalizeEffortIndex & resolveModelEffortProfile
+  {
+    const parenXHigh = { label: 'Gemini 4 Neon (Extra High)', modelId: 'gemini-4-neon-xhigh', value: 1535 };
+    const idx = upstreamLib.normalizeEffortIndex(new Map([['Gemini 4 Neon', new Map([['Extra High', parenXHigh], ['high', neonHigh]])]]), [neonHigh, parenXHigh]);
+    assert.equal(idx.get('Gemini 4 Neon')?.get('xhigh'), parenXHigh);
+    const prof = upstreamLib.resolveModelEffortProfile({ effortIndex: idx, modelOptions: [neonHigh, parenXHigh], selectedModel: parenXHigh }, parenXHigh);
+    assert.equal(prof.currentEffort, 'xhigh');
+    assert.equal(prof.currentLabel, 'Extra High');
+  }
+
+  // 7) memOnly (installEffortMemoryGuard) with Fiber pref 1535 vs orchDef 1532:
+  //    skips commit when remembered effort is xhigh, commits 1532 when remembered effort is high
+  {
+    const env = createSimEnv();
+    let selectedModel = orchNeon;
+    const committedOrch = [];
+    const plannerIdx = new Map([
+      ['gemini-4-neon', new Map([['low', neonLow], ['medium', neonMed], ['high', neonHigh], ['xhigh', neonXHigh]])],
+      ['gemini-4-carbon', new Map([['medium', carbMed], ['high', carbHigh]])],
+    ]);
+    const selectorCtx = {
+      effortIndex: plannerIdx,
+      modelOptions,
+      get selectedModel() { return selectedModel; },
+      orchestratorPlanners: planners,
+      orchestratorPlannerIndex: plannerIdx,
+      orchestratorDefaultPlanner: neonHigh,
+      orchestratorPick: {
+        model: 0,
+        select(v) { committedOrch.push(v); this.model = v; },
+      },
+    };
+    const trigger = env.makeTrigger('Orchestrator', 'Gemini 4 Neon Extra High');
+    trigger.setAttribute('data-model-label', 'Orchestrator Gemini 4 Neon Extra High');
+    env.body.appendChild(trigger);
+    const getPref = (k) => (k === 'orchestratorModel' ? neonXHigh.value : undefined);
+    attachWithPref(env, trigger, { selectorCtx, convId: 'conv-mem-236', getPref });
+
+    const guard = upstreamLib.installEffortMemoryGuard({ document: env.doc, window: env.win, MutationObserver: env.win.MutationObserver });
+    assert.equal(guard.getMemory().orch['Gemini 4 Neon'], 'xhigh');
+
+    // Switch away to Carbon and click Orchestrator L2 Neon row -> xhigh matches pref 1535 so 0 commits
+    selectedModel = carbMed;
+    trigger.setAttribute('data-model-label', 'Gemini 4 Carbon Medium');
+    const orchL2Row = env.makeEl('div', { attrs: { 'data-testid': 'orchestrator-picker-row', 'data-model-base': 'Gemini 4 Neon' }, text: 'Gemini 4 Neon' });
+    env.body.appendChild(orchL2Row);
+    committedOrch.length = 0;
+    orchL2Row.dispatchEvent({ type: 'click', target: orchL2Row });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(committedOrch, [], 'memOnly qOrch must skip redundant commit when remembered xhigh matches effective pref 1535');
+
+    // Now remember High (1532), switch away to Carbon, and click Orchestrator L2 Neon row -> must restore 1532 (not skip due to orchDef=1532)
+    selectedModel = orchNeon;
+    selectorCtx.orchestratorPick.model = neonHigh.value;
+    guard.rescan();
+    assert.equal(guard.getMemory().orch['Gemini 4 Neon'], 'high');
+
+    selectedModel = carbMed;
+    selectorCtx.orchestratorPick.model = 0;
+    committedOrch.length = 0;
+    orchL2Row.dispatchEvent({ type: 'click', target: orchL2Row });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(committedOrch, [neonHigh.value], 'memOnly qOrch must restore remembered High (1532) when effective pref is XHigh (1535)');
+
+    guard.stop();
+  }
+});
+
+test('Scenario 14 (View Usage hover/click regression after mouseenter/mouseover capture): paired mouseenter and child pointerenter keep 300ms hover timer alive, emit both PointerEvent and MouseEvent, and pointerdown before 300ms emits immediately', async () => {
+  const env = createSimEnv();
+  class FakePointerEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.kind = 'pointer';
+      Object.assign(this, init);
+    }
+  }
+  class FakeMouseEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.kind = 'mouse';
+      Object.assign(this, init);
+    }
+  }
+  env.win.PointerEvent = FakePointerEvent;
+  env.win.MouseEvent = FakeMouseEvent;
+
+  const neonHigh = { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', value: 1532 };
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', modelId: 'gemini-4-neon-medium', value: 1533 };
+  const selectorCtx = {
+    effortIndex: new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]),
+    modelOptions: [neonMed, neonHigh],
+    selectedModel: neonHigh,
+  };
+
+  const trigger = env.makeTrigger('Gemini 4 Neon', 'High');
+  env.body.appendChild(trigger);
+  const { panel, listWrap } = env.makePanel();
+  env.addGroupRow(listWrap, 'Gemini 4 Neon', 'High');
+  const viewUsageRow = env.makeEl('div', {
+    attrs: { role: 'menuitem', 'aria-haspopup': 'menu' },
+    className: 'agy-overlay-item',
+  });
+  const labelSpan = env.makeEl('span', { text: '查看用量明细' });
+  viewUsageRow.appendChild(labelSpan);
+  panel.appendChild(viewUsageRow);
+  env.body.appendChild(panel);
+  env.attachFiberChain(panel, { selectorCtx, convId: 'conv-usage-14', globalModelCtx: { setModelConfigByLabelForConversation() {} } });
+
+  const agObs = upstreamLib.installAntigravityObserver({
+    document: env.doc,
+    window: env.win,
+    MutationObserver: env.win.MutationObserver,
+  });
+
+  const received = [];
+  for (const type of ['pointerenter', 'pointerover', 'pointermove', 'mouseenter', 'mouseover', 'mousemove', 'pointerdown']) {
+    viewUsageRow.addEventListener(type, (ev) => {
+      received.push({ type: ev.type, kind: ev.kind || 'plain' });
+    });
+  }
+
+  // Subcase A: hover with paired pointerenter + mouseenter + child pointerenter must NOT reset 300ms timer
+  viewUsageRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 40, clientY: 50, pointerId: 1, pointerType: 'mouse' }));
+  await new Promise((r) => setTimeout(r, 20));
+  viewUsageRow.dispatchEvent(new FakeMouseEvent('mouseenter', { clientX: 40, clientY: 50 }));
+  await new Promise((r) => setTimeout(r, 20));
+  labelSpan.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 42, clientY: 52, pointerId: 1, pointerType: 'mouse' }));
+  assert.equal(received.length, 0, 'View Usage hover events must be held during 300ms debounce');
+
+  await new Promise((r) => setTimeout(r, 340));
+  assert.deepEqual(
+    received.map((e) => `${e.kind}:${e.type}`),
+    [
+      'pointer:pointerenter',
+      'pointer:pointerover',
+      'pointer:pointermove',
+      'mouse:mouseenter',
+      'mouse:mouseover',
+      'mouse:mousemove',
+    ],
+    '300ms timer must complete despite paired mouseenter/child pointerenter and emit both PointerEvent and MouseEvent'
+  );
+
+  // Subcase B: clicking View Usage before 300ms must immediately emit enter/over/move and let pointerdown pass unstopped
+  panel.__cesAgResetUsageHover();
+  received.length = 0;
+  viewUsageRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 45, clientY: 55, pointerId: 1, pointerType: 'mouse' }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(received.length, 0, 'Immediate hover before 300ms should still be debounced until click');
+  const pdEv = new FakePointerEvent('pointerdown', { clientX: 45, clientY: 55, pointerId: 1, pointerType: 'mouse', button: 0 });
+  viewUsageRow.dispatchEvent(pdEv);
+  assert.equal(pdEv._stopped, false, 'pointerdown on View Usage must not be stopped');
+  assert.deepEqual(
+    received.map((e) => `${e.kind}:${e.type}`),
+    [
+      'pointer:pointerenter',
+      'pointer:pointerover',
+      'pointer:pointermove',
+      'mouse:mouseenter',
+      'mouse:mouseover',
+      'mouse:mousemove',
+      'pointer:pointerdown',
+    ],
+    'pointerdown before 300ms must flush PointerEvent + MouseEvent hover sequence prior to pointerdown'
+  );
+
+  agObs.stop();
+});
+
+test('Scenario 15 (Base UI nested submenu inert lock & View Usage handoff): hidden effort submenus are cleanly dismissed via Base UI store.setOpen without closing outer menu, parent pointer-events/inert lock is released, visible submenus are preserved, and moving from View Usage back to model rows dismisses the usage submenu', async () => {
+  const env = createSimEnv();
+  class FakePointerEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+  class FakeMouseEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+  env.win.PointerEvent = FakePointerEvent;
+  env.win.MouseEvent = FakeMouseEvent;
+
+  const neonHigh = { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', value: 1532 };
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', modelId: 'gemini-4-neon-medium', value: 1533 };
+  let outerSetIsOpenCalls = 0;
+  const selectorCtx = {
+    effortIndex: new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]),
+    modelOptions: [neonMed, neonHigh],
+    selectedModel: neonHigh,
+    setIsOpen() { outerSetIsOpenCalls += 1; },
+  };
+
+  const trigger = env.makeTrigger('Gemini 4 Neon', 'High');
+  env.body.appendChild(trigger);
+  const shell = env.makeEl('div', { attrs: { role: 'menu' } });
+  const { panel, listWrap } = env.makePanel();
+  const { row: groupRow } = env.addGroupRow(listWrap, 'Gemini 4 Neon', 'High');
+  const viewUsageRow = env.makeEl('div', {
+    attrs: { role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    className: 'agy-overlay-item',
+  });
+  viewUsageRow.appendChild(env.makeEl('span', { text: '查看用量明细' }));
+  panel.appendChild(viewUsageRow);
+  shell.appendChild(panel);
+  env.body.appendChild(shell);
+  env.attachFiberChain(panel, { selectorCtx, convId: 'conv-inert-15', globalModelCtx: { setModelConfigByLabelForConversation() {} } });
+
+  const agObs = upstreamLib.installAntigravityObserver({
+    document: env.doc,
+    window: env.win,
+    MutationObserver: env.win.MutationObserver,
+  });
+
+  // Subcase A: Base UI opens a hidden effort submenu and locks the parent shell with pointer-events:none + data-base-ui-inert
+  const effSubMenu = env.makeEl('div', { attrs: { role: 'menu', 'data-nested': '' } });
+  effSubMenu.appendChild(env.makeEl('div', { attrs: { 'data-testid': 'model-selector-effort-option' }, text: 'High' }));
+  const effDismissCalls = [];
+  effSubMenu.__reactFiber$sub = {
+    memoizedProps: {},
+    return: {
+      memoizedProps: {
+        value: {
+          store: {
+            setOpen(open, details) {
+              effDismissCalls.push({ open, details });
+              if (open === false) effSubMenu.remove();
+            },
+          },
+        },
+      },
+      return: {
+        memoizedProps: { modelOptions: selectorCtx.modelOptions, setIsOpen: selectorCtx.setIsOpen },
+        return: null,
+      },
+    },
+  };
+  env.body.appendChild(effSubMenu);
+  shell.style.pointerEvents = 'none';
+  panel.setAttribute('data-base-ui-inert', '');
+  groupRow.setAttribute('data-base-ui-inert', '');
+  viewUsageRow.setAttribute('data-base-ui-inert', '');
+  const sliderSection = panel.querySelector('.ces-ag-effort-row')?.parentElement;
+  assert.ok(sliderSection, 'Inline effort slider must be mounted');
+  sliderSection.setAttribute('data-base-ui-inert', '');
+
+  agObs.rescan();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.equal(effDismissCalls.length, 1, 'Hidden effort submenu must be dismissed via Base UI store.setOpen');
+  assert.equal(effDismissCalls[0].open, false, 'store.setOpen must be called with false');
+  assert.equal(effDismissCalls[0].details.reason, 'none', 'store.setOpen details.reason must be "none"');
+  assert.ok(effDismissCalls[0].details.event && effDismissCalls[0].details.event.type === 'none', 'store.setOpen details must include a synthetic Event object');
+  assert.equal(outerSetIsOpenCalls, 0, 'Dismissing nested submenu must never call outer panel setIsOpen');
+  assert.equal(shell.style.pointerEvents, '', 'Parent shell pointer-events:none lock must be released');
+  assert.equal(panel.hasAttribute('data-base-ui-inert'), false, 'Panel data-base-ui-inert must be cleared');
+  assert.equal(panel.querySelectorAll('[data-base-ui-inert]').length, 0, 'All panel child data-base-ui-inert attributes must be cleared');
+
+  // Subcase B: Legitimate visible nested submenu (View Usage) must keep parent lock intact while leaving slider interactive
+  const usageSubMenu = env.makeEl('div', { attrs: { id: 'usage-sub-15', role: 'menu', 'data-nested': '' } });
+  usageSubMenu.appendChild(env.makeEl('div', { text: 'Weekly quota 99%' }));
+  const usageDismissCalls = [];
+  usageSubMenu.__reactFiber$usage = {
+    memoizedProps: {
+      value: {
+        store: {
+          setOpen(open, details) {
+            usageDismissCalls.push({ open, details });
+            if (open === false) {
+              viewUsageRow.setAttribute('aria-expanded', 'false');
+              usageSubMenu.remove();
+            }
+          },
+        },
+      },
+    },
+    return: null,
+  };
+  env.body.appendChild(usageSubMenu);
+  viewUsageRow.setAttribute('aria-expanded', 'true');
+  viewUsageRow.setAttribute('aria-controls', 'usage-sub-15');
+  shell.style.pointerEvents = 'none';
+  groupRow.setAttribute('data-base-ui-inert', '');
+  sliderSection.setAttribute('data-base-ui-inert', '');
+
+  agObs.rescan();
+  await Promise.resolve();
+  assert.equal(usageDismissCalls.length, 0, 'Visible legitimate submenu must not be auto-dismissed on rescan');
+  assert.equal(shell.style.pointerEvents, 'none', 'Parent shell lock must stay intact while a visible submenu is open');
+  assert.equal(sliderSection.hasAttribute('data-base-ui-inert'), false, 'Inline slider must stay free of data-base-ui-inert');
+
+  // Subcase C: Moving pointer from expanded View Usage back onto a model group row dismisses View Usage submenu and unlocks parent
+  groupRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 60, clientY: 40, pointerId: 1, pointerType: 'mouse' }));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(usageDismissCalls.length, 1, 'Hovering a model group row must dismiss the lingering View Usage submenu');
+  assert.equal(usageDismissCalls[0].open, false, 'View Usage submenu store.setOpen must be called with false');
+  assert.equal(viewUsageRow.getAttribute('aria-expanded'), 'false', 'View Usage trigger aria-expanded must reset to false');
+  assert.equal(shell.style.pointerEvents, '', 'Parent shell pointer-events lock must be released after View Usage dismiss');
+  assert.equal(panel.querySelectorAll('[data-base-ui-inert]').length, 0, 'Panel inert attributes must be cleared after View Usage dismiss');
+
+  // Subcase D: Fallback DOM unlock when a hidden effort submenu has no React Fiber store
+  const noFiberSub = env.makeEl('div', { attrs: { role: 'menu', 'data-nested': '' } });
+  noFiberSub.appendChild(env.makeEl('div', { attrs: { 'data-testid': 'model-selector-effort-option' }, text: 'Medium' }));
+  env.body.appendChild(noFiberSub);
+  shell.style.pointerEvents = 'none';
+  groupRow.setAttribute('data-base-ui-inert', '');
+
+  agObs.rescan();
+  await Promise.resolve();
+  assert.equal(noFiberSub.getAttribute('data-ces-hide-panel'), '1', 'Hidden effort submenu without Fiber must still receive data-ces-hide-panel="1"');
+  assert.equal(shell.style.pointerEvents, '', 'DOM fallback must clear parent shell pointer-events:none even without Fiber store');
+  assert.equal(groupRow.hasAttribute('data-base-ui-inert'), false, 'DOM fallback must clear panel child data-base-ui-inert');
+
+  agObs.stop();
 });

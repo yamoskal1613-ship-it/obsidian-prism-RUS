@@ -251,7 +251,7 @@
     homeScopeAll: "Все",
     homeScopeActive: "Текущие",
     homeScopeActiveCount: "Актив.",
-    homeScopeArchivedCount: "Архив",
+    homeScopeArchivedCount: "История",
     homeLocalOnlyTag: "Локально",
     homeLocalScopeNote: "Только локальные сессии (без облака)",
     fiveHourLabel: "Окно 5 ч",
@@ -353,5 +353,6 @@
     omniReload: "Обновить",
     omniBack: "Назад",
     omniForward: "Вперёд",
+    kpiBillableTokens: "Оплачиваемые токены",
   });
 });

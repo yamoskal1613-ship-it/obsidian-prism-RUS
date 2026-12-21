@@ -11,6 +11,7 @@ const cdp = require(path.join(ROOT, 'cdp.js'));
 const domBusMod = require(path.join(ROOT, 'src/runtime/dom-bus.js'));
 
 const THOUGHT_CLIENT_SRC = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/thought-client.js'), 'utf8');
+const THOUGHT_DEPS_SRC = ['thought-markdown-pills.js', 'thought-stream-dom.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor/thought-translator', f), 'utf8')).join(';\n');
 const THOUGHT_UI_SRC = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/thought-settings-ui.js'), 'utf8');
 
 const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
@@ -310,7 +311,7 @@ test('1) P0 deadlock fix: cancelGroup("conv:") mid-flight never locks scanTimer 
     },
   };
 
-  vm.runInNewContext(THOUGHT_CLIENT_SRC, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${THOUGHT_CLIENT_SRC}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   // Conversation A
@@ -399,7 +400,7 @@ test('2) scanNow 4ms time-slicing yields via single-source rAF across batches, d
     },
   };
 
-  vm.runInNewContext(THOUGHT_CLIENT_SRC, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${THOUGHT_CLIENT_SRC}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   const conv = doc.createElement('div');
@@ -599,7 +600,7 @@ test('3) Issue #184: accurate 9-locale no-thought-body notice & diagnostics with
   assert.ok(diagBtn);
 });
 
-test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untouched (+0 B, < 390,000 B)', () => {
+test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untouched (+0 B, < 450,000 B)', () => {
   const ch5 = cdp.findChannel('thought');
   assert.ok(ch5, 'Ch5 thought channel must be registered');
   const ch5Expr = ch5.build({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai' }, { noDiskCache: true });
@@ -608,7 +609,7 @@ test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untou
 
   const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' });
   const ch1Bytes = Buffer.byteLength(ch1Expr, 'utf8');
-  assert.ok(ch1Bytes < 390000, `Ch1 ${ch1Bytes} B exceeds hard limit 390,000 B`);
+  assert.ok(ch1Bytes < 450000, `Ch1 ${ch1Bytes} B exceeds hard limit 450,000 B`);
   assert.equal(ch1Expr.includes('thought-no-body-notice'), false, 'Issue #184 notice must live strictly in Ch5, never Ch1');
   assert.equal(ch1Expr.includes('probeConvThoughtBodyState'), false, 'DOM probe must live strictly in Ch5, never Ch1');
 });

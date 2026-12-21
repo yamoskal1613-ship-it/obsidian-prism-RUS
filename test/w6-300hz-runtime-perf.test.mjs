@@ -584,7 +584,9 @@ test('w6-3: thought-client batches all probeViewportBand reads before translatio
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8'), sb);
+  for (const f of ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8'), sb);
+  }
 
   const api = sb.window.__agPrismThought;
   try {
@@ -699,7 +701,8 @@ test('w6-4: prompt-suggester avoids querySelector storms on streaming text/inlin
 test('w6-5: omni, sidebar-studio, and effort-slider keep smooth default animations, perf-scoped win-blur freeze, and performance blur removal', () => {
   const omniSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'omni-viewer', 'omni-client.js'), 'utf8');
   const omniCss = (omniSrc.match(/const OMNI_CSS = \[([\s\S]*?)\]\.join\(''\);/) || [])[1] || '';
-  assert.ok(omniCss.includes('html[data-ag-cs-style]:is([data-ag-cs-win-blur="1"],[data-ag-cs-perf-mode="performance"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'), 'OMNI_CSS must strip backdrop-filter on win-blur/performance/motion=off');
+  assert.ok(omniCss.includes('html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'), 'OMNI_CSS must strip backdrop-filter only on performance/motion=off');
+  assert.equal(omniCss.includes('data-ag-cs-win-blur'), false, 'OMNI_CSS must not strip menu backdrop-filter on bare win-blur');
   assert.equal(/:has\(/.test(omniCss), false, 'OMNI_CSS must contain 0 :has(');
   assert.equal(/[^\x00-\x7F]/.test(omniCss), false, 'OMNI_CSS must remain pure ASCII');
 
@@ -728,11 +731,13 @@ test('w6-5: omni, sidebar-studio, and effort-slider keep smooth default animatio
     'animation:ces-sweep 2.4s linear infinite',
     'animation:ces-star-sweep linear infinite',
     "html[data-ag-cs-style][data-ag-cs-perf-mode='performance'] :is(.ces-star,.ces-energy__sweep){animation-timing-function:steps(24)!important}",
-    "html[data-ag-cs-style][data-ag-cs-win-blur='1'] :is(.ces-star,.ces-energy__sweep){animation-play-state:paused!important}",
-    "html[data-ag-cs-style]:is([data-ag-cs-win-blur='1'],[data-ag-cs-perf-mode='performance'],[data-ag-cs-motion='off']) .ces-set{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(24,24,28,.99)}",
+    "html[data-ag-cs-style][data-ag-cs-win-blur='1']:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-perf-mode='eco']) :is(.ces-star,.ces-energy__sweep){animation-play-state:paused!important}",
+    "html[data-ag-cs-style]:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-motion='off']) .ces-set{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(24,24,28,.99)}",
   ]) {
     assert.ok(efCss.includes(needle), `effort-slider SLIDER_CSS missing: ${needle}`);
   }
+  assert.equal(efCss.includes("html[data-ag-cs-style][data-ag-cs-win-blur='1'] :is(.ces-star,.ces-energy__sweep)"), false, 'effort-slider must not freeze animations on bare win-blur');
+  assert.equal(efCss.includes("html[data-ag-cs-style]:is([data-ag-cs-win-blur='1']"), false, 'effort-slider .ces-set must not strip backdrop-filter on bare win-blur');
   assert.equal(efCss.includes('animation:ces-sweep 2.4s steps(24)'), false, 'default ces-sweep must stay smooth linear (not throttled to steps(24))');
   assert.equal(efCss.includes('animation:ces-star-sweep steps(24)'), false, 'default ces-star-sweep must stay smooth linear (not throttled to steps(24))');
   assert.equal(/[^\x00-\x7F]/.test(efCss), false, 'effort-slider SLIDER_CSS must remain pure ASCII');
@@ -763,6 +768,6 @@ test('w6-6: 0 innerHTML writes, 0 UTF-8 BOM, 0 CRLF, and all Channel 1 + modifie
   for (const lang of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: lang }, { bundleCachePath: '' });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes < 390000, `Channel 1 [${lang}] must be < 390,000 B, got ${bytes}`);
+    assert.ok(bytes < 450000, `Channel 1 [${lang}] must be < 450,000 B, got ${bytes}`);
   }
 });

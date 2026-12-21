@@ -1,5 +1,6 @@
 // Obsidian Prism 行内 Diff 敏感路径过滤、URI 解析与安全 Unified Diff 解析器（Tier 1）
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isBlockedUncPath } from '../../vendor/omni-viewer/omni-server.mjs';
 
@@ -56,6 +57,30 @@ export function hasBlockedInlineDiffUnc(rawInput) {
   return false;
 }
 
+export function isWindowsShortNameSegment(seg) {
+  const idx = seg.lastIndexOf('~');
+  if (idx < 0 || idx === seg.length - 1) return false;
+  for (let i = idx + 1; i < seg.length; i += 1) {
+    const code = seg.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+export function hasWindowsShortNameSegment(candidatePath) {
+  const s = String(candidatePath || '');
+  if (process.platform !== 'win32' && !/^\/?[a-zA-Z]:[\\/]/.test(s)) {
+    return false;
+  }
+  const segs = s.replace(/\\/g, '/').toLowerCase().split('/');
+  for (let i = 0; i < segs.length; i += 1) {
+    if (segs[i] && isWindowsShortNameSegment(segs[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function hasDotDotPathSegment(rawPath) {
   if (typeof rawPath !== 'string') return true;
   const parts = rawPath.split(/[\\/]+/);
@@ -63,12 +88,26 @@ export function hasDotDotPathSegment(rawPath) {
 }
 
 const ARCHIVE_TOPLEVEL_SCRIPT_EXTS = new Set(['.mjs', '.js', '.cmd', '.sh', '.md']);
+const BLOCKED_GEMINI_PLUGIN_SEGMENTS = new Set(['dlc', 'wallpapers', 'module-memory.json', 'module-memory.json.tmp', 'project-partitions.json', 'project-partitions.json.tmp']);
+
+function isBlockedGeminiPluginSubpath(segs, geminiIdx) {
+  const relSegs = segs.slice(geminiIdx + 3).map((seg) => String(seg || '').replace(/[. ]+$/, ''));
+  for (let i = 0; i < relSegs.length; i += 1) {
+    const cur = relSegs[i];
+    if (BLOCKED_GEMINI_PLUGIN_SEGMENTS.has(cur)) return true;
+    if (cur === 'backups' && relSegs[i + 1] === 'snapshots') return true;
+  }
+  return false;
+}
 
 function isAllowedGeminiSubpath(segs, geminiIdx) {
   if (geminiIdx + 3 >= segs.length) return false;
   const s1 = segs[geminiIdx + 1];
   const s2 = segs[geminiIdx + 2];
-  if (s1 === 'config' && (s2 === 'skills' || s2 === 'rules' || s2 === 'plugins')) return true;
+  if (s1 === 'config' && s2 === 'plugins') {
+    return !isBlockedGeminiPluginSubpath(segs, geminiIdx);
+  }
+  if (s1 === 'config' && (s2 === 'skills' || s2 === 'rules')) return true;
   if (s1 === 'antigravity' && (s2 === 'worktrees' || s2 === 'brain')) return true;
   if (s1 === 'antigravity' && s2 === 'conversations_archive' && segs.length === geminiIdx + 4) {
     const leaf = String(segs[geminiIdx + 3] || '').replace(/[. ]+$/, '');
@@ -110,11 +149,30 @@ export function isSensitiveInlineDiffPath(filePath) {
   ) {
     return true;
   }
-  const segs = lower.split('/').filter(Boolean);
+  const rawSegs = lower.split('/').filter(Boolean);
+  const segPairs = rawSegs
+    .map((raw) => ({ raw, clean: raw.replace(/[. ]+$/, '') }))
+    .filter((p) => p.clean);
+  const segs = segPairs.map((p) => p.clean);
+  const cleanRelPath = (lower.startsWith('/') ? '/' : '') + segs.join('/');
+  if (
+    cleanRelPath !== lower &&
+    (INLINE_DIFF_SENSITIVE_SYS_PREFIX_RE.test(cleanRelPath) ||
+      INLINE_DIFF_SENSITIVE_SUBPATH_RE.test(cleanRelPath))
+  ) {
+    return true;
+  }
   for (let i = 0; i < segs.length; i += 1) {
     const seg = segs[i];
     if (seg === '.gemini') {
-      if (!isAllowedGeminiSubpath(segs, i)) return true;
+      if (
+        segPairs[i].raw !== '.gemini' ||
+        (segPairs[i + 1] && segPairs[i + 1].raw !== segPairs[i + 1].clean) ||
+        (segPairs[i + 2] && segPairs[i + 2].raw !== segPairs[i + 2].clean) ||
+        !isAllowedGeminiSubpath(segs, i)
+      ) {
+        return true;
+      }
       continue;
     }
     if (INLINE_DIFF_SENSITIVE_DIRS.has(seg)) return true;
@@ -122,7 +180,14 @@ export function isSensitiveInlineDiffPath(filePath) {
     if (seg === 'thought-translator' && basesToCheck.some((b) => b.endsWith('.json'))) return true;
   }
   for (const suffix of INLINE_DIFF_SENSITIVE_SYS_SUFFIXES) {
-    if (lower === suffix || lower.endsWith(suffix) || cleanLower === suffix || cleanLower.endsWith(suffix)) {
+    if (
+      lower === suffix ||
+      lower.endsWith(suffix) ||
+      cleanLower === suffix ||
+      cleanLower.endsWith(suffix) ||
+      cleanRelPath === suffix ||
+      cleanRelPath.endsWith(suffix)
+    ) {
       return true;
     }
   }
@@ -229,8 +294,31 @@ export function resolveInlineDiffCandidatePath(rawUri) {
     if (candidatePath.slice(2).includes(':')) {
       return { ok: false, error: 'invalid_uri' };
     }
-  } else if (!candidatePath.startsWith('/')) {
-    return { ok: false, error: 'invalid_uri' };
+  } else {
+    if (hasWindowsShortNameSegment(candidatePath)) {
+      return { ok: false, error: 'blocked_sensitive' };
+    }
+    if (!candidatePath.startsWith('/')) {
+      return { ok: false, error: 'invalid_uri' };
+    }
+  }
+  let skipShortCheck = false;
+  if (process.platform === 'win32' && hasWindowsShortNameSegment(candidatePath)) {
+    try {
+      const tmp = path.resolve(os.tmpdir()).replace(/[\\/]+$/, '');
+      const resolved = path.resolve(candidatePath);
+      if (
+        tmp &&
+        hasWindowsShortNameSegment(tmp) &&
+        (resolved.toLowerCase() === tmp.toLowerCase() ||
+          resolved.toLowerCase().startsWith(tmp.toLowerCase() + path.sep))
+      ) {
+        skipShortCheck = !hasWindowsShortNameSegment(resolved.slice(tmp.length));
+      }
+    } catch {}
+  }
+  if (!skipShortCheck && hasWindowsShortNameSegment(candidatePath)) {
+    return { ok: false, error: 'blocked_sensitive' };
   }
   return { ok: true, candidatePath };
 }

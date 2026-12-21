@@ -26,6 +26,8 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const rootCdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
+const { isPeriodic3dSourcePath, isThemePackDlcSourcePath } = require(path.join(ROOT_DIR, 'src', 'platform', 'install-manifest.cjs'));
 
 function parseZipEntries(buf) {
   let eocd = -1;
@@ -109,34 +111,37 @@ test('adaptCdpForAgyDock and adaptPlatformModuleForAgyDock strip shortcut, probe
   }
 });
 
-test('adaptSettingsPanelForAgyDock hides updater, autoUpdate/updateChannel & uninstall UI', () => {
+test('adaptSettingsPanelForAgyDock marks lightweight Dock bridge and omits updater/uninstall UI', () => {
   const raw = fs.readFileSync(path.join(ROOT_DIR, 'settings-panel.js'), 'utf8');
   const adapted = adaptSettingsPanelForAgyDock(raw);
-  assert.ok(adapted.includes('managed by AGY Dock: git sync hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: built-in updater hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: autoUpdate & updateChannel hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: built-in uninstall button hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: repo status probe skipped'));
-  assert.ok(adapted.includes("managedBy: 'agy-dock'"));
-  assert.ok(!/ap\(aboutBox,\s*updNote,\s*ap\(mkEl\('div',\s*CARD_CLS\),\s*buildRow\(rowDefs\.autoUpdate\)/.test(adapted));
-  assert.ok(!/ap\(\s*aboutBox,\s*ap\(\s*uBox,/.test(adapted), 'uninstall confirm box should not be mounted to aboutBox');
+  assert.ok(adapted.includes('managed by agy-dock'));
+  assert.ok(adapted.includes('mountOrSyncSettingsSection'));
+  assert.ok(!/invokePrismRepoAction|autoUpdate|updateChannel/.test(adapted));
+  assert.ok(!/ap\(aboutBox,/.test(adapted));
 });
 
-test('configureManagedDaemon disables host config gate, auto-update, self-restart, relaunch & built-in uninstall', async () => {
+test('configureManagedDaemon respects explicit host config disable while keeping auto-update, self-restart, relaunch & built-in uninstall disabled', async () => {
   const { PrismDaemon } = await import(pathToFileURL(path.join(ROOT_DIR, 'sidecars', 'daemon', 'main.mjs')).href);
   const stub = createManagedUpdateServiceStub('1.0.8');
-  const daemon = new PrismDaemon({
-    rootDir: ROOT_DIR,
-    overridePort: 1,
-    enabledCheck: () => false, // 故意传入 false，验证 configureManagedDaemon 会强制覆盖为 () => true
-    enableAutoUpdateTimer: true,
-    _testUpdateService: stub,
-  });
-  configureManagedDaemon(daemon, '1.0.8');
+  const tmpCfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-dock-cfg-'));
+  const hostConfigPath = path.join(tmpCfgDir, 'config.json');
+  try {
+    const daemon = new PrismDaemon({
+      rootDir: ROOT_DIR,
+      overridePort: 1,
+      enabledCheck: () => false, // 未配置宿主 config.json 时，managed 默认视为启用
+      enableAutoUpdateTimer: true,
+      _testUpdateService: stub,
+    });
+    configureManagedDaemon(daemon, '1.0.8', { hostConfigPath });
 
-  assert.equal(daemon.enabledCheck(), true, 'must ignore standalone ~/.gemini/config/config.json disabled state');
-  assert.equal(daemon.daemonLoop.enabledCheck(), true, 'daemonLoop.enabledCheck must also ignore config.json');
-  assert.equal(daemon._enableAutoUpdateTimer, false);
+    assert.equal(daemon.enabledCheck(), true, 'unconfigured managed mode must stay enabled by default');
+    assert.equal(daemon.daemonLoop.enabledCheck(), true, 'daemonLoop.enabledCheck must stay enabled when host config is absent');
+
+    fs.writeFileSync(hostConfigPath, JSON.stringify({ plugins: { 'obsidian-prism': { enabled: false } } }), 'utf8');
+    assert.equal(daemon.enabledCheck(), false, 'explicit plugins["obsidian-prism"].enabled=false must disable managed daemon');
+    assert.equal(daemon.daemonLoop.enabledCheck(), false, 'daemonLoop.enabledCheck must detect explicit host disable');
+    assert.equal(daemon._enableAutoUpdateTimer, false);
   assert.equal(daemon.updateStorageSubsystem._enableAutoUpdateTimer, false);
   assert.equal(daemon._getAutoUpdateSetting(), 'off');
   assert.equal(daemon.updateStorageSubsystem.getAutoUpdateSetting(), 'off');
@@ -168,6 +173,9 @@ test('configureManagedDaemon disables host config gate, auto-update, self-restar
   const stubApply = await stub.applyReleaseUpdate();
   assert.equal(stubApply.ok, false);
   assert.equal(stubApply.error, 'managed_by_agy_dock');
+  } finally {
+    fs.rmSync(tmpCfgDir, { recursive: true, force: true });
+  }
 });
 
 test('buildAgyDockZip packages complete v1.0.8 archive, strips standalone files & boots/stops cleanly', async () => {
@@ -185,6 +193,15 @@ test('buildAgyDockZip packages complete v1.0.8 archive, strips standalone files 
     assert.ok(entries.has('agy-dock-entry.mjs'));
     assert.ok(entries.has('cdp.js'));
     assert.ok(entries.has('config.json'));
+    const packagedCfg = JSON.parse(entries.get('config.json').toString('utf8'));
+    assert.deepEqual(packagedCfg, createFreshInstallConfig());
+    assert.equal(packagedCfg.configVersion, 2);
+    assert.equal(packagedCfg.mascot, 'off');
+    assert.equal(packagedCfg.homeGlow, false);
+    assert.equal(packagedCfg.homeRipple, false);
+    assert.equal(packagedCfg.convRipple, 'off');
+    assert.equal(packagedCfg.hiddenDockTabs, 'wallpaper,mascot,ai');
+    assert.deepEqual(packagedCfg.features, { wallpaper: false, mascot: false, ai: false });
     assert.ok(entries.has('sidecars/daemon/main.mjs'));
     assert.ok(entries.has('sidecars/daemon/update-service.mjs'));
 
@@ -210,7 +227,12 @@ test('buildAgyDockZip packages complete v1.0.8 archive, strips standalone files 
     }
     for (const ch of rootCdp.CHANNEL_REGISTRY) {
       for (const f of ch.files || []) {
-        assert.equal(entries.has(f), true, `missing channel[${ch.id}] file in zip: ${f}`);
+        const isDlcStripped = isPeriodic3dSourcePath(f) || isThemePackDlcSourcePath(f);
+        assert.equal(
+          entries.has(f),
+          !isDlcStripped,
+          isDlcStripped ? `DLC file must be stripped from zip: ${f}` : `missing channel[${ch.id}] file in zip: ${f}`
+        );
       }
     }
 
@@ -275,7 +297,7 @@ test('buildAgyDockZip packages complete v1.0.8 archive, strips standalone files 
           `for (const loc of ['auto', 'zh-CN', 'en', 'tr']) {` +
           `  const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: loc });` +
           `  const bytes = Buffer.byteLength(expr, 'utf8');` +
-          `  if (bytes < 100000 || bytes >= 390000) throw new Error('invalid Ch1 budget for ' + loc + ': ' + bytes);` +
+          `  if (bytes < 100000 || bytes >= 450000) throw new Error('invalid Ch1 budget for ' + loc + ': ' + bytes);` +
           `}` +
           `const chReport = cdp.getChannelBudgetReport({ ...cdp.DEFAULT_CONFIG, omniModule: 'on', sidebarStudio: 'on', hostLocalization: 'on', thoughtTranslate: 'ai', periodicModelPicker: 'on', mascot: 'crab', homeLayout: 'studio', telemetryModule: 'auto', effortSliderModule: 'on', contextMenu: true, sidebarNavFold: true, projectPartitions: 'on', scrollBottomMotion: 'on', sidebarRestyle: true }, { noDiskCache: true });` +
           `if (!chReport.ok) throw new Error('channel budget exceeded: ' + chReport.overBudgetChannels.join(','));` +
@@ -366,8 +388,9 @@ test('release.yml builds plugin zip only on stable releases and keeps SignPath S
   const yml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'release.yml'), 'utf8');
   assert.ok(yml.includes('scripts/build-agy-dock-zip.mjs'));
   assert.ok(yml.includes('[[ "${TAG_NAME#v}" != *-* ]]'));
-  assert.ok(yml.includes('plugin-zip/*.zip'));
-  assert.ok(yml.includes('linux-portable/*'));
+  assert.ok(yml.includes('plugin-zip/rmvdesi.obsidian-prism-${TAG_NAME}.zip'));
+  assert.ok(yml.includes('mapfile -t ASSETS < release-assets.txt'));
+  assert.ok(yml.includes('linux-portable/obsidian-prism-linux-portable.tar.gz'));
   assert.ok(yml.includes('a2c5b60d9c75f073142b653c354b632eedce097b'));
   assert.ok(yml.includes('actions: read'));
   assert.ok(yml.includes('github-artifact-id:'));

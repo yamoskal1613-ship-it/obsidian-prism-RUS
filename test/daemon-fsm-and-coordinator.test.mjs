@@ -135,6 +135,10 @@ function makeMinimalDaemon({
   daemon.effortSliderExpr = '';
   daemon.workbenchEnhancerExpr = '';
   daemon.contextMenuExpr = '';
+  daemon.hostPerfExpr = '';
+  daemon.codexFlowExpr = '';
+  daemon.sideStageExpr = '';
+  daemon.nativeSkinExpr = '';
   daemon.sessions = new Map();
   daemon.swarmSessions = new Map();
   daemon._swarmAttaching = new Set();
@@ -167,6 +171,10 @@ function makeMinimalDaemon({
     effortSliderModule: 'off',
     workbenchEnhancer: 'off',
     contextMenu: false,
+    hostPerf: 'off',
+    codexFlow: 'off',
+    sideStage: 'off',
+    nativeSkin: 'off',
   };
   daemon.cdp = {
     PLUGIN_VERSION: cdp.PLUGIN_VERSION,
@@ -179,7 +187,7 @@ function makeMinimalDaemon({
     shouldEnableOmni: () => false,
     shouldEnableSidebarStudio: () => false,
     shouldEnableHostI18n: () => false,
-    shouldEnableThought: () => false,
+    shouldEnableThought: () => true,
     shouldEnableInlineDiff: () => false,
     shouldEnableWallpaper: () => false,
     shouldEnableSuggester: () => false,
@@ -190,6 +198,10 @@ function makeMinimalDaemon({
     shouldEnableEffortSlider: () => false,
     shouldEnableWorkbenchEnhancer: () => false,
     shouldEnableContextMenu: () => false,
+    shouldEnableHostPerf: () => false,
+    shouldEnableCodexFlow: () => false,
+    shouldEnableSideStage: () => false,
+    shouldEnableNativeSkin: () => false,
     buildConfigRefreshExpression: () => `/* CFG_SYNC ${JSON.stringify(daemon.cdp.readConfig())} */`,
   };
   daemon.rebuildBundle = () => {};
@@ -201,6 +213,7 @@ function makeMinimalDaemon({
   daemon._hasHomeStudioFile = () => false;
   daemon._hasOmniClientFile = () => false;
   daemon._hasSafeV2SidebarClientFile = () => false;
+  daemon.channelOrchestrator._fileCheckOverrides.set('prismDock', () => false);
   daemon.log = () => {};
   return daemon;
 }
@@ -288,6 +301,10 @@ test('FSM 2: Per-Channel circuit breaker trips to cooldown after 3 consecutive f
       periodicModelPicker: 'off',
       mascot: 'off',
       homeLayout: 'default',
+      hostPerf: 'off',
+      codexFlow: 'off',
+      sideStage: 'off',
+      nativeSkin: 'off',
     },
   });
   daemon.cdp.shouldEnableThought = () => true;
@@ -808,10 +825,30 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
     workbenchEnhancer: 'on',
     contextMenu: true,
     projectPartitions: 'on',
+    userBubbleStyle: 'prism',
+    permissionIconTone: 'duotone',
+    sidePanelVerticalTabs: 'on',
+    customCss: 'on',
+    promptEnhancer: 'on',
+    contextGuard: 'on',
+    composerDrafts: 'on',
+    codexFlow: 'on',
+    sideStage: 'on',
+    nativeSkin: 'on',
+    themeId: 'borealis',
   };
 
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    const expr = ch._buildForReport(allEnabledCfg, { noDiskCache: true });
+    const cfgForCh = ch.id === 'mascot' || ch.id === 'mascotBond' ? { ...allEnabledCfg, themeId: 'classic' } : allEnabledCfg;
+    let expr = ch._buildForReport(cfgForCh, { noDiskCache: true });
+    if (ch.id === 'themePack' && !expr) {
+      const cssText = ':root{--ag-sample-theme:1;}';
+      const cssDigest = require('node:crypto').createHash('sha256').update(cssText, 'utf8').digest('hex');
+      expr = cdp.buildThemePackChannel(
+        { ...cfgForCh, themeId: 'sample-ext' },
+        { noDiskCache: true, externalTheme: { id: 'sample-ext', cssText, manifest: { id: 'sample-ext', kind: 'theme', entry: 'theme.css', integrity: { algorithm: 'sha256', files: { 'theme.css': cssDigest } } } } }
+      );
+    }
     assert.ok(typeof expr === 'string' && expr.length > 0, `Channel ${ch.id} must build non-empty expression`);
     assert.doesNotThrow(() => new vm.Script(expr), `Channel ${ch.id} expression with error boundary must parse cleanly`);
     assert.ok(
@@ -850,7 +887,7 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
         ? { protocol: 'plugin:', hostname: 'swarm--swarm_board-1', pathname: '/', port: '', username: '', password: '' }
         : { href: 'vscode-file://vscode-app/workbench.html' },
       document: hostileDoc,
-      __agPrism: { getState: () => ({ cfg: { sidebarStudio: 'on', omniModule: 'on', thoughtTranslate: 'ai', homeLayout: 'studio', mascot: 'crab', telemetryModule: 'on', effortSliderModule: 'on', workbenchEnhancer: 'on', contextMenu: true, periodicModelPicker: 'on', hostLocalization: 'on', projectPartitions: 'on', language: 'zh-CN' } }) },
+      __agPrism: { getState: () => ({ cfg: { sidebarStudio: 'on', omniModule: 'on', thoughtTranslate: 'ai', homeLayout: 'studio', mascot: 'crab', telemetryModule: 'on', effortSliderModule: 'on', workbenchEnhancer: 'on', contextMenu: true, periodicModelPicker: 'on', hostLocalization: 'on', projectPartitions: 'on', sidePanelVerticalTabs: 'on', customCss: 'on', promptEnhancer: 'on', contextGuard: 'on', composerDrafts: 'on', language: 'zh-CN' } }) },
       __agPrismOmni: trapExisting,
       __agPrismSidebar: trapExisting,
       __agPrismInlineDiff: trapExisting,
@@ -868,6 +905,18 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
       __agPrismHostEnhancer: trapExisting,
       __agPrismContextMenu: trapExisting,
       __agPrismProjectPartitions: trapExisting,
+      __agPrismDock: trapExisting,
+      __agPrismVisualAccents: trapExisting,
+      __agPrismMascotBond: trapExisting,
+      __agPrismSidePanelVtabs: trapExisting,
+      __agPrismCustomAssets: trapExisting,
+      __agPrismPromptEnhancer: trapExisting,
+      __agPrismContextGuard: trapExisting,
+      __agPrismComposerDrafts: trapExisting,
+      __agPrismHostPerf: trapExisting,
+      __agPrismCodexFlow: trapExisting,
+      __agPrismSideStage: trapExisting,
+      __agPrismNativeSkin: trapExisting,
     };
     hostileWin.self = hostileWin;
     hostileWin.top = hostileWin;
@@ -1160,5 +1209,380 @@ test('readCliPollIntervalMs parses valid integer pollIntervalMs within [500, 600
     assert.equal(readCliPollIntervalMs(tmp), undefined);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('inspectGitRepoState & executeGitPullHotReload respect branch.<name>.remote and branch.<name>.merge across multiple remotes', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { inspectGitRepoState, executeGitPullHotReload } = await import('../src/daemon/repo-update-coordinator.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-multi-remote-'));
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
+  try {
+    const originBare = path.join(tmp, 'origin.git');
+    const forkBare = path.join(tmp, 'fork.git');
+    const work = path.join(tmp, 'work');
+    const forkPeer = path.join(tmp, 'fork-peer');
+    fs.mkdirSync(originBare);
+    fs.mkdirSync(forkBare);
+    fs.mkdirSync(work);
+    git(originBare, 'init', '--bare');
+    git(forkBare, 'init', '--bare');
+    git(work, 'init', '-b', 'main');
+    git(work, 'config', 'user.email', 'test@example.com');
+    git(work, 'config', 'user.name', 'Test');
+    git(work, 'config', 'core.autocrlf', 'false');
+    fs.writeFileSync(path.join(work, 'a.txt'), 'v1\n', 'utf8');
+    git(work, 'add', 'a.txt');
+    git(work, 'commit', '-m', 'init');
+    git(work, 'remote', 'add', 'origin', originBare);
+    git(work, 'remote', 'add', 'fork', forkBare);
+    git(work, 'push', '-u', 'origin', 'main');
+    git(work, 'checkout', '-b', 'release/custom');
+    git(work, 'push', '-u', 'fork', 'release/custom');
+
+    // Push a new commit to fork/release/custom from a separate clone so work is 1 commit behind fork
+    git(tmp, 'clone', '-b', 'release/custom', forkBare, forkPeer);
+    git(forkPeer, 'config', 'user.email', 'test@example.com');
+    git(forkPeer, 'config', 'user.name', 'Test');
+    git(forkPeer, 'config', 'core.autocrlf', 'false');
+    fs.writeFileSync(path.join(forkPeer, 'a.txt'), 'v2\n', 'utf8');
+    git(forkPeer, 'add', 'a.txt');
+    git(forkPeer, 'commit', '-m', 'fork update v2');
+    git(forkPeer, 'push', 'origin', 'release/custom');
+
+    const upd = {
+      rootDir: work,
+      resolveGitRepoDir: () => work,
+      getCdp: () => ({ PLUGIN_VERSION: '1.0.9-beta.9', SYNC_ROOT_FILES: [], SYNC_SUBDIRS: [], CHANNEL_REGISTRY: [] }),
+      invokeRebuildBundle: () => {},
+      getSessions: () => new Map(),
+    };
+
+    // 1) Branch tracking fork/release/custom resolves fork (not origin), detects behind=1, and pulls cleanly
+    const st = await inspectGitRepoState(upd, { fetchRemote: true });
+    assert.equal(st.branch, 'release/custom');
+    assert.equal(st.remoteName, 'fork', 'Must use branch.<name>.remote (fork) instead of hardcoded origin');
+    assert.equal(st.remoteBranch, 'release/custom');
+    assert.equal(st.behind, 1);
+
+    const pullRes = await executeGitPullHotReload(upd, st, 'pull');
+    assert.equal(pullRes.ok, true, `Pull against tracked fork remote must succeed: ${pullRes.error || ''}`);
+    assert.equal(pullRes.remoteName, 'fork');
+    assert.equal(pullRes.updated, true);
+    assert.equal(fs.readFileSync(path.join(work, 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'v2\n');
+
+    // 2) Local branch whose upstream has a different remote branch name (local-alias -> fork/release/custom)
+    git(work, 'checkout', '-b', 'local-alias', '--track', 'fork/release/custom');
+    fs.writeFileSync(path.join(forkPeer, 'a.txt'), 'v3\n', 'utf8');
+    git(forkPeer, 'add', 'a.txt');
+    git(forkPeer, 'commit', '-m', 'fork update v3');
+    git(forkPeer, 'push', 'origin', 'release/custom');
+
+    const stAlias = await inspectGitRepoState(upd, { fetchRemote: true });
+    assert.equal(stAlias.branch, 'local-alias');
+    assert.equal(stAlias.remoteName, 'fork');
+    assert.equal(stAlias.remoteBranch, 'release/custom');
+    assert.equal(stAlias.behind, 1);
+
+    const pullAliasRes = await executeGitPullHotReload(upd, stAlias, 'pull');
+    assert.equal(pullAliasRes.ok, true, `Pull against renamed remote branch must succeed: ${pullAliasRes.error || ''}`);
+    assert.equal(pullAliasRes.remoteName, 'fork');
+    assert.equal(pullAliasRes.updated, true);
+    assert.equal(fs.readFileSync(path.join(work, 'a.txt'), 'utf8').replace(/\r\n/g, '\n'), 'v3\n');
+
+    // 3) Untracked branch falls back safely to origin
+    git(work, 'checkout', '-b', 'untracked-branch');
+    const stUntracked = await inspectGitRepoState(upd, { fetchRemote: false });
+    assert.equal(stUntracked.branch, 'untracked-branch');
+    assert.equal(stUntracked.remoteName, 'origin');
+    assert.equal(stUntracked.remoteBranch, 'untracked-branch');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('DaemonLoop: reuses live non-0 CDP port without kill/overwrite and emits deduped sanitized MISSING_CDP diagnostics', async () => {
+  const { HOST_FSM_STATES } = await import('../src/daemon/session-fsm.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-non0-cdp-'));
+  const missingPortFile = path.join(tmpDir, 'DevToolsActivePort');
+  try {
+    const logs = [];
+    const daemon = makeMinimalDaemon();
+    daemon.log = (m) => logs.push(String(m));
+    daemon.daemonLoop._getPortFile = () => missingPortFile;
+    daemon.daemonLoop._isCurrentOwner = () => true;
+    daemon.daemonLoop.running = true;
+
+    let detectedHost = {
+      pid: 7788,
+      commandLine: 'C:\\Users\\secret_user\\AppData\\Local\\Programs\\Antigravity.exe --token=TOPSECRET123 --remote-debugging-port=9333',
+      hasDebugPortSwitch: true,
+      debugPort: 9333,
+      hasDebugPipeSwitch: false,
+    };
+    let live9333Ok = true;
+    const probedPorts = [];
+    const listedPorts = [];
+    daemon.relaunchGuard._relaunchHooks = {
+      detectHost: async () => detectedHost,
+      syncShortcuts: async () => ({ matched: 1, patched: [], skipped: [], alreadySet: [] }),
+    };
+    daemon.cdp.probeLoopbackCdpVersionAsync = async (p) => {
+      probedPorts.push(p);
+      return p === 9333 && live9333Ok;
+    };
+    daemon.cdp.listPages = async (p) => {
+      listedPorts.push(p);
+      if (p === 9333 && live9333Ok) return [];
+      throw new Error('ECONNREFUSED');
+    };
+
+    // 1) Missing DevToolsActivePort -> detects live host port 9333 and reuses it directly
+    const rReuse = await daemon.daemonLoop.tick();
+    assert.equal(rReuse.port, 9333);
+    assert.ok(probedPorts.includes(9333));
+    assert.ok(listedPorts.includes(9333));
+    assert.ok(logs.some((l) => l.includes('[cdp-reuse]') && l.includes('9333')));
+
+    // 2) Stale DevToolsActivePort (9222 dead) -> falls back and reuses live host port 9333
+    fs.writeFileSync(missingPortFile, '9222\n/devtools/browser/test\n', 'utf8');
+    const rStale = await daemon.daemonLoop.tick();
+    assert.equal(rStale.port, 9333);
+
+    // 3) Pipe mode -> enters MISSING_CDP and logs ONE deduped sanitized diagnostic code=cdp-pipe-mode
+    fs.rmSync(missingPortFile, { force: true });
+    logs.length = 0;
+    detectedHost = {
+      pid: 7789,
+      commandLine: 'C:\\Users\\secret_user\\Antigravity.exe --secret=XYZ --remote-debugging-pipe',
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: true,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    assert.equal(daemon.sessionRegistry.hostFsmState, HOST_FSM_STATES.MISSING_CDP);
+    const pipeLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(pipeLogs.length, 1, 'pipe-mode diagnostic must log once without spam');
+    assert.ok(pipeLogs[0].includes('code=cdp-pipe-mode'));
+    assert.equal(pipeLogs.join('\n').includes('secret_user'), false, 'Diagnostic log must not leak user path');
+    assert.equal(pipeLogs.join('\n').includes('TOPSECRET123'), false, 'Diagnostic log must not leak tokens');
+    assert.equal(pipeLogs.join('\n').includes('XYZ'), false, 'Diagnostic log must not leak secrets');
+
+    // 4) Flag stripped -> logs ONE cdp-flag-stripped
+    logs.length = 0;
+    detectedHost = {
+      pid: 7790,
+      commandLine: 'C:\\Users\\secret_user\\Antigravity.exe',
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: false,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    const stripLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(stripLogs.length, 1);
+    assert.ok(stripLogs[0].includes('code=cdp-flag-stripped'));
+
+    // 5) Unreachable port -> logs ONE cdp-port-unreachable
+    logs.length = 0;
+    live9333Ok = false;
+    fs.writeFileSync(missingPortFile, '9333\n/devtools/browser/test\n', 'utf8');
+    detectedHost = {
+      pid: 7791,
+      commandLine: 'Antigravity.exe --remote-debugging-port=9333',
+      hasDebugPortSwitch: true,
+      debugPort: 9333,
+      hasDebugPipeSwitch: false,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    const unreachLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(unreachLogs.length, 1);
+    assert.ok(unreachLogs[0].includes('code=cdp-port-unreachable'));
+
+    // 6) P1 #6: commandLineObservable=false -> cdp-port-unobservable diagnostic & RelaunchGuard skips prompt
+    fs.rmSync(missingPortFile, { force: true });
+    logs.length = 0;
+    let promptCount = 0;
+    const prevHasLoopTimer = daemon.relaunchGuard._hasLoopTimer;
+    const prevGuardRootDir = daemon.relaunchGuard._rootDir;
+    daemon.relaunchGuard.setRootDir(tmpDir);
+    daemon.relaunchGuard._hasLoopTimer = () => true;
+    daemon.relaunchGuard._noPortSinceMs = Date.now() - 60000;
+    daemon.relaunchGuard._relaunchHooks = {
+      stateExtraDirs: [tmpDir],
+      detectHost: async () => detectedHost,
+      syncShortcuts: async () => ({ matched: 1, patched: [], skipped: [], alreadySet: [] }),
+      promptUser: async () => {
+        promptCount += 1;
+        return false;
+      },
+    };
+    detectedHost = {
+      pid: 7792,
+      startMs: Date.now() - 60000,
+      commandLine: '"C:\\Programs\\antigravity\\Antigravity.exe"',
+      commandLineObservable: false,
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: false,
+    };
+    try {
+      const { classifyMissingCdpDiagnostic } = await import('../src/daemon/daemon-loop.mjs');
+      assert.equal(classifyMissingCdpDiagnostic(detectedHost, 'no-port').code, 'cdp-port-unobservable');
+      await daemon.daemonLoop.tick();
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 0, 'RelaunchGuard must skip aggressive prompt when commandLineObservable=false');
+      const unobsLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+      assert.equal(unobsLogs.length, 1);
+      assert.ok(unobsLogs[0].includes('code=cdp-port-unobservable'));
+      assert.equal(unobsLogs[0].includes('cdp-flag-stripped'), false);
+      assert.ok(logs.some((l) => l.includes('cdp-port-unobservable; skipping relaunch prompt')));
+
+      // Contrast: when commandLineObservable=true (or omitted), RelaunchGuard still prompts once
+      detectedHost = {
+        pid: 7793,
+        startMs: Date.now() - 60000,
+        commandLine: '/usr/bin/antigravity',
+        commandLineObservable: true,
+        hasDebugPortSwitch: false,
+        debugPort: null,
+        hasDebugPipeSwitch: false,
+      };
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 1, 'Observable bare host must still trigger relaunch prompt');
+
+      // Windows on-demand --once-relaunch-prompt dispatch when commandLineObservable=false
+      const watcherSpawns = [];
+      const mockWatcherDir = path.join(tmpDir, 'watcher-bin');
+      daemon.relaunchGuard._relaunchHooks = {
+        ...daemon.relaunchGuard._relaunchHooks,
+        platform: 'win32',
+        watcherExePath: path.join(mockWatcherDir, 'obsidian-prism-watcher.exe'),
+        spawnWatcherPrompt: (exe, args, opts) => {
+          watcherSpawns.push({ exe, args, opts });
+          return { pid: 6161, on: () => {}, unref: () => {} };
+        },
+      };
+      detectedHost = {
+        pid: 7794,
+        startMs: Date.now() - 60000,
+        commandLine: '"C:\\Programs\\antigravity\\Antigravity.exe"',
+        commandLineObservable: false,
+        hasDebugPortSwitch: false,
+        debugPort: null,
+        hasDebugPipeSwitch: false,
+      };
+      await daemon.daemonLoop.tick();
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 1, 'JS promptFn must stay skipped when commandLineObservable=false');
+      assert.equal(watcherSpawns.length, 1, 'Windows RelaunchGuard must dispatch watcher --once-relaunch-prompt once per PID');
+      assert.deepEqual(watcherSpawns[0].args, [
+        '--once-relaunch-prompt',
+        '--dir',
+        mockWatcherDir,
+        '--plugin-dir',
+        path.resolve(tmpDir),
+      ]);
+    } finally {
+      daemon.relaunchGuard._hasLoopTimer = prevHasLoopTimer;
+      daemon.relaunchGuard.setRootDir(prevGuardRootDir);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Audit A6: _tryReuseLiveHostPort rejects commandLineObservable=false when listPages returns empty, preserves explicit-port reuse', async () => {
+  let currentPages = [];
+  let currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: false };
+  const rg = { detectHostCandidate: async () => currentHost };
+  const cdpMock = {
+    probeCdpPort: async () => true,
+    listPages: async () => currentPages,
+  };
+  const loop = new DaemonLoop({ getCdp: () => cdpMock });
+
+  const blindEmpty = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindEmpty.port, 0);
+
+  currentPages = [{ id: 'p1', url: 'vscode-file://vscode-app/workbench.html' }];
+  const blindVerified = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindVerified.port, 9333);
+
+  currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: true };
+  currentPages = [];
+  const explicitPort = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(explicitPort.port, 9333);
+});
+
+test('#448 repeated version mismatch stops reinjection, recovers after repair and resets on navigation', async () => {
+  const daemon = makeMinimalDaemon();
+  let count = 0, version = 'old';
+  const { entry } = makeMockEntry({ evalHandler: async expr => {
+    if (expr === daemon.injectExpr) { count++; return { status: 'ok' }; }
+    return { ready: true, isHostDom: true, hasPrism: true, prismAttr: version,
+      hasRepoBridge: true, hasThoughtBridge: true, hasUsageBridge: true };
+  } });
+  const tick = () => daemon.verifyAndHealEntry(entry, true);
+  for (let i = 0; i < 9; i++) await tick();
+  assert.equal(count, 3);
+  assert.equal((await tick()).versionMismatch, true);
+  entry.sidebarDocument++;
+  await tick();
+  assert.equal(count, 4);
+  version = cdp.PLUGIN_VERSION;
+  assert.equal((await tick()).ready, true);
+  assert.equal(entry.versionMismatch, null);
+  version = 'old';
+  await tick();
+  assert.equal(count, 5);
+});
+
+test('DaemonLoop poll timer counts _tick() rejections and rate-limits redacted warning logs', async () => {
+  const tmpDir = makeTempDir('prism-loop-tick-err-');
+  const logFile = path.join(tmpDir, 'daemon.log');
+  const logger = new DaemonLogger({ logFile, silent: false });
+  const secretPath = path.join(os.homedir(), 'secret-dir', 'token.json');
+  const loop = new DaemonLoop({
+    pollIntervalMs: 200,
+    logger,
+    invokeTick: async () => {
+      throw new Error(`boom sk-ticksecret123456 http://user:pass@127.0.0.1:7890 ${secretPath}`);
+    },
+  });
+  const pendingCbs = [];
+  const prevSetTimeout = globalThis.setTimeout;
+  const prevClearTimeout = globalThis.clearTimeout;
+  try {
+    globalThis.setTimeout = (fn) => {
+      pendingCbs.push(fn);
+      return pendingCbs.length;
+    };
+    globalThis.clearTimeout = () => {};
+    loop.running = true;
+    loop._scheduleNextPollTimer();
+    for (let i = 0; i < 20; i += 1) {
+      const cb = pendingCbs.shift();
+      assert.equal(typeof cb, 'function');
+      await cb();
+    }
+    loop.running = false;
+    assert.equal(loop._tickErrors, 20);
+    const lines = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/);
+    assert.equal(lines.length, 2, `Expected rate-limited logs at #1 and #20, got:\n${lines.join('\n')}`);
+    assert.match(lines[0], /\[!\] tick failed \(#1\):/);
+    assert.match(lines[1], /\[!\] tick failed \(#20\):/);
+    const joined = lines.join('\n');
+    assert.equal(joined.includes('sk-ticksecret123456'), false);
+    assert.equal(joined.includes('user:pass'), false);
+    assert.equal(joined.toLowerCase().includes(os.homedir().toLowerCase()), false);
+    assert.ok(joined.includes('<USER_HOME>'));
+  } finally {
+    loop.running = false;
+    globalThis.setTimeout = prevSetTimeout;
+    globalThis.clearTimeout = prevClearTimeout;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

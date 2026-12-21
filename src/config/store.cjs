@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isSymlinkPathSync, writeFileAtomicNoSymlinkSync } = require('../utils/fs-safe.cjs');
-const { DEFAULT_CONFIG, reconcileConfigAliases } = require('./schema.cjs');
+const { DEFAULT_CONFIG, reconcileConfigAliases, createFreshInstallConfig } = require('./schema.cjs');
 
 function createConfigStore({ rootDir = path.resolve(__dirname, '..', '..'), configFile = null } = {}) {
   const CONFIG_FILE = configFile ? path.resolve(configFile) : path.join(rootDir, 'config.json');
@@ -27,7 +27,7 @@ function createConfigStore({ rootDir = path.resolve(__dirname, '..', '..'), conf
       if (_configCache.value && _configCache.sig === sig) {
         return { ..._configCache.value };
       }
-      const diskRaw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+      const diskRaw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
       const reconciledDisk = reconcileConfigAliases(diskRaw);
       if (
         diskRaw &&
@@ -68,6 +68,19 @@ function createConfigStore({ rootDir = path.resolve(__dirname, '..', '..'), conf
     // 写盘成功后立即失效缓存，防止同一毫秒写入后读到陈旧值
     invalidateConfigCache();
     return { ...normalized };
+  }
+
+  function ensureConfigExists() {
+    const resolved = path.resolve(CONFIG_FILE);
+    const dir = path.dirname(resolved);
+    if (isSymlinkPathSync(dir) || isSymlinkPathSync(resolved)) {
+      throw new Error(`Refusing symbolic link config path: ${resolved}`);
+    }
+    if (fs.existsSync(resolved)) {
+      return { created: false, config: readConfig() };
+    }
+    const config = writeConfig(createFreshInstallConfig());
+    return { created: true, config };
   }
 
   const FORBIDDEN_PARTITION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -129,7 +142,7 @@ function createConfigStore({ rootDir = path.resolve(__dirname, '..', '..'), conf
       if (!st.isFile() || st.size > 256 * 1024) {
         return { exists: false, data: normalizeProjectPartitionsData(null) };
       }
-      const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+      const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8').replace(/^\uFEFF/, ''));
       return { exists: true, data: normalizeProjectPartitionsData(parsed) };
     } catch {
       return { exists: false, data: normalizeProjectPartitionsData(null) };
@@ -159,6 +172,7 @@ function createConfigStore({ rootDir = path.resolve(__dirname, '..', '..'), conf
     PARTITIONS_FILE,
     readConfig,
     writeConfig,
+    ensureConfigExists,
     invalidateConfigCache,
     normalizeProjectPartitionsData,
     readProjectPartitionsData,

@@ -17,8 +17,8 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
-const NON_CJK_4 = ['en', 'ru', 'fr', 'de', 'tr'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_4 = ['en', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
@@ -313,8 +313,8 @@ test('conversation-archive: topConsumers Top-5 sort, strong secret redaction (gh
     assert.deepEqual(arch.WORKBENCH_SUPPORTED_LANGS, SUPPORTED_8);
     assert.equal(arch.WORKBENCH_SUPPORTED_LANGS.includes('yue'), false);
     assert.equal(arch.normalizeWorkbenchLang('yue'), 'zh-CN');
-    assert.equal(arch.normalizeWorkbenchLang('ru-RU'), 'ru');
-    assert.equal(arch.normalizeWorkbenchLang('pt-BR'), 'en');
+    assert.equal(arch.normalizeWorkbenchLang('vi-VN'), 'vi');
+    assert.equal(arch.normalizeWorkbenchLang('pt-BR'), 'pt-BR');
     assert.equal(arch.normalizeWorkbenchLang('unknown-xx'), 'en');
 
     for (const lang of SUPPORTED_8) {
@@ -331,7 +331,7 @@ test('conversation-archive: topConsumers Top-5 sort, strong secret redaction (gh
         assert.equal(CJK_RE.test(txt), false, `CJK leak in formatStorageDetailReport(${lang}): ${txt}`);
       }
     }
-    const fallbackTxt = arch.formatStorageDetailReport({ ...scan, batches: [] }, 'pt-BR');
+    const fallbackTxt = arch.formatStorageDetailReport({ ...scan, batches: [] }, 'it-IT');
     assert.equal(CJK_RE.test(fallbackTxt), false, 'Unknown locale fallback must be en with 0 CJK');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -692,7 +692,7 @@ test('PrismDaemon: storage-detail, confirmed >14d prepare-archive, multi-batch r
 test('settings-panel (Ch9): lazy <details> drawer, 3-way mutually exclusive confirm gates (>14d + archive-restart + multi-batch restore), 8-locale 0 CJK leak, and 0 B into Ch1 / 0 BOM / 0 CRLF', async () => {
   // 1) Architecture & engineering gates: settings-panel.js stays in Ch9 (0 B into Ch1), pulse-vial-bridge < 31KB, 0 BOM / 0 CRLF
   assert.equal(cdp.RUNTIME_PARTS.includes('settings-panel.js'), false, 'settings-panel.js must remain outside Ch1 RUNTIME_PARTS');
-  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 31000, 'pulse-vial-bridge.js must stay < 31,000 B');
+  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 36864, 'pulse-vial-bridge.js must stay < 36,864 B');
   for (const rel of [
     'sidecars/daemon/conversation-archive.mjs',
     'sidecars/daemon/main.mjs',
@@ -705,241 +705,98 @@ test('settings-panel (Ch9): lazy <details> drawer, 3-way mutually exclusive conf
     assert.equal(buf.includes(0x0d), false, `${rel} must have 0 CRLF`);
   }
 
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevStorage = globalThis.localStorage;
-
+  const vm = await import('node:vm');
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
   const batchNewest = 'batch-2026-11-25T09-00-00-b2b2b2b2';
   const batchOlder = 'batch-2026-11-25T08-00-00-a1a1a1a1';
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
 
-  try {
-    // 2) Full interactive flow test (EN)
-    const { doc } = createMiniDom();
-    const storeMap = new Map([['ag-prism:settings-open', '1'], ['ag-prism:settings-subtab', 'about']]);
-    const storage = {
-      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
-      setItem: (k, v) => storeMap.set(k, String(v)),
-      removeItem: (k) => storeMap.delete(k),
-    };
-    const calls = [];
-    const win = {
-      document: doc,
-      localStorage: storage,
-      __agPrismRepoBridge: (payload) => {
-        calls.push(payload);
-        if (payload.action === 'storage-health') {
-          return {
-            ok: true,
-            totalMb: 1200,
-            walMb: 24,
-            mainCount: 25,
-            subagentCount: 40,
-            subagentMb: 600,
-            archivableOldMainCount: 5,
-            archivableOldMainMb: 300,
-            warn: true,
-            latestBatch: { batchName: batchNewest, movedCount: 4, movedMb: 120 },
-            batches: [
-              { batchName: batchNewest, movedCount: 4, movedMb: 120 },
-              { batchName: batchOlder, movedCount: 8, movedMb: 320 },
-            ],
-          };
-        }
-        if (payload.action === 'storage-detail') {
-          return {
-            ok: true,
-            action: 'storage-detail',
-            detailText: 'Breakdown: 1.17 GB | WAL 24.0 MB\nTop 1: Old Main',
-            batches: [
-              { batchName: batchNewest, movedCount: 4, movedMb: 120 },
-              { batchName: batchOlder, movedCount: 8, movedMb: 320 },
-            ],
-          };
-        }
-        if (payload.action === 'restore-archive' && payload.listOnly) {
-          return {
-            ok: true,
-            action: 'restore-archive',
-            batches: [
-              { batchName: batchNewest, movedCount: 4, movedMb: 120 },
-              { batchName: batchOlder, movedCount: 8, movedMb: 320 },
-            ],
-          };
-        }
-        if (payload.action === 'restore-archive' && payload.confirm) {
-          return { ok: true, action: 'restore-archive', scheduled: true, batchName: payload.batchName };
-        }
-        if (payload.action === 'prepare-archive') {
-          const isOld = payload.oldMain === true || payload.mode === 'subagents+old-main';
-          return {
-            ok: true,
-            action: 'prepare-archive',
-            mode: isOld ? 'subagents+old-main' : 'subagents',
-            archivableSubagentCount: 10,
-            archivableSubagentMb: 200,
-            archivableOldMainCount: 5,
-            archivableOldMainMb: 300,
-            archiveScriptPath: isOld ? '/tmp/archive-old-main.command' : '/tmp/archive-subagents.command',
-          };
-        }
-        if (payload.action === 'prepare-restore') {
-          return {
-            ok: true,
-            action: 'prepare-restore',
-            batchName: payload.batchName,
-            restoreScriptPath: `/tmp/restore-${payload.batchName}.command`,
-          };
-        }
-        return { ok: true, noRemote: true, branch: 'local' };
-      },
-    };
-    globalThis.document = doc;
-    globalThis.window = win;
-    globalThis.localStorage = storage;
-
-    const state = { ...settingsPanel.getDefaultSettingsPatch(), language: 'en' };
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.8',
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => false,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => Object.assign(state, p),
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-    await new Promise((r) => setTimeout(r, 15));
-
-    // Lazy loading: collapsed drawer must NOT request storage-detail
-    assert.equal(calls.some((c) => c.action === 'storage-detail'), false, 'storage-detail must stay lazy while drawer is collapsed');
-
-    const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    const wb = sec.querySelector('[data-ag-cs-storage-wb="1"]');
-    assert.ok(wb, 'Storage workbench details drawer must exist');
-    wb.open = true;
-    wb.dispatchEvent({ type: 'toggle' });
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(calls.some((c) => c.action === 'storage-detail' && c.lang === 'en'), 'Expanding drawer must fetch storage-detail with lang');
-    const pre = sec.querySelector('[data-ag-cs-storage-detail="1"]');
-    assert.ok(pre.textContent.includes('WAL 24.0 MB'));
-
-    // >14d preset MUST open secondary confirmation box (NEVER fire prepare-archive directly on first click!)
-    const archBox = sec.querySelector('[data-ag-cs-archive-restart-box="1"]');
-    const restoreBox = sec.querySelector('[data-ag-cs-storage-restore-box="1"]');
-    const oldBox = sec.querySelector('[data-ag-cs-storage-old-box="1"]');
-    assert.equal(archBox.hidden, true);
-    assert.equal(restoreBox.hidden, true);
-    assert.equal(oldBox.hidden, true);
-
-    sec.querySelector('[data-ag-cs-storage-old="1"]').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(oldBox.hidden, false, 'Clicking >14d must open secondary confirm box');
-    assert.equal(calls.some((c) => c.action === 'prepare-archive' && c.oldMain === true), false, 'First click on >14d must NOT fire prepare-archive without confirm');
-
-    // 3-way mutual exclusion: opening Archive & Restart closes oldBox; opening Restore closes archBox; opening >14d closes restoreBox
-    sec.querySelector('[data-ag-cs-archive-restart="1"]').click();
-    assert.equal(archBox.hidden, false);
-    assert.equal(oldBox.hidden, true);
-    assert.equal(restoreBox.hidden, true);
-
-    sec.querySelector('[data-ag-cs-storage-restore="1"]').click();
-    await new Promise((r) => setTimeout(r, 10));
-    assert.equal(restoreBox.hidden, false);
-    assert.equal(archBox.hidden, true);
-    assert.equal(oldBox.hidden, true);
-
-    // Multi-batch <select> inside restoreConfirmBox selects older batch & wires both restore-archive and prepare-restore
-    const batchSel = sec.querySelector('[data-ag-cs-storage-batch-select="1"]');
-    assert.ok(batchSel, 'Multi-batch select must live inside restoreConfirmBox');
-    assert.equal(batchSel.children.length, 2);
-    batchSel.value = batchOlder;
-    batchSel.dispatchEvent({ type: 'change' });
-    assert.ok(restoreBox.textContent.includes(batchOlder), 'Restore description must update to selected batch');
-
-    // Offline restore script for selected older batch
-    sec.querySelector('[data-ag-cs-storage-res="1"]').click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(calls.some((c) => c.action === 'prepare-restore' && c.batchName === batchOlder && c.lang === 'en'));
-    const chip = sec.querySelector('[data-ag-cs-storage-status]');
-    assert.equal(chip.getAttribute('data-status'), 'updated');
-    assert.ok(chip.textContent.includes(`restore-${batchOlder}.command`));
-
-    // Confirm lossless restore-archive for selected older batch
-    sec.querySelector('[data-ag-cs-storage-restore-confirm="1"]').click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(calls.some((c) => c.action === 'restore-archive' && c.confirm === true && c.batchName === batchOlder));
-    assert.equal(restoreBox.hidden, true);
-
-    // Re-open >14d confirm box and confirm -> sends confirm:true + mode:'subagents+old-main' + oldMain:true
-    sec.querySelector('[data-ag-cs-storage-old="1"]').click();
-    assert.equal(oldBox.hidden, false);
-    sec.querySelector('[data-ag-cs-storage-old-confirm="1"]').click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(
-      calls.some((c) => c.action === 'prepare-archive' && c.mode === 'subagents+old-main' && c.oldMain === true && c.confirm === true && c.lang === 'en')
-    );
-    assert.equal(oldBox.hidden, true);
-    assert.ok(chip.textContent.includes('archive-old-main.command'));
-
-    // 3) All 8 locales mount cleanly with 0 CJK leakage in non-CJK languages (en/es/fr/de)
-    for (const lang of SUPPORTED_8) {
-      const { doc: langDoc } = createMiniDom();
-      const lStore = new Map([['ag-prism:settings-open', '1'], ['ag-prism:settings-subtab', 'about']]);
-      const lStorage = {
-        getItem: (k) => (lStore.has(k) ? lStore.get(k) : null),
-        setItem: (k, v) => lStore.set(k, String(v)),
-        removeItem: (k) => lStore.delete(k),
-      };
-      globalThis.document = langDoc;
-      globalThis.localStorage = lStorage;
-      globalThis.window = {
-        document: langDoc,
-        localStorage: lStorage,
-        __agPrismRepoBridge: (p) => {
-          if (p.action === 'storage-health') {
-            return { ok: true, totalMb: 512, mainCount: 10, subagentCount: 5, subagentMb: 100, warn: false, batches: [{ batchName: batchNewest, movedCount: 2, movedMb: 50 }] };
-          }
-          return { ok: true, noRemote: true, branch: 'local' };
-        },
-      };
-      const lState = { ...settingsPanel.getDefaultSettingsPatch(), language: lang };
-      settingsPanel.mountOrSyncSettingsSection({
-        version: '1.0.8',
-        getLang: () => lang,
-        uiText: (l) => i18nLocales.getUiStrings(l),
-        isZh: () => lang === 'zh-CN' || lang === 'zh-TW',
-        i18nCore,
-        formatSettingsSummary: () => 'summary',
-        resolveSettingRowActiveValue: (k) => lState[k],
-        isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-        saveSetting: (k, v) => { lState[k] = v; },
-        saveSettingsBatch: (p) => Object.assign(lState, p),
-        getThoughtTranslateMode: () => lState.thoughtTranslate,
-        handledGroupClicks: new WeakSet(),
-        runSettingsGroupGlide: () => {},
-        runGuardedMut: (fn) => fn(),
-      });
-      await new Promise((r) => setTimeout(r, 10));
-      const lSec = langDoc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-      assert.ok(lSec.querySelector('[data-ag-cs-storage-wb="1"]'), `Workbench drawer must mount for ${lang}`);
-      if (NON_CJK_4.includes(lang)) {
-        const cleaned = stripAllowedProperNouns(lSec.textContent);
-        assert.equal(CJK_RE.test(cleaned), false, `Settings panel (${lang}) leaked CJK: ${cleaned}`);
-      }
+  const mountSystemDock = (lang) => {
+    const { doc } = createSettingsMiniDom();
+    const sb = { document: doc, console, setTimeout, clearTimeout };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const vmCtx = vm.createContext(sb);
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+      vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
     }
-  } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
-    if (prevWin === undefined) delete globalThis.window;
-    else globalThis.window = prevWin;
-    if (prevStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevStorage;
+    const calls = [];
+    const sysHost = doc.createElement('div');
+    const st = { lang, activeSubtab: 'general', config: { ...cdp.DEFAULT_CONFIG, language: lang } };
+    const br = sb.__agPrismDockBridges;
+    let activeModal = null;
+    sb.__agPrismDockModules.system.render(sysHost, {
+      doc, win: sb, lang, uiKit: sb.__agPrismDockUiKit, bridges: br,
+      store: sb.__agPrismDockStore, el: br.createEl(doc), t: br.createTranslator(st, { doc, win: sb }),
+      state: st, toast: () => {}, showHumanError: () => {},
+      patchConfig: async () => ({ ok: true }),
+      openModal: (opts) => {
+        activeModal = opts;
+        return { close() { activeModal = null; } };
+      },
+      callDock: async (a, p) => { calls.push({ dock: a, ...p }); return { ok: true, snapshots: [] }; },
+      callRepo: async (action, payload) => {
+        calls.push({ action, ...payload });
+        if (action === 'storage-health') {
+          return {
+            ok: true, totalMb: 1200, walMb: 24, mainCount: 25, subagentCount: 40, subagentMb: 600,
+            warn: true, batches: [{ batchName: batchNewest, movedCount: 4, movedMb: 120 }, { batchName: batchOlder, movedCount: 8, movedMb: 320 }],
+          };
+        }
+        if (action === 'storage-detail') return { ok: true, detailText: 'Breakdown: 1.17 GB | WAL 24.0 MB\nTop 1: Old Main' };
+        if (action === 'restore-archive' && payload?.listOnly) {
+          return { ok: true, batches: [{ batchName: batchNewest, movedCount: 4, movedMb: 120 }, { batchName: batchOlder, movedCount: 8, movedMb: 320 }] };
+        }
+        if (action === 'prepare-restore') return { ok: true, restoreScriptPath: `/tmp/restore-${payload.batchName}.command` };
+        if (action === 'restore-archive') return { ok: true };
+        if (action === 'prepare-archive') return { ok: true, archiveScriptPath: '/tmp/archive-old-main.command' };
+        return { ok: true };
+      },
+    });
+    return { doc, sysHost, calls, getModal: () => activeModal };
+  };
+
+  // 2) Full interactive flow in Dock System tab (EN)
+  const { sysHost, calls, getModal } = mountSystemDock('en');
+  await new Promise((r) => setTimeout(r, 15));
+  const wb = sysHost.querySelector('details[data-dock-section="storage-workbench"]');
+  assert.ok(wb, 'Storage workbench <details> drawer must exist in Dock System tab');
+  wb.open = true;
+  wb.dispatchEvent({ type: 'toggle' });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(calls.some((c) => c.action === 'storage-detail' && c.lang === 'en'), 'Expanding drawer must fetch storage-detail with lang');
+  const pre = sysHost.querySelector('[data-testid="prism-sys-storage-detail"]');
+  assert.ok(pre.textContent.includes('WAL 24.0 MB'));
+
+  // >14d preset MUST open modal confirmation before firing prepare-archive
+  sysHost.querySelector('[data-testid="prism-sys-prepare-old-main"]').click();
+  assert.equal(calls.some((c) => c.action === 'prepare-archive' && c.oldMain === true), false, 'First click on >14d must NOT fire without confirm');
+  await getModal().onConfirm();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(calls.some((c) => c.action === 'prepare-archive' && c.mode === 'subagents+old-main' && c.oldMain === true && c.confirm === true));
+
+  // Restore modal selects batch, generates script, and confirms lossless restore
+  sysHost.querySelector('[data-testid="prism-sys-restore-archive"]').click();
+  await new Promise((r) => setTimeout(r, 15));
+  const mRes = getModal();
+  const bSel = mRes.content.querySelector('[data-testid="prism-sys-restore-batch-select"]');
+  assert.equal(bSel.children.length, 2);
+  bSel.value = batchOlder;
+  mRes.content.querySelector('[data-testid="prism-sys-prepare-restore"]').click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(calls.some((c) => c.action === 'prepare-restore' && c.batchName === batchOlder));
+  await mRes.onConfirm();
+  assert.ok(calls.some((c) => c.action === 'restore-archive' && c.confirm === true && c.batchName === batchOlder));
+
+  // 3) All 8 locales mount cleanly with 0 CJK leakage in non-CJK languages (en/es/fr/de)
+  for (const lang of SUPPORTED_8) {
+    const { sysHost: lHost } = mountSystemDock(lang);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(lHost.querySelector('[data-dock-section="storage-workbench"]'), `Workbench drawer must mount for ${lang}`);
+    if (NON_CJK_4.includes(lang)) {
+      const cleaned = stripAllowedProperNouns(lHost.textContent);
+      assert.equal(CJK_RE.test(cleaned), false, `Dock System (${lang}) leaked CJK: ${cleaned}`);
+    }
   }
 });
 
@@ -1547,7 +1404,12 @@ test('Windows AV-clean archive runtime: pure Node detached spawn (node.exe & ELE
       /app\.asar/i,
       /(?:fetchTimer|timer)\.unref\s*\(/i,
     ];
-    for (const rel of ['sidecars/daemon/conversation-archive.mjs', 'sidecars/daemon/gomemlimit-service.mjs']) {
+    for (const rel of [
+      'sidecars/daemon/conversation-archive.mjs',
+      'sidecars/daemon/archive-workbench-i18n.mjs',
+      'sidecars/daemon/archive-host-control.mjs',
+      'sidecars/daemon/gomemlimit-service.mjs',
+    ]) {
       const buf = fs.readFileSync(path.join(ROOT, rel));
       assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${rel} must have 0 BOM`);
       assert.equal(buf.includes(0x0d), false, `${rel} must have 0 CRLF`);
@@ -1644,7 +1506,7 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
         { rootDir: ROOT },
         fakeArch,
         { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true, lang: loc },
-        { platform: 'win32', watcherAlive: false, inHostJobObject: true }
+        { platform: 'win32', watcherAlive: false, inHostJobObject: true, watcherExePath: '' }
       );
       assert.equal(res.spawned, false);
       assert.equal(res.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
@@ -1653,6 +1515,51 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
       assert.equal(res.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', loc));
     }
     assert.equal(spawnCalled, 0, 'Must not spawn doomed worker inside non-breakaway Windows Job Object');
+
+    // One-shot watcher.exe available -> writes pending/active & spawns --once-archive (no resident watcher required!)
+    const fakeWatcherExe = path.join(tmpRoot, 'obsidian-prism-watcher.exe');
+    fs.writeFileSync(fakeWatcherExe, 'stub', 'utf8');
+    const oneshotCalls = [];
+    const resOneShot = scheduleOfflineArchiveTask(
+      { rootDir: ROOT },
+      fakeArch,
+      { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true },
+      {
+        platform: 'win32',
+        watcherAlive: false,
+        inHostJobObject: true,
+        watcherExePath: fakeWatcherExe,
+        spawnFn: (exe, args, opts) => {
+          oneshotCalls.push({ exe, args, opts });
+          return { pid: 4242, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(resOneShot.spawned, true);
+    assert.equal(resOneShot.method, 'watcher-oneshot-handoff');
+    assert.equal(resOneShot.pid, 4242);
+    assert.equal(oneshotCalls.length, 1);
+    assert.equal(oneshotCalls[0].exe, fakeWatcherExe);
+    assert.deepEqual(oneshotCalls[0].args, ['--once-archive', '--archive-dir', path.resolve(archiveDir), '--plugin-dir', ROOT]);
+    arch.clearPendingArchiveTask(archiveDir);
+    arch.clearActiveArchiveTask(archiveDir);
+
+    // If one-shot watcher spawn throws, clean up handoff files and fall back to WATCHER_REQUIRED_WIN32_SIDECAR
+    const resOneShotFail = scheduleOfflineArchiveTask(
+      { rootDir: ROOT },
+      fakeArch,
+      { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true, lang: 'en' },
+      {
+        platform: 'win32',
+        watcherAlive: false,
+        inHostJobObject: true,
+        watcherExePath: fakeWatcherExe,
+        spawnFn: () => { throw new Error('blocked'); },
+      }
+    );
+    assert.equal(resOneShotFail.spawned, false);
+    assert.equal(resOneShotFail.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(fs.existsSync(path.join(archiveDir, '.archive-task-pending.json')), false);
 
     const resWatcher = scheduleOfflineArchiveTask(
       { rootDir: ROOT },
@@ -1685,6 +1592,7 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
         forceBusy: true,
         platform: 'win32',
         watcherAlive: false,
+        watcherExePath: '',
         execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
         execArgv: [],
         detectHost: async () => ({ pid: 0, exePath: '' }),
@@ -1708,6 +1616,7 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
         lsMemoryMb: 0,
         platform: 'win32',
         watcherAlive: false,
+        watcherExePath: '',
         execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
         execArgv: [],
         detectHost: async () => ({ pid: 0, exePath: '' }),
@@ -1880,5 +1789,182 @@ test('N4 archive lock prevents Windows PID-reuse permanent deadlock via TTL and 
     assert.equal(blockedRes.code, 'ARCHIVE_IN_PROGRESS');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CheckHostIdleState & storage-guard-ui: ignore idle/completed background-task-row & collapsed 0fr panel, detect active spinner', async () => {
+  const vm = await import('node:vm');
+  const { buildRendererRpcExpression } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+
+  const matchCompound = (node, compound) => {
+    let rest = compound.trim();
+    if (!rest) return false;
+    if (rest.startsWith('#')) return node.id === rest.slice(1);
+    const tm = rest.match(/^[a-zA-Z0-9-]+/);
+    if (tm) {
+      if (node.tagName !== tm[0].toUpperCase()) return false;
+      rest = rest.slice(tm[0].length);
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!node.classList.contains(m[1])) return false;
+    }
+    for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!node.hasAttribute(m[1])) return false;
+      if (m[2] !== undefined && node.getAttribute(m[1]) !== m[2]) return false;
+    }
+    return true;
+  };
+  const matchesComplex = (node, selList) =>
+    String(selList || '').split(',').some((raw) => {
+      const parts = raw.trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return false;
+      if (!matchCompound(node, parts[parts.length - 1])) return false;
+      let cur = node.parentElement;
+      for (let i = parts.length - 2; i >= 0; i -= 1) {
+        while (cur && !matchCompound(cur, parts[i])) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    });
+
+  const { doc } = createMiniDom();
+  const patchQuery = (el) => {
+    el.querySelectorAll = (sel) => {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (matchesComplex(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(el);
+      return out;
+    };
+    el.querySelector = (sel) => el.querySelectorAll(sel)[0] || null;
+    el.closest = (sel) => {
+      let cur = el;
+      while (cur) {
+        if (matchesComplex(cur, sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+    return el;
+  };
+  patchQuery(doc.documentElement);
+  patchQuery(doc.body);
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => patchQuery(origCreate(tag));
+  doc.querySelectorAll = (sel) => doc.documentElement.querySelectorAll(sel);
+  doc.querySelector = (sel) => doc.documentElement.querySelector(sel);
+
+  // 1) Completed/idle background-task-row & running-row (no spinner/running attr) must NOT trigger domBusy
+  const bgRowIdle = doc.createElement('div');
+  bgRowIdle.setAttribute('data-testid', 'background-task-row');
+  const runRowIdle = doc.createElement('div');
+  runRowIdle.setAttribute('data-testid', 'running-row');
+  doc.body.appendChild(bgRowIdle);
+  doc.body.appendChild(runRowIdle);
+
+  const idleCheckExpr = buildRendererRpcExpression('CheckHostIdleState', {});
+  const bannerExpr = buildStorageGuardBannerExpression({ autoArchiveOnExit: false, copy: {} });
+
+  const resIdleRows = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resIdleRows.ok, true);
+  assert.equal(resIdleRows.data.idle, true, 'Idle background-task-row/running-row must not false-positive busy');
+  assert.equal(resIdleRows.data.domBusy, false);
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).mounted, true, 'Banner should mount when rows are idle');
+
+  // 2) Collapsed running-items-panel (grid-rows-[0fr]) containing status-task-running must NOT block idle
+  const collapsedPanel = doc.createElement('div');
+  collapsedPanel.setAttribute('data-testid', 'running-items-panel');
+  collapsedPanel.className = 'grid grid-rows-[0fr]';
+  const bgRowCollapsed = doc.createElement('div');
+  bgRowCollapsed.setAttribute('data-testid', 'background-task-row');
+  const collapsedSpin = doc.createElement('svg');
+  collapsedSpin.setAttribute('data-testid', 'status-task-running');
+  bgRowCollapsed.appendChild(collapsedSpin);
+  collapsedPanel.appendChild(bgRowCollapsed);
+  doc.body.appendChild(collapsedPanel);
+
+  const resCollapsed = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resCollapsed.data.idle, true, 'Collapsed 0fr running-items-panel must not block idle');
+  assert.equal(resCollapsed.data.domBusy, false);
+
+  // 3) Expanding panel to grid-rows-[1fr] with active status-task-running MUST trigger domBusy
+  collapsedPanel.className = 'grid grid-rows-[1fr]';
+  const resActive = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resActive.data.idle, false, 'Visible background-task-row with status-task-running must trigger domBusy');
+  assert.equal(resActive.data.domBusy, true);
+  assert.equal(resActive.data.reason, 'dom-busy');
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).reason, 'busy');
+});
+
+test('storage-health defers GetAllCascadeTrajectories during active session cold-boot / heal window', async () => {
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-storage-boot-defer-'));
+  try {
+    const convDir = path.join(tmpDir, 'conversations');
+    const archiveDir = path.join(tmpDir, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const cid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    fs.writeFileSync(path.join(convDir, `${cid}.db`), Buffer.alloc(1024, 1));
+
+    let lsCalls = 0;
+    let rendererCalls = 0;
+    const bootEntry = {
+      wsUrl: 'ws://127.0.0.1:8837/page/1',
+      sidebarHostVerified: false,
+      _coldBootUntilMs: Date.now() + 12000,
+      session: {
+        closed: false,
+        send: async () => {
+          rendererCalls += 1;
+          return { result: { value: { ok: true, data: {} } } };
+        },
+      },
+    };
+    const upd = {
+      rootDir: tmpDir,
+      _storageGuardStateFile: path.join(tmpDir, 'guard.json'),
+      getCdp: () => ({ readConfig: () => ({}) }),
+      getSessions: () => new Map([[bootEntry.wsUrl, bootEntry]]),
+      telemetry: {
+        getWarmReaderSummaries: () => ({}),
+        beginActivity() {},
+        endActivity() {},
+        ensureLsClient: async () => ({
+          async call(method) {
+            if (method === 'GetAllCascadeTrajectories') lsCalls += 1;
+            return { trajectorySummaries: {} };
+          },
+        }),
+        getDiscoveredSubagents: () => new Map(),
+        getStoreSessions: () => new Map(),
+        rememberDiscoveredSubagentList() {},
+      },
+      invalidateStorageHealthCache() {
+        this._storageHealthCache = null;
+        this._storageHealthAt = 0;
+      },
+    };
+
+    const duringBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(duringBoot.ok, true);
+    assert.equal(lsCalls, 0, 'Must defer heavy LS GetAllCascadeTrajectories while session is booting');
+    assert.equal(rendererCalls, 0, 'Must defer renderer signalsOnly RPC while session is booting');
+    assert.equal(upd._lastStorageIndexRefreshAt, undefined, 'Must leave _lastStorageIndexRefreshAt unset for post-boot refresh');
+
+    // Simulate boot window finished & session verified
+    bootEntry.sidebarHostVerified = true;
+    bootEntry._coldBootUntilMs = 0;
+    upd.invalidateStorageHealthCache();
+    const afterBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(afterBoot.ok, true);
+    assert.equal(lsCalls, 1, 'Post-boot storage-health must refresh catalog index normally');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

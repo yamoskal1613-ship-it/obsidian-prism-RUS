@@ -186,6 +186,13 @@ test('av-hygiene 2: externalized sensitive-path-rules.json & redact.mjs preserve
     'ghp_1234567890abcdef',
     'github_pat_1234567890abcdef',
     'Bearer abcdef1234567890',
+    'Bearer abc+def/ghi==:99',
+    'gsk_1234567890abcdef',
+    'hf_1234567890abcdef',
+    'pplx-1234567890abcdef',
+    'nvapi-1234567890abcdef',
+    'x-api-key: secret123456',
+    'x-goog-api-key=secret123456',
   ];
   for (const tok of sampleSecrets) {
     const out = sanitizeSecretText(`auth=${tok}`);
@@ -202,6 +209,15 @@ test('av-hygiene 2: externalized sensitive-path-rules.json & redact.mjs preserve
   assert.equal(redactedUrl.includes('k3'), false);
   assert.equal(redactedUrl.includes('z4'), false);
   assert.ok(redactedUrl.includes('https://***@example.com/ws?token=<REDACTED>'));
+
+  const proxyUrlText = 'proxy socks5://alice:s3cr3t@127.0.0.1:1080 socks4a://bob:p4ss@127.0.0.1:1081 http://carol:pw99@127.0.0.1:8080';
+  const redactedProxyUrl = sanitizeSecretText(proxyUrlText);
+  assert.equal(redactedProxyUrl.includes('s3cr3t'), false);
+  assert.equal(redactedProxyUrl.includes('p4ss'), false);
+  assert.equal(redactedProxyUrl.includes('pw99'), false);
+  assert.ok(redactedProxyUrl.includes('socks5://***@127.0.0.1:1080'));
+  assert.ok(redactedProxyUrl.includes('socks4a://***@127.0.0.1:1081'));
+  assert.ok(redactedProxyUrl.includes('http://***@127.0.0.1:8080'));
 });
 
 test('av-hygiene 3: tasklist CSV parser, Windows image probe, .daemon.pid token guard & stopExistingDaemon work cleanly', async () => {
@@ -546,6 +562,7 @@ test(
           '    return true;',
           '  }',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string uniPath = args[0];',
           '    string noArgsPath = args[1];',
           '    string ansiPath = args[2];',
@@ -634,6 +651,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -721,6 +739,7 @@ test(
           'using AgyClaudeStyle.Installer;',
           'class SelfDelProbe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string fakeSelf = args[0];',
           '    string installDir = args[1];',
           '    string sameTemp = args[2];',
@@ -757,6 +776,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
           path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
           probeCs,

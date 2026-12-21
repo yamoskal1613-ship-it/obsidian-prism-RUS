@@ -657,7 +657,9 @@ test('thought-client: scroll with dom-bus/IntersectionObserver performs 0 getBou
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8'), sb);
+  for (const f of ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8'), sb);
+  }
 
   const api = sb.window.__agPrismThought;
   try {
@@ -915,4 +917,196 @@ test('dom-bus & ui-runtime: runGuardedMut replays pre-existing host [role="dialo
     sb.__agPrism?.destroy?.();
     bus.dispose(env2.doc, env2.win);
   }
+});
+
+test('dom-bus: document.body + subtree:false accurately receives <div data-base-ui-portal> inserts in both shared-root and body-only modes with 0 characterData leak', () => {
+  const { html, body, doc, win, mos } = createEnv();
+  const bus = domBusMod.createInstance(doc, win);
+
+  // 1) Body-only mode (no subtree:true subscriber yet): slots[0] observes document.body directly with subtree:false
+  const bodyDirectHits = [];
+  const unBodyOnly = bus.subscribe('effort-slider-body', (recs) => bodyDirectHits.push(...recs), {
+    priority: 'normal',
+    target: body,
+    observeBody: true,
+    observeOptions: { childList: true, subtree: false },
+  });
+  const bodyOnlyMo = mos.find((m) => m.connected);
+  assert.ok(bodyOnlyMo, 'Body-only MO must connect');
+  assert.equal(bodyOnlyMo.target, body, 'When all non-ra subscribers target document.body, slots[0] must observe document.body directly');
+  assert.equal(bodyOnlyMo.opts.childList, true);
+  assert.equal(bodyOnlyMo.opts.subtree, false, 'Body-only slots[0] must keep subtree:false');
+  assert.equal(Boolean(bodyOnlyMo.opts.characterData), false, 'Body-only slots[0] must NOT enable characterData');
+
+  const portal1 = doc.createElement('div', { id: ':r1mi:', 'data-base-ui-portal': '' });
+  body.appendChild(portal1);
+  const rec1 = { type: 'childList', target: body, addedNodes: [portal1], removedNodes: [] };
+  bodyOnlyMo.emit([rec1]);
+  assert.deepEqual(bodyDirectHits, [rec1], 'Body-only subscriber must receive <div data-base-ui-portal> direct body insert');
+
+  // 2) Shared-root mode: add a global subtree:true subscriber (e.g. ui-runtime) on <html>
+  //    slots[0] upgrades to single shared <html> subtree:true MO without duplicate body MO,
+  //    and body subscriber STILL receives m.target === body while dropping deep child & <html> mutations!
+  bodyDirectHits.length = 0;
+  const globalHits = [];
+  const unGlobal = bus.subscribe('ui-runtime-root', (recs) => globalHits.push(...recs), {
+    priority: 'high',
+    observeOptions: { childList: true, subtree: true },
+  });
+  const activeAfterGlobal = mos.filter((m) => m.connected);
+  assert.equal(activeAfterGlobal.length, 1, 'Must share single root MO without spawning duplicate body MO');
+  const sharedRootMo = activeAfterGlobal[0];
+  assert.equal(sharedRootMo.target, html);
+  assert.equal(sharedRootMo.opts.subtree, true);
+  assert.equal(Boolean(sharedRootMo.opts.characterData), false, 'Must NOT broadcast characterData');
+
+  const portal2 = doc.createElement('div', { id: ':r2d1:', 'data-base-ui-portal': '' });
+  const deepChat = doc.createElement('div', { 'data-testid': 'planner-response-text' });
+  body.appendChild(portal2);
+  body.appendChild(deepChat);
+  const portalRec = { type: 'childList', target: body, addedNodes: [portal2], removedNodes: [] };
+  const deepRec = { type: 'childList', target: deepChat, addedNodes: [doc.createElement('p')], removedNodes: [] };
+  const htmlRec = { type: 'childList', target: html, addedNodes: [doc.createElement('style')], removedNodes: [] };
+
+  // Streaming active: normal-priority body direct-child subscriber still receives portal insert immediately (0 throttle loss)
+  bus.setStreaming(true);
+  sharedRootMo.emit([deepRec, htmlRec, portalRec]);
+  assert.equal(globalHits.length, 3, 'Global subtree subscriber sees all 3 mutations');
+  assert.deepEqual(bodyDirectHits, [portalRec], 'document.body + subtree:false subscriber must receive ONLY m.target === body portal insert');
+
+  // 3) observeBody:true without explicit target (ra=false, subtree:false) also matches document.body
+  const obsBodyFlagHits = [];
+  const unFlag = bus.subscribe('body-flag-sub', (recs) => obsBodyFlagHits.push(...recs), {
+    priority: 'normal',
+    observeBody: true,
+    observeOptions: { childList: true, subtree: false },
+  });
+  sharedRootMo.emit([deepRec, portalRec]);
+  assert.deepEqual(obsBodyFlagHits, [portalRec], 'observeBody:true with subtree:false must match m.target === body');
+
+  // 4) Unsubscribing global subtree leaves body subscribers cleanly observing document.body with subtree:false, and full unsubscribe disconnects all
+  unGlobal();
+  const activeBodyOnly = mos.filter((m) => m.connected);
+  assert.equal(activeBodyOnly.length, 1);
+  assert.equal(activeBodyOnly[0].target, body);
+  assert.equal(activeBodyOnly[0].opts.subtree, false);
+
+  unBodyOnly();
+  unFlag();
+  assert.equal(mos.filter((m) => m.connected).length, 0, 'All MOs must disconnect cleanly with 0 leaks');
+  bus.dispose(doc, win);
+});
+
+test('dom-bus P1-3: isEditorChildListTarget WeakMap pre-filter skips Lexical typing childList for normal/low subscribers while preserving high priority, controls, and cache invalidation', () => {
+  const { body, doc, win, mos } = createEnv();
+  const bus = domBusMod.createInstance(doc, win);
+
+  const composerBox = doc.createElement('div', { 'data-testid': 'agent-input-box' });
+  const editor = doc.createElement('div', { contenteditable: 'true', 'data-lexical-editor': 'true', role: 'textbox' });
+  const para = doc.createElement('p');
+  const span = doc.createElement('span');
+  const textNode = doc.createTextNode('hello');
+  span.appendChild(textNode);
+  para.appendChild(span);
+  editor.appendChild(para);
+  composerBox.appendChild(editor);
+  body.appendChild(composerBox);
+
+  // 1) Direct isEditorChildListTarget checks + WeakMap cache hit + reparent/attr invalidation
+  assert.equal(bus.isEditorChildListTarget(editor), true);
+  assert.equal(bus.isEditorChildListTarget(para), true);
+  assert.equal(bus.isEditorChildListTarget(span), true);
+  assert.equal(bus.isEditorChildListTarget(textNode), true);
+  assert.equal(bus.isEditorChildListTarget(composerBox), false);
+  assert.equal(bus.isEditorChildListTarget(body), false);
+
+  const innerBtn = doc.createElement('button');
+  const innerChip = doc.createElement('span', { contenteditable: 'false' });
+  editor.appendChild(innerBtn);
+  editor.appendChild(innerChip);
+  assert.equal(bus.isEditorChildListTarget(innerBtn), false, 'BUTTON inside editor must not be skipped');
+  assert.equal(bus.isEditorChildListTarget(innerChip), false, 'contenteditable="false" chip inside editor must not be skipped');
+
+  // Verify WeakMap cache avoids walking past para on 2nd call for span
+  let parentReads = 0;
+  const origParent = para.parentElement;
+  Object.defineProperty(para, 'parentElement', {
+    configurable: true,
+    get() { parentReads += 1; return origParent; },
+  });
+  assert.equal(bus.isEditorChildListTarget(span), true);
+  assert.equal(parentReads, 1, 'WeakMap hit for depth-2 span only validates para.parentElement === editor without deep walk');
+  Object.defineProperty(para, 'parentElement', { configurable: true, writable: true, value: origParent });
+
+  // Reparenting para out of editor must immediately invalidate WeakMap cache
+  const outsideDiv = doc.createElement('div');
+  body.appendChild(outsideDiv);
+  outsideDiv.appendChild(para);
+  assert.equal(bus.isEditorChildListTarget(para), false, 'Reparenting <p> out of editor must invalidate WeakMap cache');
+  assert.equal(bus.isEditorChildListTarget(span), false, 'Child of reparented <p> must also invalidate WeakMap cache');
+  editor.appendChild(para);
+  assert.equal(bus.isEditorChildListTarget(span), true);
+
+  // 2) dispatchMo subscriber isolation during Lexical keystrokes
+  const highHits = [];
+  const normalHits = [];
+  const lowHits = [];
+  const optInHits = [];
+  let normalFilterCalls = 0;
+  let lowFilterCalls = 0;
+
+  const uHigh = bus.subscribe('ui-runtime-root', (rs) => highHits.push(...rs), {
+    priority: 'high',
+    observeOptions: { childList: true, subtree: true },
+  });
+  const uNormal = bus.subscribe('host-i18n-dom', (rs) => normalHits.push(...rs), {
+    priority: 'normal',
+    filter: () => { normalFilterCalls += 1; return true; },
+    observeOptions: { childList: true, subtree: true },
+  });
+  const uLow = bus.subscribe('prompt-enhancer-dom', (rs) => lowHits.push(...rs), {
+    priority: 'low',
+    ignoreEditor: true,
+    filter: () => { lowFilterCalls += 1; return true; },
+    observeOptions: { childList: true, subtree: true },
+  });
+  const uOptIn = bus.subscribe('editor-aware-normal', (rs) => optInHits.push(...rs), {
+    priority: 'normal',
+    ignoreEditor: false,
+    observeOptions: { childList: true, subtree: true },
+  });
+
+  const rootMo = mos.find((m) => m.connected);
+  assert.ok(rootMo);
+
+  // Pure typing batch inside Lexical editor: normal/low skip BEFORE calling filter or handler
+  const typingRec1 = { type: 'childList', target: para, addedNodes: [doc.createElement('span')], removedNodes: [] };
+  const typingRec2 = { type: 'childList', target: editor, addedNodes: [doc.createElement('p')], removedNodes: [] };
+  rootMo.emit([typingRec1, typingRec2]);
+  assert.equal(highHits.length, 2, 'priority:high (ui-runtime-root) must still receive editor childList mutations');
+  assert.equal(optInHits.length, 2, 'ignoreEditor:false subscriber must still receive editor childList mutations');
+  assert.equal(normalHits.length, 0, 'priority:normal subscriber must skip pure editor typing childList');
+  assert.equal(lowHits.length, 0, 'priority:low / ignoreEditor:true subscriber must skip pure editor typing childList');
+  assert.equal(normalFilterCalls, 0, 'Pure editor typing batch must short-circuit BEFORE invoking normal filter');
+  assert.equal(lowFilterCalls, 0, 'Pure editor typing batch must short-circuit BEFORE invoking low filter');
+
+  // Mixed batch (typing + host dialog insert on body): normal/low receive ONLY the host dialog
+  highHits.length = 0; normalHits.length = 0; lowHits.length = 0; optInHits.length = 0;
+  const dlg = doc.createElement('div', { role: 'dialog' });
+  body.appendChild(dlg);
+  const dlgRec = { type: 'childList', target: body, addedNodes: [dlg], removedNodes: [] };
+  rootMo.emit([typingRec1, dlgRec]);
+  assert.equal(highHits.length, 2);
+  assert.deepEqual(normalHits, [dlgRec], 'Mixed batch must deliver only non-editor record to normal subscribers');
+  assert.deepEqual(lowHits, [dlgRec], 'Mixed batch must deliver only non-editor record to low subscribers');
+
+  // Control insertion inside editor (BUTTON or data-testid widget) is NOT skipped
+  normalHits.length = 0; lowHits.length = 0;
+  const ctlRec = { type: 'childList', target: editor, addedNodes: [doc.createElement('button')], removedNodes: [] };
+  rootMo.emit([ctlRec]);
+  assert.deepEqual(normalHits, [ctlRec], 'Button inserted inside editor must NOT be dropped');
+  assert.deepEqual(lowHits, [ctlRec]);
+
+  uHigh(); uNormal(); uLow(); uOptIn();
+  bus.dispose(doc, win);
 });

@@ -608,20 +608,20 @@ test('OmniServer /sandbox/ enforces strict opaque-origin CSP on .html/.htm and /
   assert.equal(cssRes.statusCode, 200);
   assert.equal(cssRes.text, 'body{margin:0}');
 
-  // Direct /sandbox/ access to .svg / .xhtml enforces strict default-src 'none' sandbox CSP
+  // Direct /sandbox/ access to .svg enforces strict default-src 'none' sandbox CSP, while .xhtml follows SANDBOX_HTML_CSP
   const strictDocCsp = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-  for (const assetName of ['vector.svg', 'doc.xhtml']) {
+  for (const [assetName, expectedCsp] of [['vector.svg', strictDocCsp], ['doc.xhtml', expectedSandboxCsp]]) {
     const assetRes = await httpGetRaw(initHtml.sandboxUrl.replace(/demo\.html$/, assetName));
     assert.equal(assetRes.statusCode, 200);
     assert.equal(
       assetRes.headers['content-security-policy'],
-      strictDocCsp,
+      expectedCsp,
       `/sandbox/ must enforce strict sandbox CSP on ${assetName}`
     );
   }
 
-  // /viewer accepts all 9 locales, migrates legacy yue -> zh-CN, and falls back invalid locales to zh-CN
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
+  // /viewer accepts all 8 locales, migrates legacy yue -> zh-CN, and falls back invalid locales to zh-CN
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de']) {
     const res = await httpGetRaw(`${info.baseUrl}/viewer?token=${info.token}&kind=mermaid&lang=${encodeURIComponent(lang)}`);
     assert.equal(res.statusCode, 200);
     assert.ok(res.text.includes(`<html lang="${lang}"`), `/viewer must preserve lang="${lang}"`);
@@ -710,4 +710,225 @@ test('OmniServer CORS hardening: zero wildcard *, reflects verified local Origin
   const evilOpt = await httpReq('OPTIONS', streamUrl, { Origin: 'https://evil.example.com' });
   assert.equal(evilOpt.statusCode, 403);
   assert.equal(evilOpt.headers['access-control-allow-origin'], undefined);
+});
+
+test('OmniServer openExternal replaces rundll32 with explorer.exe, encodes quotes/commas, and blocks unsafe protocols', async () => {
+  const serverSource = fs.readFileSync(
+    new URL('../vendor/omni-viewer/omni-server.mjs', import.meta.url),
+    'utf8'
+  );
+  assert.equal(/rundll32/i.test(serverSource), false, 'omni-server.mjs must have zero occurrences of rundll32');
+  assert.equal(
+    /FileProtocolHandler/i.test(serverSource),
+    false,
+    'omni-server.mjs must have zero occurrences of FileProtocolHandler'
+  );
+
+  const spawnCalls = [];
+  let unrefCount = 0;
+  let errorHandlerCount = 0;
+  const mockSpawn = (cmd, args, opts) => {
+    spawnCalls.push({ cmd, args, opts });
+    return {
+      on(ev, fn) {
+        if (ev === 'error' && typeof fn === 'function') errorHandlerCount += 1;
+      },
+      unref() {
+        unrefCount += 1;
+      },
+    };
+  };
+
+  const winServer = new OmniServer({
+    execHooks: { platform: 'win32', spawnExternal: mockSpawn },
+  });
+
+  // 1) HTTPS URL with comma and quotes -> explorer.exe with %2C and %22 encoding, no shell: true
+  const httpsRes = await winServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/a?q=1,2&x="test"',
+  });
+  assert.equal(httpsRes.ok, true);
+  assert.equal(httpsRes.kind, 'url');
+  assert.equal(spawnCalls.length, 1);
+  assert.equal(spawnCalls[0].cmd, 'explorer.exe');
+  assert.deepEqual(spawnCalls[0].args, ['https://example.com/a?q=1%2C2&x=%22test%22']);
+  assert.deepEqual(spawnCalls[0].opts, { detached: true, stdio: 'ignore', windowsHide: true });
+  assert.equal(Boolean(spawnCalls[0].opts.shell), false);
+  assert.equal(errorHandlerCount, 1);
+  assert.equal(unrefCount, 1);
+
+  // 2) mailto URL -> encodes comma -> %2C (and quotes -> %22)
+  const mailtoRes = await winServer.handleRpcAction('openExternal', {
+    target: 'mailto:user@example.com?subject=hi,there',
+  });
+  assert.equal(mailtoRes.ok, true);
+  assert.equal(mailtoRes.kind, 'url');
+  assert.equal(spawnCalls.length, 2);
+  assert.equal(spawnCalls[1].cmd, 'explorer.exe');
+  assert.deepEqual(spawnCalls[1].args, ['mailto:user@example.com?subject=hi%2Cthere']);
+  assert.deepEqual(spawnCalls[1].opts, { detached: true, stdio: 'ignore', windowsHide: true });
+  assert.equal(Boolean(spawnCalls[1].opts.shell), false);
+
+  const mailtoQuoteRes = await winServer.handleRpcAction('openExternal', {
+    target: 'mailto:user@example.com?subject="hi",there',
+  });
+  assert.equal(mailtoQuoteRes.ok, true);
+  assert.equal(spawnCalls.length, 3);
+  assert.deepEqual(spawnCalls[2].args, ['mailto:user@example.com?subject=%22hi%22%2Cthere']);
+
+  // 3) Unsafe protocols, control chars, and remote UNC -> blocked with 0 additional spawnExternal calls
+  const callsBeforeBlocked = spawnCalls.length;
+  const blockedTargets = [
+    'javascript:alert(1)',
+    'file:///C:/Windows/win.ini',
+    'ms-msdt:/id',
+    'https://example.com/a\x00b',
+    'https://example.com/a\r\nb',
+    'https://example.com/a\x1fb',
+    'https://example.com/a\x7fb',
+    '\\\\evil\\share\\a.txt',
+  ];
+  for (const target of blockedTargets) {
+    const res = await winServer.handleRpcAction('openExternal', { target });
+    assert.equal(res.ok, false, `Expected blocked ok=false for ${JSON.stringify(target)}`);
+    assert.equal(res.blocked, true, `Expected blocked=true for ${JSON.stringify(target)}`);
+  }
+  assert.equal(spawnCalls.length, callsBeforeBlocked, 'Blocked targets must trigger 0 spawnExternal calls');
+
+  // 4) darwin & linux platforms dispatch safely without shell
+  const darwinCalls = [];
+  const darwinServer = new OmniServer({
+    execHooks: {
+      platform: 'darwin',
+      spawnExternal: (cmd, args, opts) => {
+        darwinCalls.push({ cmd, args, opts });
+        return { on() {}, unref() {} };
+      },
+    },
+  });
+  const darwinRes = await darwinServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/docs?lang=en',
+  });
+  assert.equal(darwinRes.ok, true);
+  assert.equal(darwinCalls.length, 1);
+  assert.equal(darwinCalls[0].cmd, 'open');
+  assert.deepEqual(darwinCalls[0].args, ['--', 'https://example.com/docs?lang=en']);
+  assert.deepEqual(darwinCalls[0].opts, { detached: true, stdio: 'ignore' });
+
+  const linuxCalls = [];
+  const linuxServer = new OmniServer({
+    execHooks: {
+      platform: 'linux',
+      spawnExternal: (cmd, args, opts) => {
+        linuxCalls.push({ cmd, args, opts });
+        return { on() {}, unref() {} };
+      },
+    },
+  });
+  const linuxRes = await linuxServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/docs?lang=en',
+  });
+  assert.equal(linuxRes.ok, true);
+  assert.equal(linuxCalls.length, 1);
+  assert.equal(linuxCalls[0].cmd, 'xdg-open');
+  assert.deepEqual(linuxCalls[0].args, ['https://example.com/docs?lang=en']);
+  assert.deepEqual(linuxCalls[0].opts, { detached: true, stdio: 'ignore' });
+});
+
+test('Omni path security guards malformed file:// URIs, sensitive-path-rules.json (.gemini whitelist + trailing dots), and Windows 8.3 short paths', async (t) => {
+  const {
+    parseRawPathInput,
+    isWindowsShortNameSegment,
+    hasWindowsShortNameSegment,
+    resolveSafeFileRealPath,
+  } = await import('../vendor/omni-viewer/omni-path-security.mjs');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-omni-pathsec-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // 1) Valid file:// URI uses fileURLToPath cleanly; malformed percent-encoding never throws URIError
+  const safeFile = path.join(tmpDir, 'notes.md');
+  fs.writeFileSync(safeFile, '# hi\n', 'utf8');
+  const fileUri = process.platform === 'win32'
+    ? `file:///${safeFile.replace(/\\/g, '/')}#L2-L4`
+    : `file://${safeFile}#L2-L4`;
+  const parsedValid = parseRawPathInput(fileUri);
+  assert.equal(parsedValid.cleanPath, safeFile);
+  assert.equal(parsedValid.lineStart, 2);
+  assert.equal(parsedValid.lineEnd, 4);
+
+  for (const badUri of ['file:///C:/broken/%E0%A4%A', 'file:///tmp/%ZZbad#L3']) {
+    const parsedBad = parseRawPathInput(badUri);
+    assert.equal(parsedBad.cleanPath, '');
+    assert.equal(parsedBad.blockedUnc, false);
+  }
+
+  // 2) sensitive-path-rules.json alignment & .gemini strict subpath allowlist
+  const home = os.homedir();
+  const blockedPaths = [
+    path.join(tmpDir, 'notes.db'),
+    path.join(tmpDir, 'store.vscdb'),
+    path.join(tmpDir, 'cache.sqlite'),
+    path.join(tmpDir, 'cache.sqlite3'),
+    path.join(tmpDir, 'state.vscdb'),
+    path.join(tmpDir, 'config.json'),
+    path.join(tmpDir, 'llm-profiles.json'),
+    path.join(tmpDir, 'obsidian-prism-suggester.json'),
+    path.join(tmpDir, 'oauth_creds.json'),
+    path.join(tmpDir, 'transcript.jsonl'),
+    path.join(tmpDir, 'transcript_full.jsonl'),
+    path.join(tmpDir, 'transcript-session-1.jsonl'),
+    path.join(tmpDir, 'secrets.json.'),
+    path.join(tmpDir, 'config.json '),
+    path.join(home, '.ssh', 'id_rsa'),
+    path.join(home, '.aws', 'credentials'),
+    path.join(home, '.gnupg', 'secring.gpg'),
+    path.join(home, '.kube', 'config'),
+    path.join(home, '.azure', 'accessTokens.json'),
+    path.join(home, '.claude', 'settings.json'),
+    path.join(home, '.codex', 'auth.json'),
+    path.join(home, '.gemini', 'oauth_creds.json'),
+    path.join(home, '.gemini', 'antigravity', 'conversations', 'conv1.db'),
+    path.join(home, '.gemini', 'antigravity', 'conversations', 'meta.json'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'dlc', 'addon.js'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'wallpapers', 'bg.png'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'module-memory.json'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'project-partitions.json'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'backups', 'snapshots', 's.json'),
+  ];
+  for (const p of blockedPaths) {
+    assert.equal(isSensitiveFilePath(p), true, `Expected sensitive path to be blocked: ${p}`);
+  }
+
+  const allowedGeminiPaths = [
+    path.join(home, '.gemini', 'antigravity', 'brain', 'conv-1', 'task.md'),
+    path.join(home, '.gemini', 'antigravity', 'worktrees', 'feat-a', 'index.js'),
+    path.join(home, '.gemini', 'config', 'skills', 'demo-skill', 'SKILL.md'),
+    path.join(home, '.gemini', 'config', 'rules', 'custom-rule.md'),
+    path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'style.css'),
+  ];
+  for (const p of allowedGeminiPaths) {
+    assert.equal(isSensitiveFilePath(p), false, `Expected allowed .gemini subpath: ${p}`);
+  }
+
+  // 3) Windows 8.3 short name segment detection & 403 rejection in resolveSafeFileRealPath
+  assert.equal(isWindowsShortNameSegment('progra~1'), true);
+  assert.equal(isWindowsShortNameSegment('normal~file'), false);
+  assert.equal(hasWindowsShortNameSegment('C:\\Users\\ADMINI~1\\secrets.txt'), true);
+  assert.equal(hasWindowsShortNameSegment('C:\\Users\\Administrator\\notes.md'), false);
+
+  await assert.rejects(
+    () => resolveSafeFileRealPath('C:\\Users\\ADMINI~1\\notes.md'),
+    (err) => err?.statusCode === 403
+  );
+  const shortDir = path.join(tmpDir, 'SHORTD~1');
+  fs.mkdirSync(shortDir, { recursive: true });
+  const shortTarget = path.join(shortDir, 'doc.txt');
+  fs.writeFileSync(shortTarget, 'hi', 'utf8');
+  if (process.platform === 'win32') {
+    await assert.rejects(
+      () => resolveSafeFileRealPath(shortTarget),
+      (err) => err?.statusCode === 403
+    );
+  }
 });

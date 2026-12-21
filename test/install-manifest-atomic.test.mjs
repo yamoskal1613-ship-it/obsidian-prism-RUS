@@ -23,7 +23,7 @@ import {
   applyManifestAtomicUpgrade,
 } from '../src/platform/install-manifest.cjs';
 import { copyUpdatedRuntimeFromRepo, syncPluginDirWithManifest } from '../src/platform/repo-sync.cjs';
-import { collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
+import { assembleInstallerPayload, collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
 import { buildLinuxPortable, parseTarEntries, ARCHIVE_ROOT_PREFIX } from '../scripts/build-linux.mjs';
 import { buildInstaller } from '../scripts/build-installer.mjs';
 
@@ -384,6 +384,7 @@ test('applyManifestAtomicUpgrade blocks path traversal (../evil) and refuses del
 test('Cross-platform sync parity: assets/screenshots excluded, remove.js aligns PURGE_DATA_FILES, user custom.css/wallpapers preserved on default uninstall, and packages include install-manifest.json', async () => {
   // 1) remove.js PURGE_EXACT_FILES aligns 100% with SSOT PURGE_DATA_FILES (including obsidian-prism-storage-guard-state.json)
   assert.ok(PURGE_DATA_FILES.includes('obsidian-prism-storage-guard-state.json'));
+  assert.ok(PURGE_DATA_FILES.includes('obsidian-prism-drafts.json'));
   assert.deepEqual([...removeMod.PURGE_EXACT_FILES].sort(), [...PURGE_DATA_FILES].sort());
 
   // 2) build-common & build-linux exclude assets/screenshots and include install-manifest.json
@@ -798,8 +799,15 @@ test('DEFAULT_OBSOLETE_PATHS covers retired dead files safely and copyDirRecursi
     'vendor/wallpaper/studio-ui/index.html',
     'vendor/wallpaper/studio-ui/studio.css',
     'vendor/wallpaper/studio-ui/studio.js',
-    'vendor/wallpaper/wallpaper-hud.js',
-    'vendor/wallpaper/wallpaper-procedural.js',
+    'vendor/wallpaper/studio-ui/studio-api.js',
+    'vendor/wallpaper/studio-ui/studio-app.js',
+    'vendor/wallpaper/studio-ui/studio-components.css',
+    'vendor/wallpaper/studio-ui/studio-gallery.js',
+    'vendor/wallpaper/studio-ui/studio-i18n.js',
+    'vendor/wallpaper/studio-ui/studio-layout.css',
+    'vendor/wallpaper/studio-ui/studio-pad.js',
+    'vendor/wallpaper/studio-ui/studio-state.js',
+    'vendor/wallpaper/studio-ui/studio-tokens.css',
     'tools/patch-asar.cjs',
     'src/channels/inject-runtime-channels.cjs',
   ];
@@ -816,6 +824,8 @@ test('DEFAULT_OBSOLETE_PATHS covers retired dead files safely and copyDirRecursi
     'vendor/wallpaper/wallpaper-client.js',
     'vendor/wallpaper/wallpaper-service.mjs',
     'vendor/wallpaper/wallpaper-settings-ui.js',
+    'vendor/wallpaper/wallpaper-hud.js',
+    'vendor/wallpaper/wallpaper-procedural.js',
   ]) {
     assert.equal(DEFAULT_OBSOLETE_PATHS.includes(activeFile), false, `Active runtime file must not be in DEFAULT_OBSOLETE_PATHS: ${activeFile}`);
   }
@@ -1058,4 +1068,63 @@ test('GAP-2: workbench/app.js, README.en.md, CHANGELOG.md are managed in sync ma
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+
+test('Prepared runtime and native source at the same relative path verify against their own manifests', t => {
+  const root = mkTmp('prism-manifest-roots-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rel = 'src/runtime/shared.js';
+  const runtime = Buffer.from('run();');
+  const source = Buffer.from('// original source\nrun();\n');
+  const items = assembleInstallerPayload('1.1.0', [{ name: rel, data: runtime }], [
+    { name: `native-plugin/${rel}`, data: source },
+  ]);
+  for (const [scope, prefix, expected, wrong] of [
+    ['install', '', runtime, source],
+    ['plugin', 'native-plugin/', source, runtime],
+  ]) {
+    const manifest = JSON.parse(items.find(e => e.name === prefix + INSTALL_MANIFEST_FILENAME).data);
+    const targetDir = path.join(root, scope);
+    const apply = data => applyManifestAtomicUpgrade({ targetDir, scope, manifest, stagedFiles: { [rel]: data } });
+    apply(expected);
+    assert.deepEqual(fs.readFileSync(path.join(targetDir, rel)), expected);
+    assert.throws(() => apply(wrong), /SHA256_MISMATCH/);
+    assert.deepEqual(fs.readFileSync(path.join(targetDir, rel)), expected);
+  }
+});
+
+test('staged files accept equivalent Map, array and object inputs', () => {
+  const dir = mkTmp('prism-staged-inputs-');
+  try {
+    const entries = [{ path: 'sample.js', data: 'new' }];
+    const manifest = buildInstallManifest({ entries });
+    const inputs = [new Map([['sample.js', 'new']]), entries, { 'sample.js': 'new' }];
+    for (let i = 0; i < inputs.length; i++) {
+      const targetDir = path.join(dir, String(i));
+      applyManifestAtomicUpgrade({ targetDir, stagedFiles: inputs[i], manifest });
+      assert.equal(fs.readFileSync(path.join(targetDir, 'sample.js'), 'utf8'), 'new');
+    }
+    assert.throws(() => applyManifestAtomicUpgrade({ targetDir: path.join(dir, 'invalid'), stagedFiles: [null], manifest }), /Invalid staged file entry/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('#448 same-SHA repair restores mixed files, publishes version last and rejects incomplete sources', t => {
+  const root = mkTmp('prism-repair-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dest = path.join(root, 'dest');
+  const files = ['package.json', 'plugin.json', 'ui-runtime.js', 'style.css', 'cdp.js'];
+  for (const file of files) fs.writeFileSync(path.join(root, file), file.endsWith('.json') ? '{}' : '/* new */');
+  const order = [];
+  const sync = () => copyUpdatedRuntimeFromRepo(root, dest, files, {
+    verifyRuntime: true, onlyIfChanged: true, _testHooks: { beforeCommitFile: file => order.push(file) },
+  });
+  assert.equal(sync(), files.length);
+  assert.deepEqual(order.slice(-2), ['plugin.json', 'package.json']);
+  assert.equal(sync(), 0);
+  fs.writeFileSync(path.join(dest, 'ui-runtime.js'), 'old');
+  assert.equal(sync(), files.length);
+  assert.equal(fs.readFileSync(path.join(dest, 'ui-runtime.js'), 'utf8'), '/* new */');
+  fs.unlinkSync(path.join(root, 'style.css'));
+  assert.throws(sync, /Incomplete runtime/);
 });

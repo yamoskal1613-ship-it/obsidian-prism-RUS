@@ -566,21 +566,21 @@ test('AntigravityClient: 120s Probe proxy reuse (15m OS recheck), iterative byte
     try {
       const srv1 = await client.discover();
       assert.equal(srv1.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 1);
+      assert.equal(osDiscoverCalls, 0);
       assert.equal(probeCalls, 1);
 
-      // +130s (>120s cacheTtl, <15m OS recheck): Probe reuse only, 0 OS scans
+      // +130s (>120s cacheTtl): Probe reuse only, 0 OS scans
       fakeNow += 130000;
       const srv2 = await client.discover();
       assert.equal(srv2.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 1, 'TTL refresh within 15m must reuse renderer-proxy via Probe only');
+      assert.equal(osDiscoverCalls, 0, 'TTL refresh must reuse renderer-proxy via Probe with 0 OS scans');
       assert.equal(probeCalls, 2);
 
-      // +15m (>=900s): triggers OS recheck cleanly
+      // +15m (>=900s): remains renderer-proxy only with 0 OS scans
       fakeNow += 900000;
       const srv3 = await client.discover();
       assert.equal(srv3.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 2, '15m OS recheck boundary must scan processes once');
+      assert.equal(osDiscoverCalls, 0, 'Pure renderer-proxy mode never scans OS processes');
       assert.equal(probeCalls, 3);
 
       // 0e7ceaf freshContext & estimatedAfterCompaction fast-refresh must remain intact
@@ -602,7 +602,7 @@ test('AntigravityClient: 120s Probe proxy reuse (15m OS recheck), iterative byte
       oversizeToggle = true;
       await assert.rejects(() => client.call('GetCascadeTrajectory', { cascadeId: CID_A, force: true }), /超过采集上限/);
       assert.equal(client.server?.mode, 'renderer-proxy', 'PROXY_PAYLOAD_LIMIT must not invalidate healthy renderer-proxy');
-      assert.equal(osDiscoverCalls, 2, 'Non-transport payload cap error must not trigger OS rescan');
+      assert.equal(osDiscoverCalls, 0, 'Non-transport payload cap error must not trigger OS rescan');
     } finally {
       client.dispose();
     }
@@ -737,4 +737,339 @@ test('Redteam P2-3 & P2-4: releaseIdleTelemetry/flushUsageDiskCache flushGen TOC
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('B10-12: renderer-rpc-adapter preflight skips redundant idle GetCascadeTrajectory while staying live on step growth or running state', async () => {
+  const CID_B = '22222222-2222-4222-8222-222222222222';
+  let trajFetchCalls = 0;
+  let liveState = {
+    [CID_A]: { status: 1, stepCount: 10, cwu: { estimatedTokensUsed: 12000, maxContextTokens: 512000 } },
+    [CID_B]: { status: 1, stepCount: 4, cwu: { estimatedTokensUsed: 4000, maxContextTokens: 512000 } },
+  };
+  let summaries = {
+    [CID_A]: { stepCount: 10, status: 'CASCADE_RUN_STATUS_IDLE', lastModifiedTime: { seconds: '1795215000', nanos: 0 } },
+    [CID_B]: { stepCount: 4, status: 'CASCADE_RUN_STATUS_IDLE', lastModifiedTime: { seconds: '1795215010', nanos: 0 } },
+  };
+  const lsObj = {
+    getUserStatus: async () => ({}),
+    getCascadeTrajectory: async ({ cascadeId }) => {
+      trajFetchCalls += 1;
+      const cur = liveState[cascadeId];
+      return {
+        status: cur.status === 2 ? 'CASCADE_RUN_STATUS_RUNNING' : 'CASCADE_RUN_STATUS_IDLE',
+        numTotalSteps: cur.stepCount,
+        numTotalGeneratorMetadata: 1,
+        contextWindowUsage: cur.cwu,
+        trajectory: {
+          cascadeId,
+          steps: Array.from({ length: cur.stepCount }, (_, idx) => ({
+            type: 2,
+            status: 3,
+            metadata: { completedAt: { seconds: String(1795215000 + idx), nanos: 0 } },
+          })),
+          generatorMetadata: [{ stepIndices: [0], chatModel: { model: 1, usage: { inputTokens: '1200', outputTokens: '300' } } }],
+        },
+      };
+    },
+  };
+  const agentMgr = {
+    peek: (cid) => ({
+      getState: () => {
+        const s = liveState[cid];
+        return s ? { status: s.status, contextWindowUsage: s.cwu, trajectorySlice: { totalStepsLength: s.stepCount } } : null;
+      },
+    }),
+    getAgentStates: () => new Map(),
+  };
+  const reduxStore = { getState: () => ({ trajectorySummaries: { summaries } }) };
+  const rootFiber = {
+    memoizedProps: { value: lsObj },
+    child: { memoizedProps: { value: agentMgr, store: reduxStore }, child: null, sibling: null },
+    sibling: null,
+  };
+  const rootEl = { __reactContainer$test: rootFiber };
+  const doc = {
+    title: 'Antigravity',
+    documentElement: { getAttribute: () => 'local' },
+    body: rootEl,
+    getElementById: (id) => (id === 'root' ? rootEl : null),
+    querySelectorAll: (sel) => (String(sel).includes('new-conversation-button') || String(sel).includes('conversation-view') ? [rootEl] : []),
+    querySelector: () => rootEl,
+  };
+  const sandbox = { globalThis: {}, document: doc, location: { href: 'file:///C:/repo' }, Set, Map, WeakRef, Date, Object, Array, Number, String, Boolean };
+  sandbox.globalThis = sandbox;
+  const runRpc = (method, body) => vm.runInNewContext(buildRendererRpcExpression(method, body), sandbox);
+
+  // 1) Initial fetch hits LS once and establishes pre-flight baseline
+  const r1 = await runRpc('GetCascadeTrajectory', { cascadeId: CID_A });
+  assert.equal(r1.ok, true);
+  assert.equal(trajFetchCalls, 1);
+  assert.equal(r1.data.unchanged, undefined);
+
+  // 2) Cold caller without lastStepCount/lastStepSig must NOT get body-less unchanged:true
+  const rCold = await runRpc('GetCascadeTrajectory', { cascadeId: CID_A });
+  assert.equal(rCold.ok, true);
+  assert.equal(rCold.data.unchanged, undefined);
+  assert.equal(rCold.data.trajectory.steps.length, 10);
+  assert.equal(trajFetchCalls, 2);
+
+  // 2b) Settled poll WITH caller lastStepCount + lastStepSig hits 0ms pre-flight -> 0 LS fetches
+  const r2 = await runRpc('GetCascadeTrajectory', {
+    cascadeId: CID_A,
+    lastStepCount: r1.data.numTotalSteps,
+    lastStepSig: r1.data.lastStepSig,
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.data.unchanged, true);
+  assert.equal(r2.data.numTotalSteps, 10);
+  assert.equal(trajFetchCalls, 2, 'Idle unchanged poll with explicit baseline must issue 0 getCascadeTrajectory RPCs');
+
+  // 2c) force:true bypasses pre-flight even when baseline matches
+  const rForce = await runRpc('GetCascadeTrajectory', {
+    cascadeId: CID_A,
+    lastStepCount: r1.data.numTotalSteps,
+    lastStepSig: r1.data.lastStepSig,
+    force: true,
+  });
+  assert.equal(rForce.ok, true);
+  assert.equal(rForce.data.unchanged, undefined);
+  assert.equal(trajFetchCalls, 3);
+
+  // 3) Switching to another cascadeId (CID_B) does not collide with CID_A baseline
+  const rB = await runRpc('GetCascadeTrajectory', { cascadeId: CID_B });
+  assert.equal(rB.ok, true);
+  assert.equal(rB.data.unchanged, undefined);
+  assert.equal(trajFetchCalls, 4);
+
+  // 4) Step count growth in CID_A invalidates pre-flight baseline immediately
+  liveState[CID_A].stepCount = 11;
+  summaries[CID_A].stepCount = 11;
+  const r3 = await runRpc('GetCascadeTrajectory', { cascadeId: CID_A, lastStepCount: 10, lastStepSig: r1.data.lastStepSig });
+  assert.equal(r3.ok, true);
+  assert.equal(r3.data.unchanged, undefined);
+  assert.equal(r3.data.numTotalSteps, 11);
+  assert.equal(trajFetchCalls, 5);
+
+  // 5) Active running status (status === 2) must fetch normally instead of skipping
+  liveState[CID_A].status = 2;
+  summaries[CID_A].status = 'CASCADE_RUN_STATUS_RUNNING';
+  const rRun = await runRpc('GetCascadeTrajectory', { cascadeId: CID_A });
+  assert.equal(rRun.ok, true);
+  assert.equal(rRun.data.unchanged, undefined);
+  assert.equal(trajFetchCalls, 6, 'Running conversation must always fetch live updates');
+});
+
+test('B10-12: >8MB oversize proxy trajectory caches lightweight MetricsStore snapshot, local scope uses PeekContextState TTL & tasklist combines into 1 spawn', async () => {
+  const { MetricsStore } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const { createScopedRendererClient, invokeRendererLsRpc } = await import('../src/daemon/telemetry-scope.mjs');
+  const { getCombinedMemoryStatsAsync } = await import('../sidecars/daemon/archive-process-gate.mjs');
+
+  // 1) >8MB trajectory via MetricsStore: client does not store raw >8MB object, store extracts KB metrics & subsequent poll returns cached metrics
+  let fakeNow = 200000;
+  let trajRpcCalls = 0;
+  let peekRpcCalls = 0;
+  const bigStr = 'x'.repeat(240000);
+  const oversizeTraj = {
+    status: 'CASCADE_RUN_STATUS_IDLE',
+    numTotalSteps: 40,
+    numTotalGeneratorMetadata: 40,
+    lastStepSig: 'idle-sig-oversize',
+    trajectory: {
+      cascadeId: CID_A,
+      steps: Array.from({ length: 40 }, () => ({ type: 'CORTEX_STEP_TYPE_USER_INPUT', metadata: { createdAt: '2026-12-08T00:00:00Z' }, bigBlob: bigStr })),
+      generatorMetadata: [{ stepIndices: [0], chatModel: { model: 1, modelDisplayName: 'Gemini 4 Carbon', usage: { inputTokens: '5000', outputTokens: '800', cacheReadTokens: '4000' } } }],
+    },
+  };
+  const client = new AntigravityClient({
+    now: () => fakeNow,
+    rendererRpc: async (method) => {
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetUserStatus') return { userStatus: { email: 'local@example.com' } };
+      if (method === 'RetrieveUserQuotaSummary') return { response: { groups: [] } };
+      if (method === 'PeekContextState') { peekRpcCalls += 1; return { status: 'CASCADE_RUN_STATUS_IDLE', stepCount: 40 }; }
+      if (method === 'GetCascadeTrajectory') { trajRpcCalls += 1; return oversizeTraj; }
+      return {};
+    },
+  });
+  client._discoverySlot('local').server = { port: 0, csrf: '', pid: 1, mode: 'renderer-proxy', scopeKey: 'local' };
+  client.discover = async () => ({ port: 0, csrf: '', pid: 1, mode: 'renderer-proxy', scopeKey: 'local' });
+
+  const store = new MetricsStore(client, {
+    background: null,
+    transcripts: null,
+    history: { load: async () => null, save: async () => {} },
+  });
+  const origDateNow = Date.now;
+  Date.now = () => fakeNow;
+  try {
+    const m1 = await store.session(CID_A);
+    assert.equal(trajRpcCalls, 1);
+    assert.equal(m1.tokens.totalTokens, 9800);
+    const cachedStub = client._proxyTrajCache.get(`local::${CID_A}`);
+    assert.equal(cachedStub.oversize, true, 'Client cache must store metadata stub instead of >8MB raw object');
+    assert.equal(cachedStub.data, undefined);
+
+    // Within 10s settled proxy TTL (past 4.5s), store.session returns cached entry.data with 0 extra RPCs
+    fakeNow += 6000;
+    const m2 = await store.session(CID_A);
+    assert.equal(m2.tokens.totalTokens, 9800);
+    assert.equal(trajRpcCalls, 1, '6s settled proxy poll must reuse store metrics without RPC');
+
+    // Past 10s store TTL (within 20s client proxy TTL), PeekContextState runs and oversize stub avoids GetCascadeTrajectory
+    fakeNow += 5000;
+    const m3 = await store.session(CID_A);
+    assert.equal(m3.tokens.totalTokens, 9800);
+    assert.equal(peekRpcCalls, 1);
+    assert.equal(trajRpcCalls, 1, 'Oversize stub + PeekContextState must reuse store metrics without refetching >8MB trajectory');
+
+    // Cold/aggregation caller passing requireFull:true must NOT short-circuit on oversize stub without body
+    const fullForUsage = await client.trajectory(CID_A, { requireFull: true });
+    assert.equal(Array.isArray(fullForUsage?.trajectory?.steps), true);
+    assert.equal(trajRpcCalls, 2, 'requireFull caller must receive full trajectory body past oversize stub');
+  } finally {
+    Date.now = origDateNow;
+    client.dispose();
+  }
+
+  // 2) Local scoped client (metricsStore: true) caches settled trajectories & GetAllCascadeTrajectories verifies local scope
+  let scopedCalls = 0;
+  const localEntry = {
+    pageId: 'p-local',
+    sidebarDocument: 1,
+    _usageScopeVerified: false,
+    session: {
+      closed: false,
+      evaluate: async (expr) => {
+        if (expr.includes('"GetAllCascadeTrajectories"')) {
+          return { ok: true, data: { scopeHint: 'local', trajectorySummaries: { [CID_A]: { summary: 'Local', workspaces: [{ workspaceFolderAbsoluteUri: 'file:///C:/repo' }] } } } };
+        }
+        if (expr.includes('"GetCascadeTrajectory"')) {
+          scopedCalls += 1;
+          return { ok: true, data: { status: 'CASCADE_RUN_STATUS_IDLE', numTotalSteps: 20, trajectory: { steps: [], generatorMetadata: [] } } };
+        }
+        return { ok: true, data: {} };
+      },
+    },
+  };
+  const telMock = {
+    _scopedTrajCache: new Map(),
+    _scopedTrajInFlight: new Map(),
+    _quotaForceRefreshGuard: { prepare: (b) => ({ action: 'proceed', body: b }), recordSuccess: () => Date.now() },
+    getRendererRpcCandidates: () => [localEntry],
+    invokeRendererLsRpc: (m, b, o) => invokeRendererLsRpc(telMock, m, b, o),
+  };
+  await telMock.invokeRendererLsRpc('GetAllCascadeTrajectories', {}, { preferredEntry: localEntry, scopeKey: 'local' });
+  assert.equal(localEntry._usageScopeVerified, true, 'Local GetAllCascadeTrajectories must mark entry._usageScopeVerified = true');
+  const scopedClient = createScopedRendererClient(telMock, localEntry, 'local', { strictEntry: true, metricsStore: true });
+  await scopedClient.trajectory(CID_A);
+  await scopedClient.trajectory(CID_A);
+  assert.equal(scopedCalls, 1, 'Local metricsStore scoped client must reuse cached trajectory instead of bypassing cache');
+
+  // 3) Combined Windows tasklist probe executes 1 subprocess for both LS & Agy family stats
+  let execCalls = 0;
+  const csvSample = Buffer.from('"language_server_windows_x64.exe","101","Console","1","1,048,576 K"\r\n"Antigravity.exe","202","Console","1","524,288 K"\r\n', 'utf8');
+  const combined = await getCombinedMemoryStatsAsync({
+    platform: 'win32',
+    execAsync: async () => { execCalls += 1; return csvSample; },
+  });
+  assert.equal(execCalls, 1, 'getCombinedMemoryStatsAsync must spawn tasklist.exe only once');
+  assert.equal(combined.ls.totalMb, 1024);
+  assert.equal(combined.agyFamily.totalMb, 1536);
+});
+
+test('Daemon boot/main anti-ping-pong signatures and >50MB / >1200ms heavy trajectory circuit breaker', async (t) => {
+  const { isObsidianPrismDaemonCommandLine } = await import('../src/daemon/pid-lock.mjs');
+  const {
+    createScopedRendererClient,
+    invokeRendererLsRpc,
+    HEAVY_TRAJECTORY_DB_BYTES,
+    HEAVY_TRAJECTORY_RPC_MS,
+  } = await import('../src/daemon/telemetry-scope.mjs');
+  const { fetchUsageRollupBatch } = await import('../src/daemon/telemetry-service.mjs');
+
+  // 1) Command-line recognizer accepts relative boot.mjs, main.mjs, and ../daemon/main.mjs
+  assert.equal(isObsidianPrismDaemonCommandLine('"C:\\Program Files\\nodejs\\node.exe" boot.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --import=file:///x/sidecar_sdk/register_loader.js boot.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --import=file:///x/sidecar_sdk/register_loader.js ../daemon/main.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --type=renderer boot.mjs'), false);
+
+  // 2) >50MB .db size (via lstatSync or dbSize) immediately trips heavy circuit and uses PeekContextState without GetCascadeTrajectory
+  const tmpDir = mkTempDir('prism-heavy-traj-');
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const heavyCid = '22222222-2222-4222-8222-222222222222';
+  const slowCid = '33333333-3333-4333-8333-333333333333';
+  const logs = [];
+  const rpcCounts = { getTraj: 0, peek: 0 };
+  const entry = {
+    pageId: 'p-heavy',
+    sidebarDocument: 1,
+    _usageScopeVerified: true,
+    session: { closed: false },
+  };
+
+  let fakeNow = 10_000;
+  const origNow = Date.now;
+  Date.now = () => fakeNow;
+  t.after(() => { Date.now = origNow; });
+
+  const telMock = {
+    _rootDir: ROOT,
+    _conversationsDir: tmpDir,
+    _scopedTrajCache: new Map(),
+    _scopedTrajInFlight: new Map(),
+    _backendSummariesCache: new Map(),
+    _usageDiskCache: new Map(),
+    _quotaForceRefreshGuard: { prepare: (b) => ({ action: 'proceed', body: b }), recordSuccess: () => fakeNow },
+    log: (m) => logs.push(m),
+    _getSessions: () => new Map(),
+    getUsageDiskCache: () => new Map(),
+    getRendererRpcCandidates: () => [entry],
+    discoverLocalAppConversations: async () => ({ conversations: [] }),
+    invokeRendererLsRpc: async (method, body) => {
+      if (method === 'GetCascadeTrajectory') {
+        rpcCounts.getTraj += 1;
+        if (body?.cascadeId === slowCid) fakeNow += HEAVY_TRAJECTORY_RPC_MS + 250;
+        return { status: 'CASCADE_RUN_STATUS_IDLE', numTotalSteps: 42, trajectory: { cascadeId: body?.cascadeId, steps: [], generatorMetadata: [] } };
+      }
+      if (method === 'PeekContextState') {
+        rpcCounts.peek += 1;
+        return { status: 'CASCADE_RUN_STATUS_IDLE', stepCount: 99, contextWindowUsage: { estimatedTokensUsed: 12000 } };
+      }
+      if (method === 'GetAllCascadeTrajectories') {
+        return { trajectorySummaries: {} };
+      }
+      return {};
+    },
+  };
+
+  const client = createScopedRendererClient(telMock, entry, 'local', { strictEntry: true });
+  telMock.ensureLsClient = async () => client;
+
+  // Case A: >50MB dbSize bypasses GetCascadeTrajectory on very first call
+  const heavyRes = await client.trajectory(heavyCid, { dbSize: HEAVY_TRAJECTORY_DB_BYTES + 1024 });
+  assert.equal(heavyRes.heavyCircuitOpen, true);
+  assert.equal(heavyRes.numTotalSteps, 99);
+  assert.equal(rpcCounts.getTraj, 0, 'Heavy >50MB trajectory must never call GetCascadeTrajectory');
+  assert.equal(rpcCounts.peek, 1, 'Heavy trajectory must fallback to lightweight PeekContextState');
+
+  // Case B: RPC latency >1200ms trips circuit so subsequent force call skips GetCascadeTrajectory
+  await client.trajectory(slowCid, { dbSize: 1024 });
+  assert.equal(rpcCounts.getTraj, 1);
+  assert.equal(telMock._heavyTrajectoryIds.has(slowCid), true);
+  const slowSecond = await client.trajectory(slowCid, { force: true });
+  assert.equal(slowSecond.heavyCircuitOpen, true);
+  assert.equal(rpcCounts.getTraj, 1, 'Subsequent force call after >1200ms trip must skip GetCascadeTrajectory');
+  assert.equal(rpcCounts.peek, 2);
+
+  // Case C: fetchUsageRollupBatch skips GetCascadeTrajectory when heavy circuit is open
+  const rollup = await fetchUsageRollupBatch(
+    telMock,
+    [{ id: heavyCid, stepCount: 99, dbSize: HEAVY_TRAJECTORY_DB_BYTES + 1024 }],
+    { entry, scopeKey: 'local' }
+  );
+  assert.equal(rollup.ok, true);
+  assert.equal(rollup.records.length, 1);
+  assert.equal(rollup.records[0].heavyCircuitOpen, true);
+  assert.equal(rpcCounts.getTraj, 1, 'fetchUsageRollupBatch must also bypass GetCascadeTrajectory for heavy conversations');
+  assert.ok(logs.some((l) => l.includes('Heavy trajectory circuit opened')));
 });

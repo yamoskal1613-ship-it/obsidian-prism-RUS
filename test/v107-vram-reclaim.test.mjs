@@ -646,7 +646,8 @@ test('A1 conv-aura: document.hidden true->false releases & restores backing stor
   assert.equal(glowDraws, drawsHidden + 1, 'Must immediately paint first frame on visibility restore');
   assert.ok(env.timers.size + env.rafs.size >= 1, 'Running aura must resume frame scheduler (VSync rAF or timer) on restore');
 
-  // Settled 0fps idle aura: hide -> 0x0, show -> restores backing store, draws 1 static snapshot, and returns to 0fps sleep
+  // Settled 0fps idle aura (performance mode): hide -> 0x0, show -> restores backing store, draws 1 static snapshot, and returns to 0fps sleep
+  fakeDoc.documentElement.setAttribute('data-ag-cs-perf-mode', 'performance');
   running = false;
   stopBtn.isConnected = false;
   env.now += 2000;
@@ -763,8 +764,9 @@ test('A1 prism-rim-canvas: hidden immediate 0x0 shrink, visible idle timeout shr
   const box2 = makeBox({ left: 900, top: 600, right: 1200, bottom: 680, width: 300, height: 80 });
   const boxes = [box1, box2];
 
+  let winBlur = false;
   const html = {
-    getAttribute: (k) => (k === 'data-ag-cs-motion' ? 'standard' : k === 'data-ag-cs-ambient' ? '1' : null),
+    getAttribute: (k) => (k === 'data-ag-cs-motion' ? 'standard' : k === 'data-ag-cs-ambient' ? '1' : k === 'data-ag-cs-win-blur' ? (winBlur ? '1' : null) : null),
     addEventListener: (t, fn) => rootBus.add(t, fn),
     removeEventListener: (t, fn) => rootBus.remove(t, fn),
   };
@@ -832,7 +834,7 @@ test('A1 prism-rim-canvas: hidden immediate 0x0 shrink, visible idle timeout shr
   assert.equal(cv1.width, 302, 'box1 clears immediately but waits for idle delay before shrinking');
   assert.equal(env.timers.size, 1, 'Idle shrink timer must be armed for cleared box1');
   const [{ ms: idleDelay }] = [...env.timers.values()];
-  assert.ok(idleDelay >= 1500 && idleDelay <= 2000, `Idle shrink delay must be in 1500..2000ms, got ${idleDelay}`);
+  assert.equal(idleDelay, 15000, `Warm-texture idle shrink delay must be 15000ms, got ${idleDelay}`);
 
   // 3) Advance past idle delay: ONLY idle box1 shrinks to 0x0; active box2 stays lit & non-zero!
   env.advanceTimers(idleDelay + 50);
@@ -891,6 +893,17 @@ test('A1 prism-rim-canvas: hidden immediate 0x0 shrink, visible idle timeout shr
   assert.equal(cv1.width, 302);
   assert.equal(cv1.height, 82);
   assert.equal(strokeCalls, strokesBeforeVisRestore + 1);
+
+  // 6b) win-blur immediately reclaims VRAM to 0x0 (without waiting 15000ms idle timer), and recovers on focus
+  winBlur = true;
+  ctl.pauseForOverlay();
+  assert.equal(cv1.width, 0, 'win-blur must immediately shrink active rim canvas to 0x0');
+  assert.equal(cv1.height, 0);
+  assert.equal(env.timers.size, 0, 'win-blur immediate shrink must leave 0 idle timers');
+  winBlur = false;
+  ctl.onPointerMove({ clientX: 215, clientY: 145 });
+  env.flushRafs(20);
+  assert.equal(cv1.width, 302, 'Returning from win-blur restores rim canvas seamlessly');
 
   // 7) Teardown clears pending idle timer, rAF, and document listeners with zero leaks
   ctl.onPointerMove({ clientX: 5000, clientY: 5000 }); // move far away (> maxRange=280) -> arms idle timer

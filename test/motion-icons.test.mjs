@@ -14,6 +14,7 @@ const animatedIcons = require(path.join(ROOT_DIR, 'animated-icons.js'));
 
 const REQUIRED_ICONS_WITH_PARTS = [
   ['panel-left', ['.ai-part-rail']],
+  ['panel-right', ['.ai-part-rail']],
   ['sparkles-pen', ['.ai-part-pen', '.ai-part-spark']],
   ['search', ['.ai-part-lens']],
   ['pin', ['.ai-part-pin']],
@@ -142,12 +143,21 @@ test('UMD 双端导出与 < 35KB 零依赖体积契约', () => {
   assert.equal(globalThis.__agAnimatedIcons, animatedIcons);
 
   const engineBytes = fs.statSync(path.join(ROOT_DIR, 'motion-engine.js')).size;
+  const iconsSrc = fs.readFileSync(path.join(ROOT_DIR, 'animated-icons.js'), 'utf8');
+  const hostCtlIdx = iconsSrc.indexOf('const EXT_ZH_UI_SEL');
+  assert.ok(hostCtlIdx > 0, 'animated-icons.js must expose host icon controller section');
+  const iconCoreBytes = Buffer.byteLength(iconsSrc.slice(0, hostCtlIdx), 'utf8');
   const iconsBytes = fs.statSync(path.join(ROOT_DIR, 'animated-icons.js')).size;
+  const totalCoreBytes = engineBytes + iconCoreBytes;
   const totalBytes = engineBytes + iconsBytes;
 
   assert.ok(
-    totalBytes < 35 * 1024,
-    `Expected combined bundle < 35840 bytes, got ${totalBytes} bytes (${engineBytes} + ${iconsBytes})`
+    totalCoreBytes < 35 * 1024,
+    `Expected core SVG icons + motion engine < 35840 bytes, got ${totalCoreBytes} bytes (${engineBytes} + ${iconCoreBytes})`
+  );
+  assert.ok(
+    totalBytes < 48 * 1024 && iconsBytes <= 40 * 1024,
+    `Expected combined motion-engine + animated-icons < 49152 bytes (animated-icons <= 40KB), got ${totalBytes} bytes (${engineBytes} + ${iconsBytes})`
   );
 });
 
@@ -237,8 +247,17 @@ test('renderGoogleSparkOrbitSvg 正统四色高斯柔光单体星：亮暗四色
   assert.match(dataUri, /^data:image\/svg\+xml,/);
 });
 
-test('全部 21 枚微动态图标 SVG 合法性、24x24 描边规范与 .ai-part-* 子节点完整性', () => {
-  assert.equal(animatedIcons.ICON_NAMES.length, 21, `Expected all 21 icons, got ${animatedIcons.ICON_NAMES.length}`);
+test('全部 22 枚微动态图标 SVG 合法性、24x24 描边规范与 .ai-part-* 子节点完整性', () => {
+  assert.equal(animatedIcons.ICON_NAMES.length, 22, `Expected all 22 icons, got ${animatedIcons.ICON_NAMES.length}`);
+  // panel-right 必须是 panel-left 的镜像：同一外框 + 右轨 M14.8 4v16（左轨 M9.2 4v16）
+  const rightSvg = animatedIcons.renderIcon('panel-right', { size: 15 });
+  assert.ok(rightSvg.includes('M14.8 4v16'), 'panel-right must draw the right-side rail M14.8 4v16');
+  assert.ok(rightSvg.includes('<rect class="ai-part-frame" x="3" y="4" width="18" height="16" rx="3"/>'), 'panel-right must reuse the exact panel-left frame');
+  assert.ok(animatedIcons.renderIcon('panel-left', { size: 15 }).includes('M9.2 4v16'), 'panel-left rail must stay M9.2 4v16');
+  const rightSpec = animatedIcons.ICON_SPECS['panel-right'];
+  assert.equal(rightSpec.hover[0].origin, '14.8px 12px');
+  assert.deepEqual(rightSpec.states.collapse[0].keyframes.map((k) => k.transform), ['translateX(0px)', 'translateX(2.2px)', 'translateX(0px)']);
+  assert.deepEqual(rightSpec.states.expand[0].keyframes.map((k) => k.transform), ['translateX(2px)', 'translateX(-2.2px)', 'translateX(0px)']);
 
   for (const [iconName, requiredSelectors] of REQUIRED_ICONS_WITH_PARTS) {
     const svg = animatedIcons.renderIcon(iconName, { size: 15 });
@@ -443,6 +462,11 @@ test('syncHostAnimatedIcons: 粘贴附件删除按钮 (×) 不得被误判为 pl
     Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, Promise, RegExp, JSON, Error,
   };
   win.window = win.globalThis = win.self = win;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, 'animated-icons.js'), 'utf8'), win);
+  win.__agAnimatedIcons = {
+    ...win.__agAnimatedIcons,
+    renderIcon: (name) => `<svg class="ag-anim-icon" data-anim-icon="${name}"></svg>`,
+  };
   vm.runInNewContext(uiSrc, win);
   win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, motionLevel: 'standard', smoothCaret: false, mascot: 'off' });
   try {

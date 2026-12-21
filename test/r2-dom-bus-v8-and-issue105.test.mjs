@@ -505,7 +505,12 @@ test('MO convergence into dom-bus & offscreen skipping across host-i18n, omni-cl
   assert.equal(activeMos.length, 2, 'host-i18n dom (subtree) & winBlur (root-attr subtree:false) must isolate into rootMo + rootAttrMo');
   const subtreeMo = activeMos.find((m) => m.opts?.subtree === true);
   const rootAttrMo = activeMos.find((m) => m.opts?.subtree === false && m.opts?.attributes === true);
-  assert.ok(subtreeMo && !subtreeMo.opts?.attributes, 'Global subtree rootMo must have zero root-attribute pollution');
+  assert.notEqual(subtreeMo.opts?.characterData, true, 'Global subtree rootMo must omit global characterData:true (Wave P3 redline)');
+  assert.deepEqual(
+    subtreeMo.opts?.attributeFilter,
+    ['aria-description', 'aria-label', 'data-tooltip', 'placeholder', 'title'],
+    'Global subtree rootMo attributeFilter must stay strictly scoped to 5 text/tooltip attrs with 0 class/style/win-blur/pp-open leak'
+  );
   assert.ok(rootAttrMo && rootAttrMo.opts?.childList === false, 'Root-attribute MO must observe with subtree:false and childList:false');
   assert.equal(skippedTxt.nodeValue, 'Settings', 'Skipped offscreen content-visibility subtree must not be scanned/mutated');
   const clsProbe = env.doc.createElement('div', { class: '  foo\t ag-cs-panel \n bar  ' });
@@ -639,19 +644,18 @@ test('V8 hot-path equivalence: thought-client single-pass TOOL_PROTECT_RE matche
     assert.deepEqual([...cur.tokens].sort(), [...leg.tokens].sort(), `Protected token set mismatch on: ${sample}`);
   }
 
-  // Verify countScripts charCodeAt equivalence against 6-regex baseline (including Cyrillic for ru)
+  // Verify countScripts charCodeAt equivalence against 5-regex baseline
   const legacyCountScripts = (str) => ({
     lw: (str.match(/[A-Za-z]{3,}/g) || []).length,
     lc: (str.match(/[A-Za-z]/g) || []).length,
     cjk: (str.match(/[\u4e00-\u9fa5]/g) || []).length,
     kana: (str.match(/[\u3040-\u30ff]/g) || []).length,
     han: (str.match(/[\uac00-\ud7af]/g) || []).length,
-    cyr: (str.match(/[\u0400-\u04ff]/g) || []).length,
   });
   for (const s of [
     '',
     'a ab abc abcd XYz',
-    '中文测试 Hello world 日本語カタカナ 한국어テスト Привет мир',
+    '中文测试 Hello world 日本語カタカナ 한국어テスト',
     '123!@# foo_bar-baz a1b2c3',
   ]) {
     assert.deepEqual(JSON.parse(JSON.stringify(box.countScripts(s))), legacyCountScripts(s), `countScripts mismatch on "${s}"`);

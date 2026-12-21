@@ -579,10 +579,14 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
       }
       return origJsonParse.call(this, text, ...rest);
     };
+    const origDateNow = Date.now;
+    const frozenNow = origDateNow();
+    Date.now = () => frozenNow;
     let hitInjectExpr;
     try {
       hitInjectExpr = dHit.rebuildBundle();
     } finally {
+      Date.now = origDateNow;
       fs.readFileSync = origReadFileSync;
       JSON.parse = origJsonParse;
     }
@@ -601,15 +605,21 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
     assert.equal(dHit.effortSliderExpr, dCold.effortSliderExpr);
     assert.equal(dHit.workbenchEnhancerExpr, dCold.workbenchEnhancerExpr);
     assert.equal(dHit.contextMenuExpr, dCold.contextMenuExpr);
-    assert.equal(cacheReads, 1, 'rebuildBundle() cold hit across 14 channels must read .bundle-cache.json only once');
-    assert.equal(cacheParses, 1, 'rebuildBundle() cold hit across 14 channels must JSON.parse .bundle-cache.json only once');
+    assert.equal(dHit.prismDockExpr, dCold.prismDockExpr);
+    assert.equal(cacheReads, 1, 'rebuildBundle() cold hit across 15 channels must read .bundle-cache.json only once');
+    assert.equal(cacheParses, 1, 'rebuildBundle() cold hit across 15 channels must JSON.parse .bundle-cache.json only once');
 
     const hitStats = dHit.cdp.getBundleCacheStats();
     assert.equal(hitStats.diskHits, 1);
-    assert.equal(hitStats.channelDiskHits, 14);
+    assert.equal(hitStats.channelDiskHits, 20);
+    assert.equal(hitStats.channelHitsByName.codexFlow, 1);
+    assert.equal(hitStats.channelHitsByName.sideStage, 1);
+    assert.equal(hitStats.channelHitsByName.nativeSkin, 1);
+    assert.equal(hitStats.channelHitsByName.hostPerf, 1);
     assert.equal(hitStats.channelHitsByName.wallpaper, 1);
     assert.equal(hitStats.channelHitsByName.periodicPicker, 1);
     assert.equal(hitStats.channelHitsByName.mascot, 1);
+    assert.equal(hitStats.channelHitsByName.mascotBond, 1);
     assert.equal(hitStats.channelHitsByName.suggester, 1);
     assert.equal(hitStats.channelHitsByName.homeStudio, 1);
     assert.equal(hitStats.channelHitsByName.telemetry, 1);
@@ -649,4 +659,35 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
     JSON.parse = origJsonParse;
     snap.cleanup();
   }
+});
+
+test('Ch1 contiguous string pool keeps module bindings, standalone output and refresh hash aligned', t => {
+  const { createCh1Compiler } = require('../src/compiler/ch1-bundle.cjs');
+  const { RUNTIME_PARTS } = require('../src/compiler/part-preprocess.cjs');
+  const { computeHash } = require('../src/utils/fs-safe.cjs');
+  const rootDir = mkTempDir('prism-pool-');
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const compiler = createCh1Compiler({ rootDir });
+  const expected = [];
+  for (const [index, name] of RUNTIME_PARTS.entries()) {
+    const file = path.join(rootDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const row = index % 3 === 1 ? [index] : [
+      'z-long-shared-constant', 'a-long-shared-constant', 'z-long-shared-constant',
+      'part-' + index + '-長い名前 🧊', 'internal\x7fseparator',
+    ];
+    expected.push(row);
+    fs.writeFileSync(file, 'globalThis.rows.push(' + JSON.stringify(row) + ');');
+  }
+  const bundle = compiler.compileUnifiedBundle();
+  assert.equal(bundle.codeHash, computeHash(compiler.readRuntimeBundle()));
+  assert.equal([...bundle.partCodeByName.values()].join('\n'), bundle.bundleCode);
+  for (const source of [bundle.bundleCode, bundle.bundleBodyTemplate]) {
+    const sandbox = { rows: [], _U: () => ['', bundle.sharedPoolRaw] };
+    vm.runInNewContext(source, sandbox);
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.rows)), expected);
+    assert.equal('__agSP' in sandbox, false);
+  }
+  fs.appendFileSync(path.join(rootDir, RUNTIME_PARTS.at(-1)), 'globalThis.changed = true;');
+  assert.notEqual(compiler.compileUnifiedBundle().codeHash, bundle.codeHash);
 });

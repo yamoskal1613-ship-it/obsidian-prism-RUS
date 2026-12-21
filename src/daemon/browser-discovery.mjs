@@ -2,7 +2,7 @@
 import { extractScopeKeyFromTitle, extractScopeKeyFromUri } from './telemetry-scope.mjs';
 import { evaluateTargetInfoChange, isSameSpaDocumentRoute } from './session-fsm.mjs';
 
-function normalizeDocUrlWithoutHashOrTab(rawUrl) {
+function normalizeUrlStrippingParam(rawUrl, ignoredParamLower, fallbackStripRegex = null) {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
   const hashIdx = s.indexOf('#');
@@ -11,24 +11,30 @@ function normalizeDocUrlWithoutHashOrTab(rawUrl) {
     const u = new URL(noHash);
     const params = [];
     for (const [k, v] of u.searchParams.entries()) {
-      if (k.toLowerCase() === 'tab') continue;
+      if (k.toLowerCase() === ignoredParamLower) continue;
       params.push([k, v]);
     }
     params.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1));
     const q = params.length ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
     return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname}${q}`;
   } catch {
-    return noHash;
+    if (!fallbackStripRegex) return noHash;
+    return noHash.replace(fallbackStripRegex, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : '')).replace(/[?&]$/, '');
   }
+}
+
+function normalizeDocUrlWithoutHashOrTab(rawUrl) {
+  return normalizeUrlStrippingParam(rawUrl, 'tab');
 }
 
 const SPA_CONV_PATH_RE = /^\/(?:c\/[0-9a-f-]{8,}\/?)?$/i;
 
-function normalizeSwarmUrlKey(rawUrl) {
-  const s = String(rawUrl || '').trim();
-  if (!s) return '';
-  const hashIdx = s.indexOf('#');
-  return hashIdx >= 0 ? s.slice(0, hashIdx) : s;
+export function normalizeSwarmUrlKey(rawUrl) {
+  return normalizeUrlStrippingParam(rawUrl, 'conversationid', /([?&])conversationId=[^&#]*(&|$)/gi);
+}
+
+export function normalizeSwarmLogicalKey(rawUrl) {
+  return normalizeUrlStrippingParam(rawUrl, 'token', /([?&])token=[^&#]*(&|$)/gi);
 }
 
 /**
@@ -70,6 +76,8 @@ export function closeBrowserDiscovery(reg) {
   }
   reg._discoverTimerTargetAt = 0;
   reg._swarmTargetUrls?.clear?.();
+  reg._swarmLogicalTargets?.clear?.();
+  reg._swarmTargetLogicalKeys?.clear?.();
   reg._deps.onSwarmCloseAllLocal?.();
   if (reg.browserSession) {
     const bs = reg.browserSession;
@@ -117,6 +125,20 @@ export function scheduleImmediateTick(reg, delayMs = 45) {
   }
 }
 
+function deleteSwarmTargetTracking(reg, tid) {
+  if (!tid) return;
+  reg._swarmTargetUrls?.delete?.(tid);
+  const lk = reg._swarmTargetLogicalKeys?.get?.(tid);
+  if (lk) {
+    if (reg._swarmLogicalTargets?.get?.(lk) === tid) reg._swarmLogicalTargets.delete(lk);
+    reg._swarmTargetLogicalKeys.delete(tid);
+  } else if (reg._swarmLogicalTargets instanceof Map) {
+    for (const [k, mappedTid] of reg._swarmLogicalTargets.entries()) {
+      if (mappedTid === tid) reg._swarmLogicalTargets.delete(k);
+    }
+  }
+}
+
 export function handleBrowserTargetEvent(reg, params) {
   const info = params?.targetInfo;
   if (!info) return { handled: false, dirty: false };
@@ -125,11 +147,24 @@ export function handleBrowserTargetEvent(reg, params) {
   const hasSwarm = Boolean(tid && reg._deps.hasSwarmSession?.(tid));
   if (isSwarmInfo || hasSwarm) {
     if (!(reg._swarmTargetUrls instanceof Map)) reg._swarmTargetUrls = new Map();
+    if (!(reg._swarmLogicalTargets instanceof Map)) reg._swarmLogicalTargets = new Map();
+    if (!(reg._swarmTargetLogicalKeys instanceof Map)) reg._swarmTargetLogicalKeys = new Map();
     const normSwarmUrl = normalizeSwarmUrlKey(info.url);
+    const baseLogical = normalizeSwarmLogicalKey(info.url);
+    const winScope = String(info.browserContextId || info.openerId || '').trim();
+    const logicalKey = baseLogical ? `${winScope}::${baseLogical}` : '';
     if (hasSwarm && isSwarmInfo && normSwarmUrl && reg._swarmTargetUrls.get(tid) === normSwarmUrl) {
       return { handled: true, dirty: false, swarm: true, skipped: true };
     }
     if (tid) {
+      if (isSwarmInfo && logicalKey) {
+        const prevTid = reg._swarmLogicalTargets.get(logicalKey);
+        if (prevTid && prevTid !== tid) deleteSwarmTargetTracking(reg, prevTid);
+        reg._swarmLogicalTargets.set(logicalKey, tid);
+        reg._swarmTargetLogicalKeys.set(tid, logicalKey);
+      } else if (!isSwarmInfo) {
+        deleteSwarmTargetTracking(reg, tid);
+      }
       if (isSwarmInfo && normSwarmUrl) reg._swarmTargetUrls.set(tid, normSwarmUrl);
       else reg._swarmTargetUrls.delete(tid);
     }
@@ -211,6 +246,9 @@ export async function ensureBrowserDiscovery(reg, port) {
         reg.browserPort = null;
         reg._browserDiscoverySubscribed = false;
         reg._lastListPagesAt = 0;
+        reg._swarmTargetUrls?.clear?.();
+        reg._swarmLogicalTargets?.clear?.();
+        reg._swarmTargetLogicalKeys?.clear?.();
         reg._deps.onSwarmCloseAllLocal?.();
       }
     };
@@ -222,14 +260,14 @@ export async function ensureBrowserDiscovery(reg, port) {
     bSession.on('Target.targetDestroyed', (params) => {
       const tid = String(params?.targetId || '').trim();
       if (tid) {
-        reg._swarmTargetUrls?.delete?.(tid);
+        deleteSwarmTargetTracking(reg, tid);
         reg._deps.onSwarmCleanupLocal?.(tid);
       }
     });
     bSession.on('Target.detachedFromTarget', (params) => {
       const tid = String(params?.targetId || '').trim();
       if (tid && reg._deps.hasSwarmSession?.(tid)) {
-        reg._swarmTargetUrls?.delete?.(tid);
+        deleteSwarmTargetTracking(reg, tid);
         reg._deps.onSwarmCleanupLocal?.(tid);
         return;
       }

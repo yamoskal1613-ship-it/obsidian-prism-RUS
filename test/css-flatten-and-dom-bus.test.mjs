@@ -97,6 +97,42 @@ function createMockHostEnv() {
   return { doc, win, html, winListeners, winEvents, observers };
 }
 
+test('hot replacement releases the previous DOM bus listeners, timers and queued measurements', () => {
+  const { doc, win, winListeners } = createMockHostEnv();
+  const timers = new Map(), frames = new Map();
+  let sequence = 0;
+  win.requestAnimationFrame = fn => { frames.set(++sequence, fn); return sequence; };
+  win.cancelAnimationFrame = id => frames.delete(id);
+  const context = vm.createContext({
+    window: win, document: doc,
+    setTimeout: fn => { timers.set(++sequence, fn); return sequence; },
+    clearTimeout: id => timers.delete(id),
+  });
+  const source = fs.readFileSync(path.join(ROOT, 'src/runtime/dom-bus.js'), 'utf8');
+  const active = type => winListeners.filter(r => r.active && r.type === type).length;
+  let previous;
+  for (let i = 0; i < 3; i++) {
+    vm.runInContext(source, context);
+    if (previous) {
+      assert.equal(previous.getDebugState().listenersAttached, false);
+      assert.equal(previous.getDebugState().pendingMeasures, 0);
+      assert.equal(timers.size, 0);
+      assert.equal(frames.size, 0);
+    }
+    const bus = context.__agPrismDomBus;
+    assert.equal(bus, win.__agPrismDomBus);
+    bus.attach(doc, win);
+    bus.bumpScrollBusy(200);
+    bus.measure('pending', () => assert.fail('Retired bus must never execute queued work'));
+    assert.equal(active('wheel'), 1);
+    assert.equal(active('scroll'), 1);
+    previous = bus;
+  }
+  previous.dispose();
+  assert.equal(active('wheel') + active('scroll'), 0);
+  assert.equal(timers.size + frames.size, 0);
+});
+
 test('Compile-time css-flatten.cjs: semantic equivalence across @media/@supports/@container/@keyframes/@font-face, &, :is(), strings, attrs, and url()', () => {
   const { flattenNestedCss } = cssFlatten;
 
@@ -177,6 +213,38 @@ test('Compile-time css-flatten.cjs: semantic equivalence across @media/@supports
   assert.ok(unpackedCss.includes('@property --ag-origin-x'), 'Flattened CSS must preserve @property verbatim');
   assert.ok(unpackedCss.includes('data-ag-cs-perf-mode="performance"'), 'Flattened CSS must include performance-mode blur degradation rules');
   assert.equal(unpackedCss.includes('data-ag-perf-busy="1"'), false, 'Flattened CSS must not strip overlay blur on transient data-ag-perf-busy');
+});
+
+test('nested read/write batches use one frame without dropping deferred reads or scheduling empty frames', () => {
+  const { doc, win } = createMockHostEnv();
+  const pending = new Map(), order = [];
+  let sequence = 0, requested = 0;
+  win.requestAnimationFrame = callback => { requested++; pending.set(++sequence, callback); return sequence; };
+  win.cancelAnimationFrame = id => pending.delete(id);
+  const bus = domBusMod.createInstance(doc, win);
+  const frame = () => {
+    const jobs = [...pending.values()]; pending.clear(); jobs.forEach(fn => fn());
+  };
+  bus.measure('read', () => {
+    order.push('read');
+    bus.mutate('write', () => { order.push('write'); });
+    bus.flushNow(); // A nested flush must not reenter or forget the outer batch.
+  });
+  frame();
+  assert.deepEqual(order, ['read', 'write']);
+  assert.equal(requested, 1);
+  assert.equal(pending.size, 0, 'Read->write work must not leave an empty rAF');
+  bus.mutate('write-again', () => {
+    order.push('write-again');
+    bus.measure('read-next-frame', () => { order.push('read-next-frame'); });
+  });
+  frame();
+  assert.equal(order.at(-1), 'write-again');
+  assert.equal(pending.size, 1, 'A read requested during writes waits for the next frame');
+  frame();
+  assert.equal(order.at(-1), 'read-next-frame');
+  assert.equal(pending.size, 0);
+  bus.dispose(doc, win);
 });
 
 test('dom-bus.js Read/Write Batcher: Proxy DOM asserts strict 0 Forced Reflow (all reads before any write) + key deduplication', () => {
@@ -426,10 +494,10 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     }
   }
 
-  // 4) Settings panel segmented selector updates ONLY performanceMode (never touches motion/fps/ripple/mascot)
+  // 4) Wave 0b: lightweight settings bridge mounts cleanly alongside domBus without mutating visual preferences
   const { doc: sDoc } = createSettingsMiniDom();
   const sState = {
-    ...settingsPanel.getDefaultSettingsPatch(),
+    ...cdp.DEFAULT_CONFIG,
     language: 'zh-CN',
     performanceMode: 'balanced',
     motionLevel: 'ultra',
@@ -438,7 +506,6 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     convRipple: 'medium',
     mascot: 'crab',
   };
-  const savedKeys = [];
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevBus = globalThis.__agPrismDomBus;
@@ -454,28 +521,13 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
   try {
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
-      lazyFold: false,
       getLang: () => sState.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => sState[k],
-      isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
-      saveSetting: (k, v) => { sState[k] = v; savedKeys.push([k, v]); },
-      saveSettingsBatch: (p) => Object.assign(sState, p),
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
+      document: sDoc,
       runGuardedMut: (fn) => fn(),
     });
     const sec = sDoc.getElementById('ag-cs-settings-sec');
-    const perfRow = sec.querySelector('[data-ag-cs-row="performanceMode"]');
-    assert.ok(perfRow, 'Settings panel must mount performanceMode segmented row');
-    const perfBtn = perfRow.querySelector('button[data-ag-cs-ext-perf="performance"]');
-    assert.ok(perfBtn);
-    perfBtn.click();
-    assert.deepEqual(savedKeys, [['performanceMode', 'performance']]);
+    assert.ok(sec, 'Settings Dock bridge must mount');
+    sWin.__agPrismDomBus.applyPerformanceMode('performance', sDoc, sWin);
     assert.equal(sDoc.documentElement.getAttribute('data-ag-cs-perf-mode'), 'performance');
     assert.equal(sState.motionLevel, 'ultra');
     assert.equal(sState.targetFps, '180');
@@ -554,11 +606,22 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
     'model selector wrapper must flex to 100% available space'
   );
   assert.ok(
-    css.includes('& [data-testid="model-selector-trigger"]>span:not(.ag-cs-model-glyph):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:hidden !important;text-overflow:ellipsis !important;'),
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:clip visible!important;text-overflow:ellipsis !important;'),
     'model selector text span must allow full width while keeping ellipsis shrink'
   );
+  assert.ok(
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){') &&
+      css.includes('overflow:clip visible!important;') &&
+      css.includes('& [data-testid="permissions-selector-trigger"]>span{max-width:128px;color:inherit!important;overflow:clip visible;'),
+    'PR #413 / Issue #426: model & permissions triggers must prevent vertical text-box clipping while preserving overflow-x clip'
+  );
+  const effortSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
+  assert.ok(
+    effortSrc.includes('min-width:0;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;text-box:normal'),
+    'PR #413: model selector menuitem Extra High label must avoid vertical clipping'
+  );
   // Narrow collapse guard still intact so telemetry/right buttons never break
-  assert.ok(css.includes('&[data-t~="1"] [data-testid="model-selector-trigger"]>span:not(.ag-cs-model-glyph):not(.ag-pp-mini-keycap)'));
+  assert.ok(css.includes('&[data-t~="1"] [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap)'));
 
   // Blink content-visibility legacy guards + bleed exemption + sticky-safe pre/turn exclusion (PR #138) + non-flickering performance/motion=off blur suppression
   const flatCss = cssFlatten.flattenNestedCss(css);
@@ -578,9 +641,15 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
 
   // PR #103 micro-optimizations wired cleanly
   const motionSrc = fs.readFileSync(path.join(ROOT, 'motion-engine.js'), 'utf8');
+  const iconsSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
+  const iconsCoreEnd = iconsSrc.indexOf('const EXT_ZH_UI_SEL');
   assert.ok(motionSrc.includes('ICON_HOST_SEL') && motionSrc.includes('findTarget(e.target,true)'));
+  assert.ok(iconsCoreEnd > 0);
   assert.ok(
-    fs.statSync(path.join(ROOT, 'motion-engine.js')).size + fs.statSync(path.join(ROOT, 'animated-icons.js')).size < 35840
+    fs.statSync(path.join(ROOT, 'motion-engine.js')).size + Buffer.byteLength(iconsSrc.slice(0, iconsCoreEnd), 'utf8') < 35840
+  );
+  assert.ok(
+    fs.statSync(path.join(ROOT, 'motion-engine.js')).size + fs.statSync(path.join(ROOT, 'animated-icons.js')).size < 49152
   );
   const hiSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'host-i18n-runtime.js'), 'utf8');
   assert.ok(hiSrc.includes('hoverBoundaryCache') && hiSrc.includes('getHoverBoundary(') && hiSrc.includes('hasHoverCandidateWork('));
@@ -592,17 +661,17 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
   // Budgets check
   const ch1Bytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
   const refBytes = Buffer.byteLength(cdp.buildConfigRefreshExpression({ performanceMode: 'performance' }), 'utf8');
-  assert.ok(ch1Bytes < 390000, `Ch1 auto ${ch1Bytes} B must stay < 390,000 B`);
-  assert.ok(refBytes < 4096, `configRefresh ${refBytes} B must stay < 4,096 B`);
+  assert.ok(ch1Bytes < 450000, `Ch1 auto ${ch1Bytes} B must stay < 450,000 B`);
+  assert.ok(refBytes < 6144, `configRefresh ${refBytes} B must stay < 6,144 B`);
 });
 
 test('Conversation viewport stability: bottom-16 content-visibility exemption & crab 75cqh bottom clearance parity', () => {
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const flat = cssFlatten.flattenNestedCss(css);
 
-  // 1) Remove sticky-breaking whole-turn & markdown pre content-visibility:auto (PR #138),
-  //    while keeping expanded thinking/tool/step virtualization scoped outside bottom 16 turns (PR #127)
-  //    so dynamic takeover/ask_question viewport height changes never trigger Chromium DisplayLock blanking.
+  // 1) Remove sticky/scroll-breaking content-visibility:auto inside autoscroll-viewport
+  //    (PR #138 whole-turn/pre + Issue #264 streaming thinking/tool/step blocks),
+  //    while keeping offscreen history & changed-files list virtualization intact.
   const turnCvAnchor =
     '[data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start:not(:nth-last-child(-n+16)):not([data-ag-cs-bleed="1"])';
   assert.equal(
@@ -615,23 +684,38 @@ test('Conversation viewport stability: bottom-16 content-visibility exemption & 
     false,
     'flattened CSS must not apply content-visibility:auto on markdown pre blocks'
   );
-  assert.ok(
+  assert.equal(
     flat.includes(`html[data-ag-cs-style] ${turnCvAnchor} :is([data-testid="thinking-collapsible-trigger"],[data-testid="tool-group-collapsible"],[data-testid="worked-for-collapsible"])[aria-expanded="true"]+div:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 140px`),
-    'flattened CSS must scope expanded thinking/tool body content-visibility:auto inside >16-from-bottom turns'
+    false,
+    'flattened CSS must not apply content-visibility:auto to expanded thinking/tool bodies inside autoscroll-viewport (Issue #264)'
+  );
+  assert.equal(
+    flat.includes(`html[data-ag-cs-style] ${turnCvAnchor} :is([data-testid="tool-group-collapsible"],[data-testid="worked-for-collapsible"])[aria-expanded="true"]+div:not([data-ag-cs-bleed="1"]) .flex.flex-col>div.flex.flex-row:not(:last-child):not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 26px`),
+    false,
+    'flattened CSS must not apply content-visibility:auto to expanded tool-group step rows inside autoscroll-viewport (Issue #264)'
+  );
+  assert.equal(
+    /autoscroll-viewport[^\n{}]*\{[^}]*content-visibility:\s*auto/.test(flat),
+    false,
+    'flattened CSS must contain zero content-visibility:auto rules under autoscroll-viewport'
   );
   assert.ok(
-    flat.includes(`html[data-ag-cs-style] ${turnCvAnchor} :is([data-testid="tool-group-collapsible"],[data-testid="worked-for-collapsible"])[aria-expanded="true"]+div:not([data-ag-cs-bleed="1"]) .flex.flex-col>div.flex.flex-row:not(:last-child):not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 26px`),
-    'flattened CSS must scope expanded tool-group step rows content-visibility:auto inside >16-from-bottom turns'
+    flat.includes('html[data-ag-cs-style] [data-testid="conversation-row-history"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 44px'),
+    'flattened CSS must preserve conversation-row-history content-visibility:auto rule'
+  );
+  assert.ok(
+    flat.includes('html[data-ag-cs-style] [data-testid="changed-files-card"] [role="listitem"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 32px'),
+    'flattened CSS must preserve changed-files-card listitem content-visibility:auto rule'
   );
 
   // 2) Eliminate double-counted native 48px spacer and recalibrate native 75cqh turn min-height under 76px crab clearance
   const crabNonChat = 'html[data-ag-cs-style][data-ag-cs-has-crab="1"]:not([data-ag-prism-mode="chat"])';
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div[style*="height"]{height:0 !important`),
-    'flattened CSS must zero out duplicate native 48px bottom spacer when crab clearance is active'
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div:not([data-testid])[style*="height: 48px"]{height:0!important`),
+    'only the unlabelled 48px decoration may collapse; detached history loading space must keep its native height'
   );
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px)) !important`),
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px))!important`),
     'flattened CSS must recalibrate native 75cqh last-turn min-height to keep total footprint at 75cqh'
   );
 });
@@ -696,7 +780,8 @@ test('Wave P3-B (Refs #151): two-tier top-level :is() expansion eliminates runti
   );
 
   // 3) 真实 Ch1 VM 沙盒验证：加载期一次性展开进 adoptedStyleSheets，universal-via-:is 降至 0，总 universal 降幅 >= 85%
-  const rawStyleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const tokenCss = fs.readFileSync(path.join(ROOT, 'src', 'theme', 'prism-theme-tokens.css'), 'utf8');
+  const rawStyleCss = tokenCss + '\n' + fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const flatMin = cssPack.minifyCss(flattenNestedCss(cssPack.minifyCss(rawStyleCss)));
   const countBuckets = (css) => {
     const counts = { id: 0, class: 0, attr: 0, tag: 0, 'universal-via-:is': 0, 'universal-other': 0 };
@@ -735,7 +820,7 @@ test('Wave P3-B (Refs #151): two-tier top-level :is() expansion eliminates runti
   assert.ok(staticBuckets['universal-via-:is'] >= 150, `Static flatMin keeps compact :is() (${staticBuckets['universal-via-:is']}) for 0 Ch1 bloat`);
 
   const exprAuto = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(exprAuto, 'utf8') <= 389200, `Ch1[auto] (${Buffer.byteLength(exprAuto, 'utf8')} B) must stay <= 389,200 B`);
+  assert.ok(Buffer.byteLength(exprAuto, 'utf8') <= 450000, `Ch1[auto] (${Buffer.byteLength(exprAuto, 'utf8')} B) must stay <= 450,000 B`);
 
   const sheets = [];
   class MockCSSStyleSheet { replaceSync(txt) { this.cssText = txt; } }

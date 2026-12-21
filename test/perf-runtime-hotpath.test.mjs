@@ -719,3 +719,209 @@ test('5. PR #180/#188/#192 dom-bus 惰性 pruneOffUnsubs / 单定时器节流 & 
   assert.ok(uiSrc.includes('const cp = isFullSync || flags.c ? measureCrabClearanceAll(sw) : null;'), 'mc 不应触发多余 measureCrabClearanceAll');
   assert.ok(uiSrc.includes('if (f || c) syncComposers(measured, deferHeavyConvWork);'), 'modelOverlayChanged 不应触发多余 syncComposers');
 });
+
+test('Surgery 3: ui-runtime narrows [role="dialog"] Ch9 trigger to Host Settings dialogs and defers route-jump heavy scans via domBus.scheduleTask', () => {
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  assert.ok(uiSrc.includes('SETTINGS_DLG_TITLES') && uiSrc.includes('hasSettingsDialogOpen'), 'ui-runtime must filter [role="dialog"] by Host Settings heading/anchor');
+  assert.ok(uiSrc.includes("scheduleTask('ui:route-post-sync'"), 'ui-runtime must offload route-jump post-sync scans via domBus.scheduleTask');
+
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const winListeners = [];
+  const scheduledTasks = [];
+  const bindingPayloads = [];
+  const rafQueue = [];
+  const timerQueue = [];
+  let rootMutCb = null;
+
+  const mkNode = (tag = 'div') => {
+    const attrs = new Map();
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      children: [],
+      parentElement: null,
+      isConnected: true,
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },
+      classList: { contains: (c) => el.className.split(/\s+/).includes(c), add() {}, remove() {} },
+      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') el.id = String(v); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { c.parentElement = el; el.children.push(c); return c; },
+      insertBefore(c, ref) {
+        c.parentElement = el;
+        const idx = ref ? el.children.indexOf(ref) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, c);
+        else el.children.unshift(c);
+        return c;
+      },
+      removeChild(c) {
+        const idx = el.children.indexOf(c);
+        if (idx >= 0) el.children.splice(idx, 1);
+        c.parentElement = null;
+        return c;
+      },
+      get firstChild() { return el.children[0] || null; },
+      append(...cs) { for (const c of cs) el.appendChild(c); },
+      remove() { el.isConnected = false; },
+      contains(x) { if (x === el) return true; return el.children.some((c) => c.contains?.(x)); },
+      getBoundingClientRect: () => ({ top: 0, left: 0, right: 100, bottom: 100, width: 100, height: 100 }),
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (sel === '[role="dialog"]' && cur.getAttribute?.('role') === 'dialog') return cur;
+          if (sel.includes('button') && cur.tagName === 'BUTTON') return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children || []) {
+            if (sel === '[role="dialog"]' && ch.getAttribute?.('role') === 'dialog') out.push(ch);
+            else if (sel === 'h2' && ch.tagName === 'H2') out.push(ch);
+            else if (sel.includes('[data-prism-anchor="appearance"]') && ch.getAttribute?.('data-prism-anchor') === 'appearance') out.push(ch);
+            else if (sel.includes('conversation-view') && ch.getAttribute?.('data-testid') === 'conversation-view') out.push(ch);
+            else if (sel.includes('.agy-home') && ch.classList?.contains?.('agy-home')) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  const html = mkNode('html');
+  const body = mkNode('body');
+  html.appendChild(body);
+
+  const nonSettingsDlg = mkNode('div');
+  nonSettingsDlg.setAttribute('role', 'dialog');
+  const modalH2 = mkNode('h2');
+  modalH2.textContent = 'Confirm Archive';
+  const modalBtn = mkNode('button');
+  nonSettingsDlg.append(modalH2, modalBtn);
+  body.appendChild(nonSettingsDlg);
+
+  const convView = mkNode('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  convView.setAttribute('data-cascade-id', 'cid-1');
+  body.appendChild(convView);
+
+  const doc = {
+    documentElement: html,
+    body,
+    head: mkNode('head'),
+    visibilityState: 'visible',
+    hidden: false,
+    hasFocus: () => true,
+    createElement: (t) => mkNode(t),
+    getElementById: (id) => {
+      const find = (n) => {
+        if (n.id === id) return n;
+        for (const c of n.children || []) { const r = find(c); if (r) return r; }
+        return null;
+      };
+      return find(html);
+    },
+    querySelector: (sel) => html.querySelector(sel),
+    querySelectorAll: (sel) => html.querySelectorAll(sel),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const mockBus = {
+    subscribe: (id, cb) => { if (id === 'ui-runtime-root') rootMutCb = cb; return () => {}; },
+    scheduleTask: (key, fn, opts) => { scheduledTasks.push({ key, fn, opts }); },
+    cancelGroup() {},
+    cancelTask() {},
+    measure: (_k, fn) => fn?.(),
+    mutate: (_k, fn) => fn?.(),
+    isBusy: () => false,
+    isStreaming: () => false,
+  };
+  const win = {
+    document: doc,
+    location: { href: 'http://localhost/' },
+    addEventListener: (e, f) => winListeners.push([e, f]),
+    removeEventListener() {},
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame() {},
+    setTimeout: (fn) => { timerQueue.push(fn); return timerQueue.length; },
+    clearTimeout() {},
+    performance: { now: () => 10 },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    [cdp.SETTING_BINDING]: (raw) => bindingPayloads.push(JSON.parse(raw)),
+    __agDomBus: mockBus,
+    __agPrismDomBus: mockBus,
+  };
+
+  const uiFactory = require(path.join(ROOT, 'ui-runtime.js'));
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevBusA = globalThis.__agDomBus;
+  const prevBusB = globalThis.__agPrismDomBus;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.__agDomBus = mockBus;
+  globalThis.__agPrismDomBus = mockBus;
+  globalThis.requestAnimationFrame = win.requestAnimationFrame;
+  globalThis.cancelAnimationFrame = win.cancelAnimationFrame;
+  try {
+    uiFactory({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' });
+    assert.equal(
+      bindingPayloads.some((p) => p?.action === 'request-settings-panel'),
+      false,
+      'Non-settings [role="dialog"] must NOT fire request-settings-panel (Ch9)'
+    );
+
+    for (const [ev, fn] of winListeners) if (ev === 'click') fn({ target: modalBtn });
+    while (timerQueue.length) timerQueue.shift()?.();
+    while (rafQueue.length) rafQueue.shift()?.();
+    assert.equal(
+      bindingPayloads.some((p) => p?.action === 'request-settings-panel'),
+      false,
+      'Clicking button inside non-settings [role="dialog"] must NOT fire request-settings-panel'
+    );
+
+    modalH2.textContent = '外观';
+    win.__agPrism.sync();
+    assert.equal(
+      bindingPayloads.some((p) => p?.action === 'request-settings-panel'),
+      true,
+      'Host Settings [role="dialog"] with Appearance h2 must fire request-settings-panel'
+    );
+
+    scheduledTasks.length = 0;
+    convView.remove();
+    const homeEl = mkNode('div');
+    homeEl.className = 'agy-home';
+    body.appendChild(homeEl);
+    assert.ok(typeof rootMutCb === 'function', 'ui-runtime must subscribe root mutation callback on domBus');
+    rootMutCb([{ type: 'childList', target: body, addedNodes: [homeEl], removedNodes: [convView] }]);
+    for (let i = 0; i < 6 && (timerQueue.length || rafQueue.length); i++) {
+      while (timerQueue.length) timerQueue.shift()?.();
+      while (rafQueue.length) rafQueue.shift()?.();
+    }
+    const postSyncTask = scheduledTasks.find((t) => t.key === 'ui:route-post-sync');
+    assert.ok(postSyncTask, 'Non-forceFull route jump with syncCount > 0 must schedule ui:route-post-sync');
+    assert.equal(postSyncTask.opts?.priority, 'background');
+    postSyncTask.fn?.();
+  } finally {
+    try { win.__agPrism?.destroy?.(); } catch {}
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.__agDomBus = prevBusA;
+    globalThis.__agPrismDomBus = prevBusB;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});

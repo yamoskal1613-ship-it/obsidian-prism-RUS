@@ -28,6 +28,8 @@ Thumbs.db
 # IDE / C# build artifacts
 bin/
 obj/
+tools/wgc-scene-bridge/bin/
+tools/wgc-scene-bridge/obj/
 *.pdb
 .vs/
 *.user

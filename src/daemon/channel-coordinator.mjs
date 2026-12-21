@@ -7,18 +7,12 @@ import { SIDEBAR_BINDING } from './constants.mjs';
 
 const require = createRequire(import.meta.url);
 const { CHANNEL_STATIC_SPECS } = require('../channels/registry.cjs');
+const { extractTaggedChannelHash } = require('../channels/channel-spec.cjs');
 const { CHANNEL_TEARDOWN_MAP } = require('../channels/channel-teardowns.cjs');
 
 export const CDP_WATCHED_SRC_DIRS = Object.freeze(['utils', 'config', 'platform', 'cdp', 'compiler', 'channels', 'compat']);
 
 const STATIC_SPEC_BY_ID = new Map(CHANNEL_STATIC_SPECS.map((s) => [s.id, s]));
-
-export function getCanonicalChannelSpecs(cdpMod = null) {
-  if (Array.isArray(cdpMod?.CHANNEL_REGISTRY) && cdpMod.CHANNEL_REGISTRY.length > 0) {
-    return cdpMod.CHANNEL_REGISTRY;
-  }
-  return CHANNEL_STATIC_SPECS;
-}
 
 export function lookupRegistryChannel(cdpMod, id) {
   if (!id) return null;
@@ -36,7 +30,9 @@ export function lookupRegistryChannel(cdpMod, id) {
 export function extractTargetCodeHash(expr) {
   const str = typeof expr === 'string' ? expr : '';
   if (!str) return '';
-  const m = /const targetHash = "([^"]+)"/.exec(str);
+  const tagged = extractTaggedChannelHash(str);
+  if (tagged) return tagged;
+  const m = /(?:const|let|var|,)\s*targetHash\s*=\s*"([^"]+)"/.exec(str);
   if (m && m[1]) return m[1];
   return crypto.createHash('sha256').update(str).digest('hex').slice(0, 16);
 }
@@ -143,8 +139,19 @@ export function buildSidebarCleanupExpression(force = false) {
     })()`;
 }
 
+export const EXTERNAL_THEME_DISABLED_CHANNELS = new Set([
+  'periodicPicker',
+  'mascot',
+  'mascotBond',
+  'homeStudio',
+  'effortSlider',
+  'nativeSkin',
+]);
+
 export function isSpecEnabledForConfig(cdpMod, spec, cfg) {
   if (!spec) return false;
+  if ((spec.id === 'wallpaper' || spec.id === 'visualAccents') && cfg?.themeId === 'borealis') return false;
+  if (cfg?.themeId && cfg.themeId !== 'classic' && EXTERNAL_THEME_DISABLED_CHANNELS.has(spec.id)) return false;
   try {
     const cdpShouldName = spec.fields?.cdpShouldFn;
     if (cdpShouldName && typeof cdpMod?.[cdpShouldName] === 'function') {
@@ -172,6 +179,13 @@ export function computeSpecCfgSig(spec, cfg, exprHash = '') {
     }
     if (spec.id === 'hostI18n') {
       return typeof spec.cfgSig === 'function' ? spec.cfgSig(cfg) : `${cfg?.hostLocalization || 'auto'}:${cfg?.language || cfg?.lang || 'auto'}`;
+    }
+    if (spec.id === 'contextGuard') {
+      return `${exprHash}:${cfg?.compactThreshold || '80'}`;
+    }
+    if (spec.id === 'hostPerf' || spec.id === 'themePack') {
+      const base = typeof spec.cfgSig === 'function' ? spec.cfgSig(cfg) : 'on';
+      return exprHash ? `${base}:${exprHash}` : base;
     }
     if (spec.tracksSkippedNonHost) {
       return exprHash;

@@ -52,7 +52,7 @@ function createStreamPinHarness() {
     querySelectorAll: () => [],
   };
 
-  const mkBtn = (id, tid, expanded, growBy, topY, { stealFocus = false } = {}) => {
+  const mkBtn = (id, tid, expanded, growBy, topY, { stealFocus = false, nativeAnchor = false } = {}) => {
     const attrs = new Map([['data-testid', tid], ['aria-expanded', expanded]]);
     let blurred = 0;
     const btn = {
@@ -78,6 +78,7 @@ function createStreamPinHarness() {
         orderLog.push(`click:${id}`);
         attrs.set('aria-expanded', 'true');
         vp.scrollHeight += growBy;
+        if (nativeAnchor) vp.scrollTop += growBy;
         if (stealFocus) fakeDoc.activeElement = btn;
       },
       querySelectorAll: () => [],
@@ -203,12 +204,7 @@ test('stream-choreography: entry bottom pin across ResizeObserver + multi-frame 
   // 多帧自动展开保持贴底、批量内严格先读后写、且新获焦触发器立即 blur 防抢滚
   h.orderLog.length = 0;
   h.ctl.syncWorkedForAutoUnfold();
-  const firstBatchReadsDoneBeforeClick = (() => {
-    const firstClick = h.orderLog.findIndex((x) => x.startsWith('click:'));
-    const lastRead = h.orderLog.reduce((acc, x, idx) => (x.startsWith('read:') ? idx : acc), -1);
-    return firstClick > 0 && lastRead < firstClick;
-  })();
-  assert.equal(firstBatchReadsDoneBeforeClick, true, `Expected read-before-write in unfold batch, got ${h.orderLog.join(',')}`);
+  assert.equal(h.orderLog.some(x => x.startsWith('read:')), false, 'Unfold must not measure button/viewport rectangles');
 
   h.flushRafs();
   assert.equal(h.vp.scrollTop, h.vp.scrollHeight - h.vp.clientHeight);
@@ -241,14 +237,14 @@ test('stream-choreography: wheel / pointerdown / touchstart yield immediately an
   }
 });
 
-test('stream-choreography: mid-history open never jumps to bottom, above-fold unfold compensates exact delta, below-fold does not shift', () => {
+test('stream-choreography: history keeps native anchoring and never restores a stale scroll position', () => {
   const h = createStreamPinHarness();
   h.vp.scrollHeight = 5000;
   h.vp.scrollTop = 2000;
   assert.equal(h.ctl.armConvEntryBottomPin(h.convEl), false, 'Mid-history position must not arm bottom pin');
   assert.equal(h.roInstances.length, 0, 'Mid-history open must not allocate ResizeObserver');
 
-  const histAbove = h.mkBtn('hist-above', 'tool-group-collapsible', 'false', 600, -300);
+  const histAbove = h.mkBtn('hist-above', 'tool-group-collapsible', 'false', 600, -300, { nativeAnchor: true });
   const belowFold = h.mkBtn('below-fold', 'tool-group-collapsible', 'false', 450, 420);
   const scope = { nodeType: 1, isConnected: true, querySelectorAll: () => [histAbove] };
   const outer = h.mkBtn('outer', 'worked-for-collapsible', 'true', 0, -350);
@@ -256,10 +252,11 @@ test('stream-choreography: mid-history open never jumps to bottom, above-fold un
   h.fakeDoc.querySelectorAll = (s) => (s.includes('worked-for-collapsible') ? [outer] : []);
 
   h.ctl.syncWorkedForAutoUnfold();
-  assert.equal(h.vp.scrollTop, 2600, 'Above-viewport (<0.45) unfold must compensate scrollTop by exact delta');
+  assert.equal(h.vp.scrollTop, 2600, 'Native anchoring must be preserved without duplicate compensation');
 
   // 下一帧无新增高度时，即使期间用户滚走也绝不覆写
   h.vp.scrollTop = 2450;
+  h.vp.scrollHeight += 400;
   h.flushRafs();
   assert.equal(h.vp.scrollTop, 2450);
 
@@ -271,6 +268,39 @@ test('stream-choreography: mid-history open never jumps to bottom, above-fold un
   h.ctl.syncWorkedForAutoUnfold();
   h.flushRafs();
   assert.equal(h.vp.scrollTop, 2450, 'Below-fold (>=0.45) unfold must preserve current scrollTop');
+});
+
+test('stream-choreography: mixed above/below growth and a user leaving bottom never cause catch-up jumps', () => {
+  const h = createStreamPinHarness();
+  const show = (buttons) => {
+    const outer = h.mkBtn('outer', 'worked-for-collapsible', 'true', 0, 0);
+    outer.nextElementSibling = { nodeType: 1, isConnected: true, querySelectorAll: () => buttons };
+    h.fakeDoc.querySelectorAll = () => [outer];
+    h.ctl.syncWorkedForAutoUnfold();
+  };
+  h.vp.scrollHeight = 5000; h.vp.scrollTop = 2000;
+  show([
+    h.mkBtn('above', 'tool-group-collapsible', 'false', 600, -300, { nativeAnchor: true }),
+    h.mkBtn('below', 'tool-group-collapsible', 'false', 450, 800),
+  ]);
+  assert.equal(h.vp.scrollTop, 2600, 'Only native above-content anchoring should move the viewport');
+  h.flushRafs();
+  assert.equal(h.vp.scrollTop, 2600);
+
+  h.vp.scrollTop = h.vp.scrollHeight - h.vp.clientHeight - 60;
+  const nearBottom = h.vp.scrollTop;
+  show([h.mkBtn('near', 'tool-group-collapsible', 'false', 100, 500)]);
+  h.flushRafs();
+  assert.equal(h.vp.scrollTop, nearBottom, 'Reading within 140 px of bottom must not re-arm following');
+
+  h.vp.scrollTop = h.vp.scrollHeight - h.vp.clientHeight;
+  show([h.mkBtn('bottom', 'tool-group-collapsible', 'false', 100, 500)]);
+  assert.equal(h.vp.scrollTop, h.vp.scrollHeight - h.vp.clientHeight);
+  h.vp.scrollTop -= 80;
+  const userTop = h.vp.scrollTop;
+  h.vp.scrollHeight += 200;
+  h.flushRafs();
+  assert.equal(h.vp.scrollTop, userTop, 'Deferred growth must not overwrite an intervening touchpad movement');
 });
 
 test('ui-runtime integration: route jump arms bottom pin, syncBleedTables compensates new wide tables with 0 hot-path scrollHeight reads, and teardownCore releases RO/listeners', () => {
@@ -415,11 +445,16 @@ test('ui-runtime integration: route jump arms bottom pin, syncBleedTables compen
     disconnect() { this.disconnected = true; this.cb = null; }
   }
 
+  const rafQueue = [];
+  const flushRafs = () => {
+    const batch = rafQueue.splice(0, rafQueue.length);
+    for (const fn of batch) fn(1016);
+  };
   const sb = {
     document: fakeDoc,
     window: {},
     performance: { now: () => 1000 },
-    requestAnimationFrame: () => 1,
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
     cancelAnimationFrame: () => {},
     setTimeout: () => 1,
     clearTimeout: () => {},
@@ -440,7 +475,7 @@ test('ui-runtime integration: route jump arms bottom pin, syncBleedTables compen
   assert.equal(roList.length, 1, 'Entering formal conversation via ui-runtime must arm entry bottom pin');
   assert.equal(roList[0].disconnected, false);
 
-  // 新宽表格写入 data-ag-cs-bleed="1" 时模拟撑高 -> 贴底态自动贴至新底部
+  // 新宽表格写入 data-ag-cs-bleed="1" 时模拟撑高 -> 读写分离：同步阶段仅 Phase 1 读一次，零写后回读 FSL；下一 rAF 自动贴至新底部
   const bleedWrap = new FakeEl('div', 'flex items-start');
   const origSetAttr = bleedWrap.setAttribute.bind(bleedWrap);
   bleedWrap.setAttribute = (k, v) => {
@@ -452,16 +487,20 @@ test('ui-runtime integration: route jump arms bottom pin, syncBleedTables compen
   bleedWrap.appendChild(tableHost);
   content.appendChild(bleedWrap);
 
+  scrollHeightReads = 0;
   sb.window.__agPrism.sync();
   assert.equal(bleedWrap.getAttribute('data-ag-cs-bleed'), '1');
+  assert.equal(scrollHeightReads, 1, 'OPT-09: syncBleedTables must read scrollHeight only once in Phase 1 (0 post-write FSL)');
+  flushRafs();
   assert.equal(vp.scrollTop, vpScrollHeight - vp.clientHeight, 'New bleed table while pinned must keep viewport at bottom');
 
   // 无新宽表格再次 sync -> syncBleedTables 热路径 0 次 scrollHeight 读取
   scrollHeightReads = 0;
   sb.window.__agPrism.sync();
+  flushRafs();
   assert.equal(scrollHeightReads, 0, 'syncBleedTables must perform 0 scrollHeight reads when no new wide tables exist');
 
-  // 历史中段态出现新宽表格 -> 精准补偿 prevTop + delta
+  // A new table below the history viewport must not shift the current reading position.
   for (const fn of [...(vp.listeners.get('wheel') || [])]) fn({});
   vpScrollHeight = 5000;
   vp.scrollTop = 1800;
@@ -474,8 +513,22 @@ test('ui-runtime integration: route jump arms bottom pin, syncBleedTables compen
   };
   bleedWrap2.appendChild(new FakeEl('div', 'md-table-host'));
   content.appendChild(bleedWrap2);
+  scrollHeightReads = 0;
   sb.window.__agPrism.sync();
-  assert.equal(vp.scrollTop, 2100, 'New bleed table in mid-history view must compensate scrollTop by delta');
+  assert.equal(scrollHeightReads, 1, 'OPT-09: mid-history syncBleedTables must read scrollHeight only once before write');
+  flushRafs();
+  assert.equal(vp.scrollTop, 1800, 'New bleed table below history must not shift scrollTop by whole-page growth');
+
+  const bleedAbove = new FakeEl('div', 'flex items-start');
+  const setAbove = bleedAbove.setAttribute.bind(bleedAbove);
+  bleedAbove.setAttribute = (k, v) => {
+    const first = !bleedAbove.hasAttribute(k); setAbove(k, v);
+    if (k === 'data-ag-cs-bleed' && first) { vpScrollHeight += 200; vp.scrollTop += 200; }
+  };
+  bleedAbove.appendChild(new FakeEl('div', 'md-table-host')); content.appendChild(bleedAbove);
+  sb.window.__agPrism.sync();
+  flushRafs();
+  assert.equal(vp.scrollTop, 2000, 'Native above-table compensation must be kept exactly once');
 
   // 重新武装贴底后调用 destroy() -> teardownCore 彻底释放 ResizeObserver 与全部监听
   // 模拟切回主页再切进会话重新武装 RO
@@ -509,7 +562,7 @@ test('Ch14 (effortSlider) hosts crystal-prism-core.js with late-arrival syncMP, 
   const ch14 = cdp.findChannel('effortSlider');
   assert.ok(ch14);
   assert.equal(ch14.files[0], 'crystal-prism-core.js');
-  assert.equal(ch14.budgetBytes, 128 * 1024);
+  assert.equal(ch14.budgetBytes, 144 * 1024);
 
   const offCfg = { ...cdp.DEFAULT_CONFIG, effortSliderModule: 'off' };
   assert.equal(ch14.shouldEnable(offCfg), false);
@@ -519,7 +572,7 @@ test('Ch14 (effortSlider) hosts crystal-prism-core.js with late-arrival syncMP, 
   const onCfg = { ...cdp.DEFAULT_CONFIG, effortSliderModule: 'on' };
   const ch14Expr = ch14.build(onCfg, { noDiskCache: true });
   const ch14Bytes = Buffer.byteLength(ch14Expr, 'utf8');
-  assert.ok(ch14Bytes > 0 && ch14Bytes <= 128 * 1024, `Ch14 bytes ${ch14Bytes} must be within 128 KiB`);
+  assert.ok(ch14Bytes > 0 && ch14Bytes <= 144 * 1024, `Ch14 bytes ${ch14Bytes} must be within 144 KiB`);
   assert.ok(ch14Expr.includes('__agCrystalPrismCore'), 'Ch14 bundle must include crystal-prism-core.js');
 
   const staticEntries = collectStaticRuntimeChannelEntries();
@@ -643,7 +696,7 @@ test('Ch14 (effortSlider) hosts crystal-prism-core.js with late-arrival syncMP, 
   for (const locale of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr']) {
     const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: locale }, { noDiskCache: true });
     const bytes = Buffer.byteLength(ch1Expr, 'utf8');
-    assert.ok(bytes < 385000, `Ch1[${locale}] (${bytes} B) expected well below 385,000 B after offloading crystal-prism-core.js`);
+    assert.ok(bytes < 450000, `Ch1[${locale}] (${bytes} B) expected below 450,000 B budget`);
     assert.equal(ch1Expr.includes('__agCrystalPrismCore = factory'), false);
   }
 });

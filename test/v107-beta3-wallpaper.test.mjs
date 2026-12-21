@@ -710,7 +710,7 @@ test('wallpaper-service: atomic config persistence, lazy 127.0.0.1 HTTP 206 Rang
     assert.equal(saved.ok, true);
     assert.equal(saved.serverRunning, true);
     assert.equal(svc.isEnabledSync(), true);
-    assert.equal(saved.config.opacity, 0.85);
+    assert.equal(saved.config.opacity, 0.95);
     assert.equal(saved.config.blurPx, 24);
     assert.equal(saved.config.dimOverlay, 0);
     assert.equal(saved.config.fit, 'contain');
@@ -1013,107 +1013,108 @@ test('wallpaper-client.js: 0 innerHTML, 0 :has(), balanced CSS, Browser Hole avo
   };
 
   const client = wallpaperClientMod.createWallpaperClient({ window: env.sandbox, document: env.doc });
+  try {
+    // Disabled state -> zero wallpaper root, zero html[data-ag-prism-wallpaper]
+    assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), null);
 
-  // Disabled state -> zero wallpaper root, zero html[data-ag-prism-wallpaper]
-  assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), null);
+    // 1) Activate video wallpaper -> inserted beneath host content with 5+1 anti-translation attrs
+    client.applyConfig({
+      enabled: true,
+      mediaPath: 'C:/wall/demo.mp4',
+      mediaType: 'video',
+      mediaUrl: 'http://127.0.0.1:45555/wallpaper/abc/1',
+      opacity: 0.4,
+      blurPx: 6,
+      dimOverlay: 0.5,
+      fit: 'cover',
+      pauseOnBlur: true,
+      rev: 1,
+      serverRunning: true,
+    });
 
-  // 1) Activate video wallpaper -> inserted beneath host content with 5+1 anti-translation attrs
-  client.applyConfig({
-    enabled: true,
-    mediaPath: 'C:/wall/demo.mp4',
-    mediaType: 'video',
-    mediaUrl: 'http://127.0.0.1:45555/wallpaper/abc/1',
-    opacity: 0.4,
-    blurPx: 6,
-    dimOverlay: 0.5,
-    fit: 'cover',
-    pauseOnBlur: true,
-    rev: 1,
-    serverRunning: true,
-  });
+    const wpRoot = env.doc.getElementById('ag-prism-wallpaper-root');
+    assert.ok(wpRoot, 'Wallpaper root must be mounted when enabled');
+    assert.equal(env.body.children[0], wpRoot, 'Wallpaper root must be first child at bottom of document.body');
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), 'on');
+    for (const [k, v] of NO_TR_ATTRS) {
+      assert.equal(wpRoot.getAttribute(k), v, `#ag-prism-wallpaper-root must stamp ${k}="${v}"`);
+    }
 
-  const wpRoot = env.doc.getElementById('ag-prism-wallpaper-root');
-  assert.ok(wpRoot, 'Wallpaper root must be mounted when enabled');
-  assert.equal(env.body.children[0], wpRoot, 'Wallpaper root must be first child at bottom of document.body');
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), 'on');
-  for (const [k, v] of NO_TR_ATTRS) {
-    assert.equal(wpRoot.getAttribute(k), v, `#ag-prism-wallpaper-root must stamp ${k}="${v}"`);
+    const videoEl = wpRoot.querySelector('video');
+    assert.ok(videoEl, 'Must render <video> for video wallpaper');
+    assert.equal(videoEl.muted, true);
+    assert.equal(videoEl.loop, true);
+    assert.equal(videoEl.playsInline, true);
+    assert.equal(videoEl.getAttribute('preload'), 'auto');
+    assert.equal(videoEl.paused, false, 'Video should play while visible/focused/home/motion-on');
+
+    // 2) 0fps sleep triggers: document.hidden, win-blur, chat mode, motion=off, browser hole
+    env.doc.hidden = true;
+    env.doc.dispatchEvent('visibilitychange');
+    assert.equal(videoEl.paused, true, 'Video must pause on document.hidden');
+    env.doc.hidden = false;
+    env.doc.dispatchEvent('visibilitychange');
+    assert.equal(videoEl.paused, false, 'Video must resume when document becomes visible');
+
+    env.html.setAttribute('data-ag-cs-win-blur', '1');
+    assert.equal(videoEl.paused, true, 'Video must pause on html[data-ag-cs-win-blur="1"]');
+    env.html.removeAttribute('data-ag-cs-win-blur');
+    assert.equal(videoEl.paused, false, 'Video must resume when win-blur clears');
+
+    env.html.setAttribute('data-ag-prism-mode', 'chat');
+    assert.equal(videoEl.paused, true, 'Video must pause in chat mode');
+    env.html.setAttribute('data-ag-prism-mode', 'home');
+    assert.equal(videoEl.paused, false, 'Video must resume leaving chat mode');
+
+    env.html.setAttribute('data-ag-cs-motion', 'off');
+    assert.equal(videoEl.paused, true, 'Video must pause on motion=off');
+    env.html.setAttribute('data-ag-cs-motion', 'ultra');
+    assert.equal(videoEl.paused, false, 'Video must resume when motion re-enabled');
+
+    // 3) Browser Hole avoidance (main + drawer)
+    env.body.setAttribute('data-has-browser-hole', 'true');
+    assert.equal(wpRoot.hidden, true);
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
+    assert.equal(videoEl.paused, true, 'Video must pause during browser hole');
+    env.body.removeAttribute('data-has-browser-hole');
+    assert.equal(wpRoot.hidden, false);
+    assert.equal(videoEl.paused, false);
+
+    env.body.setAttribute('data-has-drawer-browser-hole', 'true');
+    assert.equal(wpRoot.hidden, true);
+    assert.equal(videoEl.paused, true);
+    env.body.removeAttribute('data-has-drawer-browser-hole');
+    assert.equal(wpRoot.hidden, false);
+
+    // 4) Switch to static image -> old video must be properly released (pause -> removeAttribute('src') -> load)
+    const prevVideoOps = videoEl._ops;
+    client.applyConfig({
+      enabled: true,
+      mediaPath: 'C:/wall/photo.png',
+      mediaType: 'image',
+      mediaUrl: 'http://127.0.0.1:45555/wallpaper/def/2',
+      rev: 2,
+      serverRunning: true,
+    });
+    const pauseIdx = prevVideoOps.lastIndexOf('pause');
+    const rmSrcIdx = prevVideoOps.lastIndexOf('removeAttribute:src');
+    const loadIdx = prevVideoOps.lastIndexOf('load');
+    assert.ok(pauseIdx >= 0 && rmSrcIdx > pauseIdx && loadIdx > rmSrcIdx, 'Video teardown must call pause -> removeAttribute(src) -> load');
+
+    // 5) CSP <img> onerror triggers single get-media-blob -> Blob ObjectURL fallback
+    const imgEl = wpRoot.querySelector('img');
+    assert.ok(imgEl, 'Must render <img> for image wallpaper');
+    imgEl.dispatchEvent('error');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(blobCalls, 1);
+    assert.equal(env.createdUrls.length, 1);
+    assert.equal(imgEl.src, env.createdUrls[0].url);
+    assert.equal(client.getState().renderMode, 'blob-fallback');
+  } finally {
+    // 6) destroy() revokes ObjectURL, removes DOM + <style> + html attr + CSS vars + listeners
+    client.destroy();
   }
-
-  const videoEl = wpRoot.querySelector('video');
-  assert.ok(videoEl, 'Must render <video> for video wallpaper');
-  assert.equal(videoEl.muted, true);
-  assert.equal(videoEl.loop, true);
-  assert.equal(videoEl.playsInline, true);
-  assert.equal(videoEl.getAttribute('preload'), 'metadata');
-  assert.equal(videoEl.paused, false, 'Video should play while visible/focused/home/motion-on');
-
-  // 2) 0fps sleep triggers: document.hidden, win-blur, chat mode, motion=off, browser hole
-  env.doc.hidden = true;
-  env.doc.dispatchEvent('visibilitychange');
-  assert.equal(videoEl.paused, true, 'Video must pause on document.hidden');
-  env.doc.hidden = false;
-  env.doc.dispatchEvent('visibilitychange');
-  assert.equal(videoEl.paused, false, 'Video must resume when document becomes visible');
-
-  env.html.setAttribute('data-ag-cs-win-blur', '1');
-  assert.equal(videoEl.paused, true, 'Video must pause on html[data-ag-cs-win-blur="1"]');
-  env.html.removeAttribute('data-ag-cs-win-blur');
-  assert.equal(videoEl.paused, false, 'Video must resume when win-blur clears');
-
-  env.html.setAttribute('data-ag-prism-mode', 'chat');
-  assert.equal(videoEl.paused, true, 'Video must pause in chat mode');
-  env.html.setAttribute('data-ag-prism-mode', 'home');
-  assert.equal(videoEl.paused, false, 'Video must resume leaving chat mode');
-
-  env.html.setAttribute('data-ag-cs-motion', 'off');
-  assert.equal(videoEl.paused, true, 'Video must pause on motion=off');
-  env.html.setAttribute('data-ag-cs-motion', 'ultra');
-  assert.equal(videoEl.paused, false, 'Video must resume when motion re-enabled');
-
-  // 3) Browser Hole avoidance (main + drawer)
-  env.body.setAttribute('data-has-browser-hole', 'true');
-  assert.equal(wpRoot.hidden, true);
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
-  assert.equal(videoEl.paused, true, 'Video must pause during browser hole');
-  env.body.removeAttribute('data-has-browser-hole');
-  assert.equal(wpRoot.hidden, false);
-  assert.equal(videoEl.paused, false);
-
-  env.body.setAttribute('data-has-drawer-browser-hole', 'true');
-  assert.equal(wpRoot.hidden, true);
-  assert.equal(videoEl.paused, true);
-  env.body.removeAttribute('data-has-drawer-browser-hole');
-  assert.equal(wpRoot.hidden, false);
-
-  // 4) Switch to static image -> old video must be properly released (pause -> removeAttribute('src') -> load)
-  const prevVideoOps = videoEl._ops;
-  client.applyConfig({
-    enabled: true,
-    mediaPath: 'C:/wall/photo.png',
-    mediaType: 'image',
-    mediaUrl: 'http://127.0.0.1:45555/wallpaper/def/2',
-    rev: 2,
-    serverRunning: true,
-  });
-  const pauseIdx = prevVideoOps.lastIndexOf('pause');
-  const rmSrcIdx = prevVideoOps.lastIndexOf('removeAttribute:src');
-  const loadIdx = prevVideoOps.lastIndexOf('load');
-  assert.ok(pauseIdx >= 0 && rmSrcIdx > pauseIdx && loadIdx > rmSrcIdx, 'Video teardown must call pause -> removeAttribute(src) -> load');
-
-  // 5) CSP <img> onerror triggers single get-media-blob -> Blob ObjectURL fallback
-  const imgEl = wpRoot.querySelector('img');
-  assert.ok(imgEl, 'Must render <img> for image wallpaper');
-  imgEl.dispatchEvent('error');
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(blobCalls, 1);
-  assert.equal(env.createdUrls.length, 1);
-  assert.equal(imgEl.src, env.createdUrls[0].url);
-  assert.equal(client.getState().renderMode, 'blob-fallback');
-
-  // 6) destroy() revokes ObjectURL, removes DOM + <style> + html attr + CSS vars + listeners
-  client.destroy();
   assert.deepEqual(env.revokedUrls, [env.createdUrls[0].url], 'destroy() must revoke active ObjectURL');
   assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
   assert.equal(env.doc.getElementById('ag-prism-wallpaper-css'), null);
@@ -1132,18 +1133,18 @@ test('wallpaper-settings-ui.js: 0 innerHTML, 8 locales + yue migration, 5+1 anti
   const uiSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-settings-ui.js'), 'utf8');
   assert.equal(/\.innerHTML\s*=/.test(uiSrc), false, 'wallpaper-settings-ui.js must have 0 innerHTML assignments');
 
-  // Verify 8 locale packs exist, mark Beta explicitly, and have distinct titles
-  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de'];
+  // Verify all 11 canonical locale packs exist, no longer carry legacy (Beta) copy, and have distinct titles
+  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   const titles = new Set();
   for (const loc of locales) {
     const pack = wallpaperSettingsUiMod.WALLPAPER_I18N[loc];
     assert.ok(pack, `Locale pack ${loc} must exist`);
     assert.ok(pack.title && pack.pickBtn && pack.opacityLabel && pack.errUnsupportedExt);
-    assert.ok(pack.title.includes('(Beta)'), `Locale ${loc} wallpaper title must clearly show (Beta)`);
-    assert.ok(/Beta/i.test(pack.desc), `Locale ${loc} wallpaper description must clearly mention Beta`);
+    assert.equal(/\bbeta\b/i.test(pack.title), false, `Locale ${loc} wallpaper title must no longer show (Beta)`);
+    assert.equal(/\bbeta\b/i.test(pack.desc), false, `Locale ${loc} wallpaper description must no longer mention Beta`);
     titles.add(pack.title);
   }
-  assert.equal(titles.size, 8, 'All 8 locales must provide distinct localized titles');
+  assert.equal(titles.size, 11, 'All 11 locales must provide distinct localized titles');
 
   const env = createDomSandbox();
   const rpcLog = [];
@@ -1213,7 +1214,7 @@ test('wallpaper-settings-ui.js: 0 innerHTML, 8 locales + yue migration, 5+1 anti
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(rpcLog.some((r) => r.action === 'save-config' && r.payload.blurPx === 12));
 
-  // Verify settings-panel.js mounts the slot inside Appearance group and invokes W.__prismMountWallpaperUi (including on lang switch)
+  // Verify Wave 0b settings-panel.js bridge mounts in Appearance and routes wallpaper settings directly to Prism Dock
   const dlg = env.makeNode('div', { role: 'dialog' });
   const panel = env.makeNode('div', { class: 'p-6 flex flex-col gap-4' });
   const h2 = env.makeNode('h2');
@@ -1226,62 +1227,35 @@ test('wallpaper-settings-ui.js: 0 innerHTML, 8 locales + yue migration, 5+1 anti
   dlg.appendChild(panel);
   env.body.appendChild(dlg);
 
-  let mountCalls = 0;
-  let capturedSlot = null;
-  let lastMountLang = '';
+  const dockOpens = [];
+  env.sandbox.__agPrismDock = { open: (opts) => dockOpens.push(opts) };
+  globalThis.__agPrismDock = env.sandbox.__agPrismDock;
   let activeLang = 'en';
-  globalThis.__prismMountWallpaperUi = (slotEl, ctx) => {
-    mountCalls += 1;
-    capturedSlot = slotEl;
-    lastMountLang = ctx?.lang || '';
-    return wallpaperSettingsUiMod.mountWallpaperUi(slotEl, { ...ctx, window: env.sandbox, document: env.doc });
-  };
   try {
     const origDoc = globalThis.document;
     globalThis.document = env.doc;
     const mountPanel = () =>
       settingsPanelMod.mountOrSyncSettingsSection({
-        version: '1.0.7-beta.3',
-        lazyFold: false,
+        version: '1.0.9',
         getLang: () => activeLang,
-        uiText: () => ({
-          grpAppearance: 'Appearance',
-          grpBeta: 'Beta Features',
-          betaPlaceholderNotice: 'Note: This section contains experimental features that are off by default and may evolve across versions.',
-          sectionTitle: 'Obsidian Prism',
-        }),
-        isZh: () => activeLang.startsWith('zh'),
-        resolveSettingRowActiveValue: (k) => cdp.DEFAULT_CONFIG[k],
-        isSettingButtonMatch: (_k, vj, cur) => vj === JSON.stringify(cur),
-        saveSetting: () => {},
-        saveSettingsBatch: () => {},
-        formatSettingsSummary: () => 'Obsidian',
-        getThoughtTranslateMode: () => 'off',
+        document: env.doc,
         runGuardedMut: (fn) => fn(),
       });
     try {
       mountPanel();
-      assert.ok(mountCalls >= 1, 'settings-panel.js must invoke __prismMountWallpaperUi');
-      assert.ok(capturedSlot, 'settings-panel.js must pass [data-testid="prism-wallpaper-slot"]');
-      assert.equal(capturedSlot.getAttribute('data-testid'), 'prism-wallpaper-slot');
-      assert.ok(capturedSlot.closest('[data-ag-cs-group="beta"]'), 'Wallpaper slot must live inside Beta group');
-      assert.equal(capturedSlot.closest('[data-ag-cs-group="appearance"]'), null, 'Wallpaper slot must no longer live inside Appearance group');
-      const betaNotice = env.doc.querySelector('[data-ag-cs-group="beta"] [data-testid="prism-beta-notice"]');
-      assert.ok(betaNotice && /experimental/i.test(betaNotice.textContent), 'Beta group must render explicit experimental notice');
-      assert.equal(lastMountLang, 'en');
-
-      // Switch language en -> ja and verify wallpaper UI remounts/syncs with ja locale
+      const bridgeSec = env.doc.getElementById('ag-cs-settings-sec');
+      assert.ok(bridgeSec && bridgeSec.getAttribute('data-ag-prism-settings-bridge') === '1');
+      assert.equal(bridgeSec.getAttribute('data-ag-locale'), 'en');
       activeLang = 'ja';
       mountPanel();
-      assert.equal(lastMountLang, 'ja');
-      assert.equal(
-        capturedSlot.querySelector('.ag-prism-wp-title').textContent,
-        wallpaperSettingsUiMod.WALLPAPER_I18N.ja.title
-      );
+      assert.equal(bridgeSec.getAttribute('data-ag-locale'), 'ja');
+      settingsPanelMod.openSettings('wallpaper');
+      assert.deepEqual(dockOpens, [{ tab: 'wallpaper' }]);
     } finally {
       globalThis.document = origDoc;
     }
   } finally {
+    delete globalThis.__agPrismDock;
     delete globalThis.__prismMountWallpaperUi;
     client.destroy();
   }
@@ -1299,6 +1273,10 @@ test('cdp.js Channel 7: WALLPAPER_BINDING, 0 in RUNTIME_PARTS, vm.Script parse, 
 
   const expr = cdp.buildWallpaperExpression(cdp.DEFAULT_CONFIG);
   assert.ok(expr.length > 1000, 'Channel 7 expression must compile non-empty');
+  assert.ok(
+    Buffer.byteLength(expr, 'utf8') < 40 * 1024,
+    `P1 slim Ch7 L0 bundle must stay under 40 KB (got ${Buffer.byteLength(expr, 'utf8')} B)`
+  );
   assert.doesNotThrow(() => new vm.Script(expr));
   assert.doesNotThrow(() => new vm.Script(cdp.WALLPAPER_REMOVE_EXPRESSION));
   assert.doesNotThrow(() => new vm.Script(cdp.REMOVE_EXPRESSION));
@@ -1308,13 +1286,16 @@ test('cdp.js Channel 7: WALLPAPER_BINDING, 0 in RUNTIME_PARTS, vm.Script parse, 
     assert.ok(cdp.REMOVE_EXPRESSION.includes(token), `REMOVE_EXPRESSION must clean ${token}`);
   }
 
-  // Sandbox mount + idempotent reuse + WALLPAPER_REMOVE_EXPRESSION cleanup
+  // Sandbox mount + idempotent reuse + WALLPAPER_REMOVE_EXPRESSION cleanup (default P1 slim L0 omits legacy settings UI)
   const env = createDomSandbox();
   const r1 = vm.runInNewContext(expr, env.sandbox);
   assert.equal(r1.ok, true);
   assert.equal(r1.status, 'mounted');
   assert.equal(typeof env.sandbox.__agPrismWallpaper, 'object');
+  assert.equal(env.sandbox.__agPrismWallpaperSettingsUi, undefined, 'default slim Ch7 L0 must omit legacy settings UI');
   assert.equal(typeof env.sandbox.__prismMountWallpaperUi, 'function');
+  assert.equal(env.sandbox.__prismMountWallpaperUi.__prismSlimShim, true, 'default slim Ch7 L0 installs lightweight probe shim');
+  assert.equal(env.sandbox.__prismMountWallpaperUi(env.makeNode('div')), null);
   assert.equal(typeof env.sandbox.__agPrismWallpaperResolve, 'function');
   assert.equal(typeof env.sandbox.__agPrismWallpaperBridge?.resolve, 'function');
 
@@ -1322,16 +1303,39 @@ test('cdp.js Channel 7: WALLPAPER_BINDING, 0 in RUNTIME_PARTS, vm.Script parse, 
   assert.equal(r2.ok, true);
   assert.equal(r2.reused, true);
 
-  // Verify minified Channel 7 __prismMountWallpaperUi renders cleanly across locales
-  const packedSlot = env.makeNode('div', { 'data-testid': 'prism-wallpaper-slot' });
-  env.body.appendChild(packedSlot);
-  const packedUiHandle = env.sandbox.__prismMountWallpaperUi(packedSlot, { lang: 'zh-CN' });
+  // Explicit opt-in legacySettingsUi: true still compiles and mounts minified __prismMountWallpaperUi across locales
+  const legacyExpr = cdp.buildWallpaperExpression(cdp.DEFAULT_CONFIG, { legacySettingsUi: true });
+  assert.ok(
+    Buffer.byteLength(legacyExpr, 'utf8') > Buffer.byteLength(expr, 'utf8') + 20 * 1024,
+    'legacySettingsUi opt-in must include stripped ~32KB legacy settings UI'
+  );
+  const legacyEnv = createDomSandbox();
+  const lr1 = vm.runInNewContext(legacyExpr, legacyEnv.sandbox);
+  assert.equal(lr1.ok, true);
+  assert.equal(lr1.status, 'mounted');
+  assert.equal(typeof legacyEnv.sandbox.__agPrismWallpaperSettingsUi, 'object');
+  const packedSlot = legacyEnv.makeNode('div', { 'data-testid': 'prism-wallpaper-slot' });
+  legacyEnv.body.appendChild(packedSlot);
+  const packedUiHandle = legacyEnv.sandbox.__prismMountWallpaperUi(packedSlot, { lang: 'zh-CN' });
   assert.ok(packedUiHandle && packedUiHandle.root);
   assert.equal(packedSlot.querySelector('.ag-prism-wp-title').textContent, wallpaperSettingsUiMod.WALLPAPER_I18N['zh-CN'].title);
   packedUiHandle.updateLang('ja');
   assert.equal(packedSlot.querySelector('.ag-prism-wp-title').textContent, wallpaperSettingsUiMod.WALLPAPER_I18N.ja.title);
+  const lr2 = vm.runInNewContext(legacyExpr, legacyEnv.sandbox);
+  assert.equal(lr2.ok, true);
+  assert.equal(lr2.reused, true);
+  vm.runInNewContext(cdp.WALLPAPER_REMOVE_EXPRESSION, legacyEnv.sandbox);
+  assert.equal(legacyEnv.sandbox.__agPrismWallpaperSettingsUi, undefined);
 
-  // Activate a video then run WALLPAPER_REMOVE_EXPRESSION
+  // Explicit customSettingsUiSource opt-in remains supported
+  const customExpr = cdp.buildWallpaperExpression(cdp.DEFAULT_CONFIG, {
+    customSettingsUiSource: 'window.__agPrismWallpaperSettingsUi={mountWallpaperSettingsUi:(el)=>({custom:true,root:el})};window.__prismMountWallpaperUi=window.__agPrismWallpaperSettingsUi.mountWallpaperSettingsUi;',
+  });
+  const customEnv = createDomSandbox();
+  assert.equal(vm.runInNewContext(customExpr, customEnv.sandbox).ok, true);
+  assert.equal(customEnv.sandbox.__prismMountWallpaperUi(customEnv.makeNode('div'))?.custom, true);
+
+  // Activate a video then run WALLPAPER_REMOVE_EXPRESSION on slim env
   env.sandbox.__agPrismWallpaper.applyConfig({
     enabled: true,
     mediaPath: 'C:/wall/v.mp4',
@@ -1773,7 +1777,7 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   assert.equal(css.includes(':has('), false, 'WALLPAPER_CSS must contain 0 :has()');
   assert.equal(checkBalancedBraces(css), true, 'WALLPAPER_CSS must have balanced braces');
   assert.match(css, /#ag-prism-wallpaper-root\{[^}]*z-index:-1;[^}]*background:var\(--body-background,var\(--background,#0B0B0E\)\)/);
-  assert.ok(css.includes('>body:not([data-has-browser-hole="true"])'), 'Must make body background transparent when wallpaper is on');
+  assert.match(css, /html(?:\[data-ag-wp-live\])+>body\{background-color:transparent !important;/, 'Must make body background transparent when wallpaper is live');
   assert.ok(css.includes('[data-main-content-body]'), 'Must include [data-main-content-body] translucency for palette="host"');
   assert.ok(css.includes('aside,[data-testid="sidebar-split"]>div:first-child'), 'Must include sidebar translucency');
   assert.ok(css.includes('[data-testid="conversation-view"]::before{display:none !important;'), 'Must hide opaque top fade seam on conversation-view');
@@ -1882,7 +1886,7 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   assert.equal(langHandle.root.querySelector('.ag-prism-wp-title').textContent, wallpaperSettingsUiMod.WALLPAPER_I18N.ja.title);
   langHandle.destroy();
 
-  // 5) #230 [P2-4]: settings-panel.js destroys old wpSlot handle before existing.remove() on lang switch
+  // 5) Wave 0b: settings-panel.js bridge updates locale cleanly on lang switch and destroys cleanly
   const dlg = env.makeNode('div', { role: 'dialog' });
   const panel = env.makeNode('div', { class: 'p-6 flex flex-col gap-4' });
   const h2 = env.makeNode('h2');
@@ -1895,43 +1899,26 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   dlg.appendChild(panel);
   env.body.appendChild(dlg);
 
-  let destroyCount = 0;
   let activeLang = 'en';
-  globalThis.__prismMountWallpaperUi = (slotEl, ctx) => {
-    const h = wallpaperSettingsUiMod.mountWallpaperUi(slotEl, { ...ctx, window: env.sandbox, document: env.doc });
-    const origDestroy = h.destroy.bind(h);
-    h.destroy = () => {
-      destroyCount += 1;
-      origDestroy();
-    };
-    return h;
-  };
   const origDoc = globalThis.document;
   globalThis.document = env.doc;
   try {
     const mountPanel = () =>
       settingsPanelMod.mountOrSyncSettingsSection({
-        version: '1.0.7-beta.3',
-        lazyFold: false,
+        version: '1.0.9',
         getLang: () => activeLang,
-        uiText: () => ({ grpAppearance: 'Appearance', sectionTitle: 'Obsidian Prism' }),
-        isZh: () => activeLang.startsWith('zh'),
-        resolveSettingRowActiveValue: (k) => cdp.DEFAULT_CONFIG[k],
-        isSettingButtonMatch: (_k, vj, cur) => vj === JSON.stringify(cur),
-        saveSetting: () => {},
-        saveSettingsBatch: () => {},
-        formatSettingsSummary: () => 'Obsidian',
-        getThoughtTranslateMode: () => 'off',
+        document: env.doc,
         runGuardedMut: (fn) => fn(),
       });
     mountPanel();
-    assert.equal(destroyCount, 0);
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'en');
     activeLang = 'zh-CN';
     mountPanel();
-    assert.equal(destroyCount, 1, 'Language switch rebuild must call old wpSlot.__agPrismWpUiHandle.destroy() before existing.remove()');
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'zh-CN');
+    settingsPanelMod.destroy(env.doc);
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec'), null);
   } finally {
     globalThis.document = origDoc;
-    delete globalThis.__prismMountWallpaperUi;
   }
 });
 
@@ -1946,47 +1933,74 @@ test('Issue #59 regression: WALLPAPER_CSS penetrates v2.34+ inset-shell, sheet, 
   const codeWithoutComments = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
   assert.equal(/\binnerHTML\b/.test(codeWithoutComments), false, 'wallpaper-client.js must contain 0 innerHTML usage');
 
-  // Dark + light outer shell & sheet containers must be transparent (no outer color-mix stacking)
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent !important;background-color:transparent !important;}'
-    ),
-    'Dark outer shell/inset-shell/sheet/home-sheet/main-content-body must be transparent with Browser Hole avoidance'
+  // Unified dark cinema outer shell & sheet containers must be transparent under concise html[data-ag-wp-live] gate (no outer color-mix stacking)
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ :is\(\.agy-shell,\.agy-inset-shell,\.agy-sheet,\[data-ag-cs-home-sheet="1"\],\[data-main-content-body\]\)\{background:transparent !important;\}/,
+    'Outer shell/inset-shell/sheet/home-sheet/main-content-body must be transparent under html[data-ag-wp-live]'
   );
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"][data-ag-cs-theme="light"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])'
-    ),
-    'Light mode [data-ag-cs-theme="light"] must also clear .agy-inset-shell and .agy-sheet backgrounds'
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ :is\(\.agy-shell,\.agy-inset-shell,\.agy-sheet,\[data-main-content-body\],\[data-testid="sidebar-split"\],\[data-testid="sidebar-split"\]>div:first-child\)\{background-color:transparent !important;background-image:none !important;/,
+    'Outer shell/sheet/sidebar-split must clear background-color & background-image under html[data-ag-wp-live]'
   );
-  assert.ok(
-    css.includes(
-      'body:is(.theme-light,.light-theme,.light) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent !important;background-color:transparent !important;}'
-    ),
-    'Light mode body class fallback must also clear .agy-inset-shell and .agy-sheet backgrounds'
+  assert.match(
+    css,
+    /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])*:not\(\[data-ag-prism-wp-stage\]\) :is\(aside,\[data-testid="sidebar-split"\]>div:first-child,\.agy-shell \.bg-sidebar\)/,
+    'Dark mode html[data-ag-wp-live="dark"] must style sidebar translucency including .agy-shell .bg-sidebar'
   );
+  assert.equal(wallpaperClientMod.WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS_DARK must stay pure dark with 0 data-ag-wp-live="light" rules');
+  assert.equal(css.includes('data-ag-wp-live="light"'), true, '#321 WALLPAPER_CSS must include compact Luminous Veil light rules');
 
-  // Nested two-layer flex-1 containers inside .agy-sheet must be transparent with Browser Hole avoidance
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .agy-sheet:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])>div.flex-1.min-h-0.flex.flex-col,html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .agy-sheet:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])>div.flex-1.min-h-0.flex.flex-col>div.flex-1.min-w-0.h-full{background:transparent !important;background-color:transparent !important;}'
-    ),
+  // Nested two-layer flex-1 containers inside .agy-sheet must be transparent under html[data-ag-wp-live]
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ \.agy-sheet>div\.flex-1\.min-h-0\.flex\.flex-col,html(?:\[data-ag-wp-live\])+ \.agy-sheet>div\.flex-1\.min-h-0\.flex\.flex-col>div\.flex-1\.min-w-0\.h-full\{background:transparent !important;\}/,
     'Nested .agy-sheet > div.flex-1.min-h-0.flex.flex-col and > div.flex-1.min-w-0.h-full must be transparent'
   );
 
-  // Sidebar rule keeps existing substring order and appends .agy-shell .bg-sidebar in both dark and light rules
+  // Sidebar rule keeps existing substring order and appends .agy-shell .bg-sidebar in unified dark rule
   const sidebarMatches = css.match(/:is\(aside,\[data-testid="sidebar-split"\]>div:first-child,\.agy-shell \.bg-sidebar\)/g) || [];
-  assert.equal(sidebarMatches.length, 3, 'Dark + 2 light sidebar selectors must all include .agy-shell .bg-sidebar after existing order');
+  assert.equal(sidebarMatches.length, 1, 'Unified dark html[data-ag-wp-live="dark"] sidebar selector must include .agy-shell .bg-sidebar after existing order');
 
-  // Tuned conversation seat scrims (dark default ~52%, light default ~66%, customizable via --ag-prism-wp-conv-scrim)
-  assert.ok(
-    css.includes('[data-ag-cs-conv-seat="1"]:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background-color:color-mix(in srgb,var(--background,#0B0B0E) var(--ag-prism-wp-conv-scrim,52%),transparent) !important;}'),
+  // Tuned dark conversation seat scrim (default ~52%, customizable via --ag-prism-wp-conv-scrim)
+  assert.match(
+    css,
+    /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])*:not\(\[data-ag-prism-wp-stage\]\) \[data-ag-cs-conv-seat="1"\]\{background-color:color-mix\(in srgb,var\(--background,#0B0B0E\) var\(--ag-prism-wp-conv-scrim,52%\),transparent\) !important;\}/,
     'Dark conv-seat scrim should default to 52% color-mix and honor --ag-prism-wp-conv-scrim'
   );
-  assert.ok(
-    css.includes('[data-ag-cs-conv-seat="1"]:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background-color:color-mix(in srgb,var(--background,#F4F7FB) var(--ag-prism-wp-conv-scrim,66%),transparent) !important;}'),
-    'Light conv-seat scrim should default to 66% color-mix and honor --ag-prism-wp-conv-scrim'
-  );
+
+  // Runtime airtight Browser Hole avoidance: syncHoleAvoidance removes data-ag-wp-live on browser/drawer hole and restores it when cleared
+  const holeEnv = createDomSandbox();
+  const holeClient = wallpaperClientMod.createWallpaperClient({ window: holeEnv.sandbox, document: holeEnv.doc });
+  holeClient.applyConfig({
+    ...DEFAULT_WALLPAPER_CONFIG,
+    enabled: true,
+    mediaPath: 'C:/wall/hole-check.png',
+    mediaType: 'image',
+    mediaUrl: 'http://127.0.0.1:45556/wallpaper/hole/1',
+    rev: 1,
+    serverRunning: true,
+  });
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Active dark wallpaper must set data-ag-wp-live="dark"');
+
+  holeEnv.body.setAttribute('data-has-browser-hole', 'true');
+  assert.equal(holeEnv.html.getAttribute('data-ag-prism-wallpaper-hole'), '1', 'Browser hole must set data-ag-prism-wallpaper-hole="1"');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'syncHoleAvoidance must remove data-ag-wp-live on browser hole');
+
+  holeEnv.body.removeAttribute('data-has-browser-hole');
+  assert.equal(holeEnv.html.getAttribute('data-ag-prism-wallpaper-hole'), null);
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Clearing browser hole must restore data-ag-wp-live="dark"');
+
+  holeEnv.html.setAttribute('data-ag-cs-theme', 'light');
+  holeClient.previewVisualVars({});
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'light', 'Active wallpaper tracks light host theme via data-ag-wp-live="light"');
+  holeEnv.body.setAttribute('data-has-drawer-browser-hole', 'true');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'syncHoleAvoidance must remove data-ag-wp-live on drawer browser hole');
+  holeEnv.body.removeAttribute('data-has-drawer-browser-hole');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'light', 'Clearing drawer browser hole must restore data-ag-wp-live="light"');
+  holeClient.destroy();
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'destroy() must remove data-ag-wp-live');
 });
 
 test('PR #128 regression: wallpaper settings slider grid spacing, min-width:0 & monospace value pill badge', () => {
@@ -2015,4 +2029,156 @@ test('PR #128 regression: wallpaper settings slider grid spacing, min-width:0 & 
     css.includes('.ag-prism-wp-range{width:100%;margin:0;accent-color:var(--primary,#669DF6);cursor:pointer;height:18px;}'),
     'Slider range input must reset margin:0'
   );
+});
+
+test('Slice 3 A6 + A7: separate pausedByMotionOff vs pausedBySystemReducedMotion & standalone L0 visibility/blur lifecycle', () => {
+  // 1) A6 separation in standalone L0 (VM without bundled L1) & full L1
+  const l0Env = createDomSandbox();
+  let osRm = false;
+  l0Env.sandbox.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') && osRm });
+  // Simulate production reduced-motion-guard where __agPrismReducedMotion returns true for BOTH motion=off and OS RM
+  const guard = {
+    querySystemReducedMotion: () => osRm,
+    isReducedMotion: () => osRm || l0Env.html.getAttribute('data-ag-cs-motion') === 'off',
+  };
+  l0Env.sandbox.__agPrismReducedMotionGuard = guard;
+  l0Env.sandbox.__agPrismReducedMotion = guard.isReducedMotion;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-client.js'), 'utf8'), l0Env.sandbox, {
+    filename: 'wallpaper-client.js',
+  });
+  const l0Client = l0Env.sandbox.__agPrismWallpaperFactory({ window: l0Env.sandbox, document: l0Env.doc });
+
+  const videoCfg = {
+    enabled: true,
+    mediaPath: 'C:/wall/l0-life.mp4',
+    mediaType: 'video',
+    mediaUrl: 'http://127.0.0.1:45559/wallpaper/l0/1',
+    rev: 1,
+    pauseOnBlur: true,
+    serverRunning: true,
+  };
+  l0Client.applyConfig(videoCfg);
+  const vid = l0Env.doc.querySelector('#ag-prism-wallpaper-root video');
+  assert.ok(vid, 'standalone L0 must mount <video>');
+  assert.equal(l0Client.getDebugState().runtimeMounted, false, 'must be running in standalone L0');
+  assert.equal(l0Client.getDebugState().listenersBound, true, 'A7: standalone L0 must bind visibility/blur listeners');
+  assert.equal(l0Env.docListeners.get('visibilitychange')?.size || 0, 1);
+  assert.equal(l0Env.winListeners.get('blur')?.size || 0, 1);
+  assert.equal(l0Env.winListeners.get('focus')?.size || 0, 1);
+  assert.equal(vid.paused, false, 'active L0 video starts playing');
+
+  // A7: visibilitychange pauses and resumes L0 <video>
+  l0Env.doc.hidden = true;
+  l0Env.doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.equal(vid.paused, true, 'A7: doc.hidden visibilitychange must pause L0 video');
+  l0Env.doc.hidden = false;
+  l0Env.doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.equal(vid.paused, false, 'A7: visible visibilitychange must resume L0 video');
+
+  // A7: window blur pauses and focus resumes L0 <video>
+  l0Env.sandbox.dispatchEvent({ type: 'blur' });
+  assert.equal(vid.paused, true, 'A7: blur must pause L0 video when pauseOnBlur !== false');
+  l0Env.sandbox.dispatchEvent({ type: 'focus' });
+  assert.equal(vid.paused, false, 'A7: focus must resume L0 video');
+
+  // A7: pauseOnBlur: false unbinds blur/focus while keeping visibilitychange
+  l0Client.applyConfig({ ...videoCfg, pauseOnBlur: false });
+  assert.equal(l0Env.winListeners.get('blur')?.size || 0, 0, 'A7: pauseOnBlur=false must unbind blur listener');
+  assert.equal(l0Env.winListeners.get('focus')?.size || 0, 0, 'A7: pauseOnBlur=false must unbind focus listener');
+  assert.equal(l0Env.docListeners.get('visibilitychange')?.size || 0, 1, 'A7: visibilitychange stays bound');
+  l0Env.sandbox.dispatchEvent({ type: 'blur' });
+  assert.equal(vid.paused, false, 'A7: blur must not pause when pauseOnBlur=false');
+
+  // A6: motionLevel='off' only -> pausedByMotionOff=true, pausedBySystemReducedMotion=false, pausedByReducedMotion=true
+  l0Env.html.setAttribute('data-ag-cs-motion', 'off');
+  l0Client.syncVideoPlayback();
+  let st = l0Client.getState();
+  assert.equal(st.pausedByMotionOff, true);
+  assert.equal(st.pausedBySystemReducedMotion, false);
+  assert.equal(st.pausedByReducedMotion, true);
+  assert.equal(vid.paused, true);
+
+  // A6: OS prefers-reduced-motion only -> pausedByMotionOff=false, pausedBySystemReducedMotion=true, pausedByReducedMotion=true
+  l0Env.html.setAttribute('data-ag-cs-motion', 'standard');
+  osRm = true;
+  l0Client.syncVideoPlayback();
+  st = l0Client.getState();
+  assert.equal(st.pausedByMotionOff, false);
+  assert.equal(st.pausedBySystemReducedMotion, true);
+  assert.equal(st.pausedByReducedMotion, true);
+  // ignoreReducedMotion clears OS RM pause
+  l0Env.html.setAttribute('data-ag-cs-ignore-rm', '1');
+  l0Client.syncVideoPlayback();
+  st = l0Client.getState();
+  assert.equal(st.pausedBySystemReducedMotion, false);
+  assert.equal(st.pausedByReducedMotion, false);
+  assert.equal(vid.paused, false);
+
+  // A6: both motion-off and OS RM active with ignoreReducedMotion -> only pausedByMotionOff remains true
+  l0Env.html.setAttribute('data-ag-cs-motion', 'off');
+  l0Client.syncVideoPlayback();
+  st = l0Client.getState();
+  assert.equal(st.pausedByMotionOff, true);
+  assert.equal(st.pausedBySystemReducedMotion, false);
+  assert.equal(st.pausedByReducedMotion, true);
+
+  // A7: L1 takeover cleanly unbinds all L0 listeners
+  l0Env.html.setAttribute('data-ag-cs-motion', 'standard');
+  l0Client.applyConfig({ ...videoCfg, pauseOnBlur: true });
+  assert.equal(l0Env.winListeners.get('blur')?.size || 0, 1);
+  let fakeDestroyed = false;
+  const fakeL1 = () => ({
+    applyConfig: () => ({}),
+    syncHoleAvoidance: () => false,
+    syncVideoPlayback: () => {},
+    shouldPauseVideo: () => false,
+    setLastError: () => {},
+    getState: () => ({ enabled: true }),
+    getDebugState: () => ({ runtimeMounted: true, listenersBound: false }),
+    destroy: () => { fakeDestroyed = true; },
+  });
+  assert.equal(l0Client.attachRuntimeModules(fakeL1), true);
+  assert.equal(l0Env.docListeners.get('visibilitychange')?.size || 0, 0, 'A7: L1 handoff must unbind L0 visibilitychange');
+  assert.equal(l0Env.winListeners.get('blur')?.size || 0, 0, 'A7: L1 handoff must unbind L0 blur');
+  assert.equal(l0Env.winListeners.get('focus')?.size || 0, 0, 'A7: L1 handoff must unbind L0 focus');
+  l0Client.destroy();
+  assert.equal(fakeDestroyed, true);
+
+  // A7: standalone L0 destroy() also unbinds all L0 listeners
+  const l0Env2 = createDomSandbox();
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-client.js'), 'utf8'), l0Env2.sandbox, {
+    filename: 'wallpaper-client.js',
+  });
+  const l0Client2 = l0Env2.sandbox.__agPrismWallpaperFactory({ window: l0Env2.sandbox, document: l0Env2.doc });
+  l0Client2.applyConfig(videoCfg);
+  assert.equal(l0Client2.getDebugState().listenersBound, true);
+  l0Client2.destroy();
+  assert.equal(l0Client2.getDebugState().listenersBound, false);
+  assert.equal(l0Env2.docListeners.get('visibilitychange')?.size || 0, 0);
+  assert.equal(l0Env2.winListeners.get('blur')?.size || 0, 0);
+  assert.equal(l0Env2.winListeners.get('focus')?.size || 0, 0);
+
+  // 2) A6 separation in full L1 (runtime-curator.js)
+  const l1Env = createDomSandbox();
+  let l1OsRm = false;
+  l1Env.sandbox.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') && l1OsRm });
+  const l1Client = wallpaperClientMod.createWallpaperClient({ window: l1Env.sandbox, document: l1Env.doc });
+  try {
+    l1Client.applyConfig({ ...DEFAULT_WALLPAPER_CONFIG, ...videoCfg });
+    l1Env.html.setAttribute('data-ag-cs-motion', 'off');
+    l1Client.syncVideoPlayback();
+    assert.equal(l1Client.getState().pausedByMotionOff, true);
+    assert.equal(l1Client.getState().pausedBySystemReducedMotion, false);
+    assert.equal(l1Client.getState().pausedByReducedMotion, true);
+    assert.equal(l1Client.getDebugState().pausedByMotionOff, true);
+
+    l1Env.html.setAttribute('data-ag-cs-motion', 'standard');
+    l1OsRm = true;
+    l1Client.syncVideoPlayback();
+    assert.equal(l1Client.getState().pausedByMotionOff, false);
+    assert.equal(l1Client.getState().pausedBySystemReducedMotion, true);
+    assert.equal(l1Client.getState().pausedByReducedMotion, true);
+  } finally {
+    l1Client.destroy();
+  }
 });

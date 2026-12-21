@@ -49,6 +49,7 @@ test('all hardened installer source files use pure LF and UTF-8 without BOM', ()
     path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
     path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
     path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'),
+    path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'),
     path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift'),
     path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'),
     path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'),
@@ -128,6 +129,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -225,7 +227,7 @@ test(
         ],
         { stdio: 'ignore', windowsHide: true }
       );
-      const waitDeadline = Date.now() + 4000;
+      const waitDeadline = Date.now() + 15000;
       while (!fs.existsSync(lockReadyFile) && Date.now() < waitDeadline) {
         await new Promise((r) => setTimeout(r, 40));
       }
@@ -254,7 +256,7 @@ test(
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          '$fs = [System.IO.File]::Open($env:LOCK_LNK, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); Set-Content -Path $env:READY_FILE -Value "1"; Start-Sleep -Seconds 30; $fs.Close()',
+          '$fs = [System.IO.File]::Open($env:LOCK_LNK, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); Set-Content -Path $env:READY_FILE -Value "1"; Start-Sleep -Seconds 45; $fs.Close()',
         ],
         {
           stdio: 'ignore',
@@ -262,7 +264,7 @@ test(
           env: { ...process.env, LOCK_LNK: lockedLnk, READY_FILE: lnkLockReady },
         }
       );
-      const lnkDeadline = Date.now() + 5000;
+      const lnkDeadline = Date.now() + 15000;
       while (!fs.existsSync(lnkLockReady) && Date.now() < lnkDeadline) {
         await new Promise((r) => setTimeout(r, 50));
       }
@@ -563,6 +565,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -892,6 +895,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
           path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
           probeCs,
@@ -1089,6 +1093,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }

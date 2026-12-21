@@ -35,7 +35,20 @@
     return null;
   }
 
-  const isMenu = (doc) => !!qs(doc, '[data-testid="model-selector-panel"], .ces-menu-section, [data-ces-effort-row="true"], [role="dialog"] [data-ces-settings]');
+  const isOpenPanel = (el) => {
+    if (!el || el.isConnected === false || el.hidden === true) return false;
+    if (el.hasAttribute?.('hidden') || el.hasAttribute?.('inert')) return false;
+    if (ga(el, 'aria-hidden') === 'true' || ga(el, 'data-state') === 'closed') return false;
+    if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+    return true;
+  };
+  const findOpenPanel = (doc) => {
+    const ms = globalRoot?.__agPrismModelSync;
+    if (ms?.findOpenPanel) return ms.findOpenPanel(doc, '[data-testid="model-selector-panel"]');
+    for (const el of qa(doc, '[data-testid="model-selector-panel"]')) if (isOpenPanel(el)) return el;
+    return null;
+  };
+  const isMenu = (doc) => Boolean(findOpenPanel(doc) || qs(doc, '.ces-menu-section, [data-ces-effort-row="true"], [role="dialog"] [data-ces-settings]'));
 
   const HC_A = 'data-hover-card-popup';
   const SB_SEL = 'aside,[data-testid="sidebar-split"]>div:first-child,[data-testid="conversation-row-sidebar"],[data-testid="project-header"],[data-hover-card-popup]';
@@ -74,7 +87,7 @@
   }
 
   function syncBilingualDom(doc) {
-    const p = qs(doc, '[data-testid="model-selector-panel"]');
+    const p = findOpenPanel(doc);
     if (!p) return;
     for (const g of qa(p, '[data-testid="model-selector-effort-group"]')) {
       if (!ga(g, 'data-model-base')) {
@@ -146,13 +159,16 @@
     if (typeof BaseMO !== 'function') return null;
     return function TMO(cb) {
       const subId = 'effort-slider-' + ++tmoSeq;
-      let tm = null, closeTm = null, lastAt = 0, q = [], disc = false, wasOpen = false, curTrig = null, unBus = null;
+      let tm = null, closeTm = null, lastAt = 0, q = [], disc = false, wasOpen = false, unBus = null;
+      const obsTrigs = new Set();
       const syncTrig = () => {
         if (disc) return;
-        const tr = qs(doc, TR_SEL);
-        if (!tr || tr === curTrig) return;
-        curTrig = tr;
-        try { inner.observe(tr, { characterData: true, subtree: true }); } catch {}
+        obsTrigs.forEach((el) => { if (!el || el.isConnected === false) obsTrigs.delete(el); });
+        for (const tr of qa(doc, TR_SEL)) {
+          if (!tr || tr.isConnected === false || obsTrigs.has(tr)) continue;
+          obsTrigs.add(tr);
+          try { inner.observe(tr, { characterData: true, subtree: true }); } catch {}
+        }
       };
       const flush = (fSync) => {
         tm = null;
@@ -215,11 +231,14 @@
           if (t === doc?.body && typeof bus?.subscribe === 'function') {
             if (unBus) { try { unBus(); } catch {} unBus = null; }
             try {
+              const directBody = normOpts?.subtree === false;
               unBus = bus.subscribe(subId, onRecords, {
-                priority: 'low',
+                priority: directBody ? 'normal' : 'low',
+                target: t,
+                observeBody: true,
                 observeOptions: {
                   childList: normOpts?.childList !== false,
-                  subtree: normOpts?.subtree !== false,
+                  subtree: !directBody,
                   attributes: !!normOpts?.attributes,
                   attributeFilter: normOpts?.attributeFilter,
                 },
@@ -237,7 +256,7 @@
           if (tm !== null) { clearTimeout(tm); tm = null; }
           if (closeTm !== null) { clearTimeout(closeTm); closeTm = null; }
           if (unBus) { try { unBus(); } catch {} unBus = null; }
-          curTrig = null;
+          obsTrigs.clear();
           q = [];
           return inner.disconnect();
         },

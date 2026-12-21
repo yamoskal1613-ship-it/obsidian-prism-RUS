@@ -19,7 +19,7 @@ const APP_DATA = IS_MAC
 const PORT_FILE = path.join(APP_DATA, 'Antigravity', 'DevToolsActivePort');
 const DEFAULT_MAX_SAFE_FILE_BYTES = 1024 * 1024;
 
-function readPkgVersionSafe(rootDir, fallback = '1.0.9-beta.2') {
+function readPkgVersionSafe(rootDir, fallback = '1.1.1') {
   try {
     const pkgPath = path.join(rootDir || path.resolve(__dirname, '..', '..'), 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -42,13 +42,45 @@ function normalizeFsComparePath(p) {
   return IS_WIN ? resolved.toLowerCase() : resolved;
 }
 
+const WIN_TRUSTED_GEMINI_SUBDIRS = ['config', 'antigravity', 'antigravity-cli'];
+const WIN_SYSTEM_SENSITIVE_DIR_RE = /^[a-z]:[\\/](?:windows|programdata|system volume information|\$recycle\.bin)(?:[\\/]|$)/i;
+
+function resolveTrustedWindowsGeminiRootJunction(dirPath, { platform = process.platform, fsImpl = fs, homeDir = os.homedir() } = {}) {
+  if (platform !== 'win32') return null;
+  const normDir = path.resolve(String(dirPath || '')).toLowerCase();
+  const geminiRoot = path.join(path.resolve(homeDir), '.gemini');
+  const matched = WIN_TRUSTED_GEMINI_SUBDIRS.some(
+    (sub) => path.resolve(path.join(geminiRoot, sub)).toLowerCase() === normDir
+  );
+  if (!matched) return null;
+  try {
+    const lst = fsImpl.lstatSync(dirPath);
+    if (!lst || !lst.isSymbolicLink()) return null;
+    const st = fsImpl.statSync(dirPath);
+    if (!st || !st.isDirectory()) return null;
+    const rawReal = typeof fsImpl.realpathSync?.native === 'function'
+      ? fsImpl.realpathSync.native(dirPath)
+      : fsImpl.realpathSync(dirPath);
+    const real = String(rawReal || '').replace(/^\\\\\?\\(?=[a-zA-Z]:\\)/, '');
+    if (!real || real.startsWith('\\\\') || WIN_SYSTEM_SENSITIVE_DIR_RE.test(real)) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
+function isTrustedWindowsGeminiRootJunction(dirPath, opts = {}) {
+  return Boolean(resolveTrustedWindowsGeminiRootJunction(dirPath, opts));
+}
+
 function assertSafeRegularFileSync(filePath, maxBytes = DEFAULT_MAX_SAFE_FILE_BYTES, opts = null) {
   const resolved = path.resolve(String(filePath || ''));
   if (!resolved) throw new Error('Empty file path');
-  const parentDir = path.dirname(resolved);
+  const rawParentDir = path.dirname(resolved);
+  const parentDir = resolveTrustedWindowsGeminiRootJunction(rawParentDir) || rawParentDir;
   const parentStat = fs.lstatSync(parentDir);
   if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
-    throw new Error(`Refusing symbolic link or non-directory parent: ${parentDir}`);
+    throw new Error(`Refusing symbolic link or non-directory parent: ${rawParentDir}`);
   }
   const st = fs.lstatSync(resolved);
   if (st.isSymbolicLink() || !st.isFile()) {
@@ -72,9 +104,95 @@ function assertSafeRegularFileSync(filePath, maxBytes = DEFAULT_MAX_SAFE_FILE_BY
   return { resolved, stat: st };
 }
 
+function withBoundedFileSync(filePath, maxBytes, consume) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error('Invalid file byte budget');
+  const before = fs.lstatSync(filePath);
+  if (!before.isFile() || before.nlink !== 1) throw new Error('Invalid bounded file');
+  if (before.size > maxBytes) throw new Error('File exceeds byte budget');
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
+  const fd = fs.openSync(filePath, flags);
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.nlink !== 1
+      || opened.dev !== before.dev || opened.ino !== before.ino) throw new Error('Invalid bounded file');
+    if (opened.size > maxBytes) throw new Error('File exceeds byte budget');
+    const result = consume(fd, opened.size, opened.mode & 0o777);
+    const after = fs.fstatSync(fd);
+    if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || after.nlink !== 1) {
+      throw new Error('File changed while reading');
+    }
+    return result;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function readBoundedRegularFileSync(filePath, maxBytes) {
+  return withBoundedFileSync(filePath, maxBytes, (fd, size) => {
+    const bytes = Buffer.allocUnsafe(size);
+    for (let offset = 0; offset < size;) {
+      const count = fs.readSync(fd, bytes, offset, size - offset, offset);
+      if (count === 0) throw new Error('File changed while reading');
+      offset += count;
+    }
+    return bytes;
+  });
+}
+
+function copyBoundedRegularFileSync(source, target, maxBytes) {
+  return withBoundedFileSync(source, maxBytes, (fd, size, mode) => {
+    const chunk = Buffer.allocUnsafe(Math.min(size, 64 * 1024));
+    const output = fs.openSync(target, 'wx', mode);
+    try {
+      for (let offset = 0; offset < size;) {
+        const count = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - offset), offset);
+        if (count === 0) throw new Error('File changed while reading');
+        let written = 0;
+        while (written < count) {
+          const countWritten = fs.writeSync(output, chunk, written, count - written);
+          if (countWritten === 0) throw new Error('Unable to write staged file');
+          written += countWritten;
+        }
+        offset += count;
+      }
+      return size;
+    } finally {
+      fs.closeSync(output);
+    }
+  });
+}
+
+function createDirectoryBudget(maxEntries, maxDepth) {
+  let remaining = maxEntries;
+  return (depth) => {
+    if (depth > maxDepth || --remaining < 0) {
+      const error = new Error('Directory traversal exceeds entry or depth budget');
+      error.code = 'DIRECTORY_BUDGET_EXCEEDED';
+      throw error;
+    }
+  };
+}
+
+function* iterateDirectorySync(directory, maxEntries = Infinity) {
+  const handle = fs.opendirSync(directory);
+  const noteEntry = createDirectoryBudget(maxEntries, 0);
+  try {
+    let entry;
+    while ((entry = handle.readSync()) !== null) {
+      noteEntry(0);
+      yield entry;
+    }
+  } finally {
+    handle.closeSync();
+  }
+}
+
 function writeFileAtomicNoSymlinkSync(filePath, data, opts = null) {
-  const resolved = path.resolve(String(filePath || ''));
-  const dir = path.dirname(resolved);
+  const rawResolved = path.resolve(String(filePath || ''));
+  const rawDir = path.dirname(rawResolved);
+  const trustedDir = resolveTrustedWindowsGeminiRootJunction(rawDir);
+  const dir = trustedDir || rawDir;
+  const resolved = trustedDir ? path.join(dir, path.basename(rawResolved)) : rawResolved;
   const ensureDir = Boolean(opts && opts.mkdir);
   const maxBytes = opts && opts.maxBytes !== undefined ? opts.maxBytes : DEFAULT_MAX_SAFE_FILE_BYTES;
   const mode = (opts && opts.mode) || 0o600;
@@ -93,6 +211,9 @@ function writeFileAtomicNoSymlinkSync(filePath, data, opts = null) {
     const dirStat = fs.lstatSync(dir);
     if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
       throw new Error(`Refusing symbolic link directory: ${dir}`);
+    }
+    if (isSymlinkPathSync(resolved)) {
+      throw new Error(`Refusing symbolic link path: ${resolved}`);
     }
   }
 
@@ -141,24 +262,15 @@ function writeFileAtomicNoSymlinkSync(filePath, data, opts = null) {
         if (!IS_WIN || !['EBUSY', 'EPERM', 'EACCES', 'EEXIST'].includes(err && err.code)) {
           throw err;
         }
+        if (attempt < 2) {
+          try {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt === 0 ? 15 : 40);
+          } catch {}
+        }
       }
     }
-    if (!renamed) {
-      if (IS_WIN && ['EBUSY', 'EPERM', 'EACCES', 'EEXIST'].includes(lastErr && lastErr.code)) {
-        if (isSymlinkPathSync(dir) || isSymlinkPathSync(resolved)) {
-          throw new Error(`Refusing symbolic link path: ${resolved}`);
-        }
-        if (checkExistingRegular && fs.existsSync(resolved)) {
-          assertSafeRegularFileSync(resolved, maxBytes);
-        }
-        fs.copyFileSync(tmpPath, resolved);
-        try {
-          fs.unlinkSync(tmpPath);
-        } catch {}
-      } else {
-        throw lastErr;
-      }
-    }
+    // Never copy over a live target: copyFile can truncate it before failing.
+    if (!renamed) throw lastErr;
     try {
       fs.chmodSync(resolved, mode);
     } catch {}
@@ -209,8 +321,14 @@ module.exports = {
   PORT_FILE,
   readPkgVersionSafe,
   isSymlinkPathSync,
+  resolveTrustedWindowsGeminiRootJunction,
+  isTrustedWindowsGeminiRootJunction,
   normalizeFsComparePath,
   assertSafeRegularFileSync,
+  readBoundedRegularFileSync,
+  copyBoundedRegularFileSync,
+  createDirectoryBudget,
+  iterateDirectorySync,
   writeFileAtomicNoSymlinkSync,
   writeFileAtomicallyNoSymlinkSync: writeFileAtomicNoSymlinkSync,
   getFileSig,

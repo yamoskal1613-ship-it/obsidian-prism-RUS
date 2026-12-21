@@ -303,6 +303,12 @@ test('bindMicroInteractions explicitly skips .ag-prism-thought-raw-toggle and .a
     root.dispatch('pointerdown', { target: normalBtn });
     assert.equal(normalBtn.animateCalls.length, 1);
     assert.deepEqual(normalBtn.animateCalls[0].keyframes[1], { transform: 'scale(0.965)' });
+    for (const attrs of [{ 'data-testid': 'model-selector-trigger' }, { 'data-testid': 'input-send-button' }, { 'data-testid': 'stop-button' }, { 'data-testid': 'conversation-row-sidebar' }, { class: 'ag-pp2d-cell is-avail' }]) {
+      const owned = createTestElement('button', attrs);
+      owned.getBoundingClientRect = () => assert.fail('CSS-owned controls must skip press layout measurement');
+      root.appendChild(owned); root.dispatch('pointerdown', { target: owned });
+      assert.equal(owned.animateCalls.length, 0, 'Do not layer a second button animation over the existing one');
+    }
 
     root.dispatch('pointerdown', { target: roleBtn });
     assert.equal(roleBtn.animateCalls.length, 1);

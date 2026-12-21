@@ -408,3 +408,105 @@ test('titleBarOverlay (#129): re-asserts on window focus and coalesces burst res
     api.destroy();
   }
 });
+
+test('titleBarOverlay (#258 / PR #274): cold-start light without theme classes stays light via colorScheme / prefers-color-scheme:light on boot and focus', () => {
+  // 1) No theme class on body/html, html.style.colorScheme = 'light' (even with dark placeholder backgroundColor)
+  const ctx1 = createOverlaySandbox({
+    bodyClass: '',
+    initialConfig: { palette: 'obsidian', lightPreset: 'crystal' },
+  });
+  ctx1.sb.__agPrism.destroy();
+
+  // Direct cold-boot with colorScheme='light' & dark placeholder computed backgroundColor before ui-runtime runs
+  const runColdBoot = ({ colorScheme = '', computedBg = '', mmLight = false, mmDark = false } = {}) => {
+    const base = createOverlaySandbox({
+      bodyClass: '',
+      initialConfig: { palette: 'obsidian', lightPreset: 'crystal' },
+    });
+    base.sb.__agPrism.destroy();
+    base.overlayCalls.length = 0;
+    base.html.style.colorScheme = colorScheme;
+    base.sb.getComputedStyle = (el) => ({
+      backgroundColor: computedBg,
+      getPropertyValue: (prop) => (prop === 'color-scheme' ? colorScheme : base.computedVars.get(String(prop)) || el.style.getPropertyValue(prop) || ''),
+    });
+    base.sb.matchMedia = (q) => ({
+      matches: String(q).includes('light') ? mmLight : String(q).includes('dark') ? mmDark : false,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const uiFactory = require(path.join(ROOT, 'ui-runtime.js'));
+    vm.runInNewContext(`(${uiFactory.toString()})(${JSON.stringify({ ...cdp.DEFAULT_CONFIG, palette: 'obsidian', lightPreset: 'crystal' })})`, base.sb);
+    return base;
+  };
+
+  const c1 = runColdBoot({ colorScheme: 'light', computedBg: 'rgb(11, 11, 14)', mmDark: true });
+  try {
+    assert.equal(c1.html.getAttribute('data-ag-cs-theme'), 'light', 'colorScheme="light" must beat dark placeholder bg on cold start');
+    assert.deepEqual(plain(c1.overlayCalls.at(-1)), { color: '#e8eef6', symbolColor: '#334155' }, 'cold-start overlay must stay light');
+    // focus event triggers rS -> syncTitleBarOverlay({ ...sO, isDark: undefined }) -> dDk(doc, win) must stay light
+    const beforeFocus = c1.overlayCalls.length;
+    c1.sb.dispatchWindowEvent('focus');
+    assert.equal(c1.overlayCalls.length, beforeFocus + 1);
+    assert.deepEqual(plain(c1.overlayCalls.at(-1)), { color: '#e8eef6', symbolColor: '#334155' }, 'focus re-sync with isDark:undefined must stay light via colorScheme');
+  } finally {
+    c1.sb.__agPrism.destroy();
+  }
+
+  // 2) No theme class & no colorScheme, prefers-color-scheme: light matches -> stays light on boot and focus
+  const c2 = runColdBoot({ colorScheme: '', computedBg: 'rgb(11, 11, 14)', mmLight: true, mmDark: false });
+  try {
+    assert.equal(c2.html.getAttribute('data-ag-cs-theme'), 'light', 'prefers-color-scheme:light must resolve light on cold start');
+    assert.deepEqual(plain(c2.overlayCalls.at(-1)), { color: '#e8eef6', symbolColor: '#334155' });
+    const beforeFocus = c2.overlayCalls.length;
+    c2.sb.dispatchWindowEvent('focus');
+    assert.equal(c2.overlayCalls.length, beforeFocus + 1);
+    assert.deepEqual(plain(c2.overlayCalls.at(-1)), { color: '#e8eef6', symbolColor: '#334155' }, 'focus re-sync with isDark:undefined must stay light via matchMedia');
+  } finally {
+    c2.sb.__agPrism.destroy();
+  }
+});
+
+test('ui-runtime (P1-B5): syncs telemetryMetrics, telemetrySpeedCard & telemetryCardOrder root attrs and re-syncs __agPrismTelemetry on change', () => {
+  const ctx = createOverlaySandbox({
+    bodyClass: 'theme-standalone dark',
+    initialConfig: { telemetryMetrics: 'ctx,rate', telemetrySpeedCard: false, telemetryCardOrder: 'rate,ctx', telemetryVialMode: 'bar' },
+  });
+  const telSyncCalls = [];
+  ctx.sb.__agPrismTelemetry = { sync: (c) => telSyncCalls.push({ m: c.telemetryMetrics, s: c.telemetrySpeedCard, o: c.telemetryCardOrder, v: c.telemetryVialMode }) };
+  const api = ctx.sb.__agPrism;
+  try {
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-metrics'), 'ctx,rate');
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-speed-card'), '0');
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-card-order'), 'rate,ctx');
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-vial-mode'), 'bar');
+
+    api.sync({ telemetryMetrics: 'ctx,cost,rate' });
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-metrics'), 'ctx,cost,rate');
+    assert.equal(telSyncCalls.at(-1)?.m, 'ctx,cost,rate');
+
+    const beforeSpeed = telSyncCalls.length;
+    api.saveSettingsBatch({ telemetrySpeedCard: true });
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-speed-card'), '1');
+    assert.equal(telSyncCalls.length, beforeSpeed + 1);
+    assert.equal(telSyncCalls.at(-1)?.s, true);
+
+    const beforeOrder = telSyncCalls.length;
+    api.saveSettingsBatch({ telemetryCardOrder: 'cost,rate,ctx' });
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-card-order'), 'cost,rate,ctx');
+    assert.equal(telSyncCalls.length, beforeOrder + 1);
+    assert.equal(telSyncCalls.at(-1)?.o, 'cost,rate,ctx');
+
+    const beforeVial = telSyncCalls.length;
+    api.saveSettingsBatch({ telemetryVialMode: 'vial' });
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-vial-mode'), 'vial');
+    assert.equal(telSyncCalls.length, beforeVial + 1);
+    assert.equal(telSyncCalls.at(-1)?.v, 'vial');
+  } finally {
+    api.destroy();
+    assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-metrics'), false);
+    assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-speed-card'), false);
+    assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-card-order'), false);
+    assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-vial-mode'), false);
+  }
+});

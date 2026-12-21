@@ -15,6 +15,11 @@ const {
   evaluateSelectorsInDoc,
   buildLiveProbeExpression,
 } = require(path.join(ROOT_DIR, 'src', 'compat', 'host-selectors.cjs'));
+const {
+  HOST_SETTINGS_BRIDGE_SPEC,
+  evaluateSettingsBridgeInDoc,
+  buildLiveBridgeProbeExpression,
+} = require(path.join(ROOT_DIR, 'src', 'compat', 'host-settings-bridge.cjs'));
 
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const decodeHtmlAttr = (s) =>
@@ -251,6 +256,63 @@ function matchSelectorGroup(allElements, selector) {
   return hits;
 }
 
+export const V237_UI_SURFACE_SPECS = Object.freeze([
+  Object.freeze({ id: 'stepPlanChip', selector: '[data-testid="step-plan-chip"]' }),
+  Object.freeze({ id: 'askQuestionReadonly', selector: '[data-testid="ask-question-entry-readonly"]' }),
+  Object.freeze({ id: 'sidecarIframe', selector: '[data-testid="sidecar-iframe-slot"], iframe[data-testid="sidecar-iframe"]' }),
+  Object.freeze({ id: 'xtermTerminal', selector: '.xterm, [data-testid="bottom-terminal-panel"]' }),
+  Object.freeze({ id: 'titlebarWindowControls', selector: '[data-testid="custom-window-controls"], [data-testid="pane-titlebar-toolbar"], [data-testid="window-controls"], .agy-window-controls' }),
+  Object.freeze({ id: 'overviewReviewDetail', selector: '[data-testid="overview-panel-row-review-detail"]' }),
+  Object.freeze({ id: 'overviewDecoratorRow', selector: '[data-testid="overview-decorator-row"]' }),
+]);
+
+export function evaluateV237UiSurfacesInDoc(doc, specs = V237_UI_SURFACE_SPECS) {
+  const entries = (Array.isArray(specs) ? specs : V237_UI_SURFACE_SPECS).map((s) => {
+    let count = 0;
+    try {
+      count = doc?.querySelectorAll ? doc.querySelectorAll(s.selector).length : 0;
+    } catch {}
+    return { id: s.id, selector: s.selector, found: count > 0, count };
+  });
+  const customWinControlsAttr = doc?.documentElement?.getAttribute?.('data-ag-custom-win-controls') === '1';
+  const foundCount = entries.filter((e) => e.found).length;
+  return {
+    advisory: true,
+    nonGating: true,
+    status: foundCount > 0 ? 'DETECTED' : 'IDLE',
+    customWindowControls: customWinControlsAttr,
+    customWinControlsAttr,
+    entries,
+  };
+}
+
+export function buildLiveV237SurfacesExpression(specs = V237_UI_SURFACE_SPECS) {
+  const payload = JSON.stringify((Array.isArray(specs) ? specs : V237_UI_SURFACE_SPECS).map((s) => ({ id: s.id, selector: s.selector })));
+  return `(() => {
+    const specs = ${payload};
+    const entries = specs.map((s) => {
+      let count = 0;
+      try {
+        count = typeof document !== 'undefined' && document.querySelectorAll ? document.querySelectorAll(s.selector).length : 0;
+      } catch {}
+      return { id: s.id, selector: s.selector, found: count > 0, count };
+    });
+    const attr = typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute
+      ? document.documentElement.getAttribute('data-ag-custom-win-controls') === '1'
+      : false;
+    const hostCwc = typeof electronNative !== 'undefined' && electronNative && electronNative.customWindowControls === true;
+    const foundCount = entries.filter((e) => e.found).length;
+    return {
+      advisory: true,
+      nonGating: true,
+      status: foundCount > 0 ? 'DETECTED' : 'IDLE',
+      customWindowControls: Boolean(hostCwc || attr),
+      customWinControlsAttr: attr,
+      entries,
+    };
+  })()`;
+}
+
 export function runSnapshotProbe(htmlPath, opts = {}) {
   const absPath = path.resolve(htmlPath);
   const doc = parseHtmlToReadonlyDoc(fs.readFileSync(absPath, 'utf8'));
@@ -261,6 +323,8 @@ export function runSnapshotProbe(htmlPath, opts = {}) {
     snapshotPath: path.relative(ROOT_DIR, absPath).replace(/\\/g, '/'),
     title: doc.title,
     ...evaluateSelectorsInDoc(doc, { contracts: opts.contracts || HOST_SELECTOR_CONTRACTS, snapshotShellOnly }),
+    settingsBridge: evaluateSettingsBridgeInDoc(doc, HOST_SETTINGS_BRIDGE_SPEC),
+    v237UiSurfaces: evaluateV237UiSurfacesInDoc(doc),
   };
 }
 
@@ -280,7 +344,7 @@ function fetchLoopbackJson(port, urlPath, timeoutMs = 2500) {
 export async function runLiveProbe(opts = {}) {
   const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
   const port = opts.port || cdp.readPort();
-  if (!port) throw new Error(`未发现本机 Antigravity CDP 调试端口（检查 ${cdp.PORT_FILE}）`);
+  if (!port) throw new Error(`未发现本机 Antigravity CDP 调试端口（检查 ${cdp.PORT_FILE}）。请先启动 Antigravity 并确保已启用调试端口，或使用 --snapshot <htmlPath> 进行离线快照探测`);
   const versionInfo = await fetchLoopbackJson(port, '/json/version');
   const pages = await cdp.listPages(port);
   const eligible = pages.filter((p) => cdp.isEligibleTarget(p));
@@ -290,11 +354,25 @@ export async function runLiveProbe(opts = {}) {
   try {
     const expr = buildLiveProbeExpression(opts.contracts || HOST_SELECTOR_CONTRACTS, { snapshotShellOnly: opts.shellOnly === true });
     const probeRes = await session.evaluate(expr, false, 4000);
+    let settingsBridge = null;
+    try {
+      settingsBridge = await session.evaluate(buildLiveBridgeProbeExpression(), false, 2500);
+    } catch {
+      settingsBridge = { advisory: true, nonGating: true, status: 'UNAVAILABLE', entries: [] };
+    }
+    let v237UiSurfaces = null;
+    try {
+      v237UiSurfaces = await session.evaluate(buildLiveV237SurfacesExpression(), false, 2500);
+    } catch {
+      v237UiSurfaces = { advisory: true, nonGating: true, status: 'UNAVAILABLE', entries: [] };
+    }
     return {
       source: 'live', port, targetTitle: target.title || '',
       browser: versionInfo?.Browser || '',
       userAgent: versionInfo?.['User-Agent'] || probeRes?.host?.userAgent || '',
       ...probeRes,
+      settingsBridge,
+      v237UiSurfaces,
     };
   } finally {
     session.close();
@@ -313,11 +391,30 @@ export function formatCompatReport(report) {
     const countInfo = r.count > 0 ? `n=${r.count}${r.visibleCount > 0 ? ` vis=${r.visibleCount}` : ''}` : 'n=0';
     lines.push(`${badge(r.status).padEnd(11)} ${r.id.padEnd(22)} ${r.tier.padEnd(9)} ${r.scope.padEnd(13)} ${r.matchedLayer.padEnd(11)} ${countInfo.padEnd(12)} >=${r.sinceHostVersion}${r.fragile ? ' [FRAGILE]' : ''}`);
   }
+  if (report.settingsBridge && Array.isArray(report.settingsBridge.entries)) {
+    lines.push('-'.repeat(86));
+    lines.push(`Settings Bridge (Advisory / Non-gating) : ${report.settingsBridge.status || 'UNKNOWN'}`);
+    for (const e of report.settingsBridge.entries) {
+      const b = e.found ? '[READY]' : '[FALLBACK]';
+      const detail = e.id === 'showThinking' ? `checked=${String(e.checked)}` : `method=${e.method || 'none'}`;
+      lines.push(`${b.padEnd(11)} ${String(e.id || '').padEnd(22)} ${String(e.tier || 'advisory').padEnd(9)} ${String(e.scope || '').padEnd(13)} ${detail} fallbackToNative=${Boolean(e.fallbackToNative)}`);
+    }
+  }
+  if (report.v237UiSurfaces && Array.isArray(report.v237UiSurfaces.entries)) {
+    lines.push('-'.repeat(86));
+    const cwc = report.v237UiSurfaces.customWindowControls ? 'on' : 'off';
+    const cwcAttr = report.v237UiSurfaces.customWinControlsAttr ? '1' : '0';
+    lines.push(`v2.37 UI Surfaces (Advisory / Non-gating) : status=${report.v237UiSurfaces.status || 'IDLE'} customWindowControls=${cwc} attr=${cwcAttr}`);
+    for (const s of report.v237UiSurfaces.entries) {
+      const b = s.found ? '[FOUND]' : '[IDLE]';
+      lines.push(`${b.padEnd(11)} ${String(s.id || '').padEnd(24)} n=${Number(s.count || 0)}`);
+    }
+  }
   return lines.join('\n');
 }
 
 function parseCliArgs(argv) {
-  const args = { snapshot: '', live: false, json: false, strictAll: false, shellOnly: false, failOnFallback: false, port: 0 };
+  const args = { snapshot: '', live: false, json: false, strictAll: false, shellOnly: false, failOnFallback: false, help: false, port: 0 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--snapshot' && argv[i + 1]) args.snapshot = argv[++i];
@@ -326,6 +423,7 @@ function parseCliArgs(argv) {
     else if (a === '--strict-all') args.strictAll = true;
     else if (a === '--shell-only') args.shellOnly = true;
     else if (a === '--fail-on-fallback') args.failOnFallback = true;
+    else if (a === '--help' || a === '-h') args.help = true;
     else if (a === '--port' && argv[i + 1]) args.port = Number(argv[++i]) || 0;
   }
   return args;
@@ -333,9 +431,13 @@ function parseCliArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
   const args = parseCliArgs(process.argv.slice(2));
+  const usage = '用法: node scripts/probe-host-compat.mjs [--live] [--json] [--port <n>] | --snapshot <htmlPath> [--json] [--strict-all] [--help]';
+  if (args.help) {
+    console.log(usage);
+    process.exit(0);
+  }
   if (!args.snapshot && !args.live) {
-    console.error('用法: node scripts/probe-host-compat.mjs --snapshot <htmlPath> [--json] [--strict-all] | --live [--json] [--port <n>]');
-    process.exit(1);
+    args.live = true;
   }
   (async () => {
     const report = args.live

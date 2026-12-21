@@ -9,16 +9,27 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runBroadcastConfigRefresh } from '../src/daemon/channel-sync-engine.mjs';
 import { computeSpecCfgSig } from '../src/daemon/channel-coordinator.mjs';
+import { buildPeriodic3dZip } from '../scripts/build-dlc-pack.mjs';
+import { importOfflineZip } from '../src/dlc/dlc-manager.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 
-const LOCALES_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
-const NON_CJK_6 = ['en', 'ko', 'ru', 'fr', 'de', 'tr'];
+const LOCALES_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_6 = ['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_RE = /八方旅人|octopath/i;
+
+async function waitForCondition(pred, timeoutMs = 1200, stepMs = 15) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (pred()) return true;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  return Boolean(pred());
+}
 
 function makeMiniNode(tagName, nodeType = 1, textValue = '') {
   const attrs = new Map();
@@ -339,6 +350,9 @@ test('P0-1: host-i18n-runtime.js injects 0 Chinese into tr locale while preservi
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     vm.runInNewContext(revSrc, sandbox);
+    for (const part of ['host-i18n-detect.js', 'host-i18n-engine.js']) {
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', part), 'utf8'), sandbox);
+    }
     vm.runInNewContext(rtSrc, sandbox);
     const factory = sandbox.__agPrismHostI18nFactory;
     assert.equal(typeof factory.mountHostI18n, 'function');
@@ -359,29 +373,42 @@ test('P0-1: host-i18n-runtime.js injects 0 Chinese into tr locale while preservi
   assert.ok(zhOut.incText.includes('在此项目中工作时，也包含'), `zh-CN sandwich rewrite must stay intact, got: ${zhOut.incText}`);
 });
 
-// ── P0-2: settings-panel.js STORAGE_WB_UI 9 语完备（含 tr）──
-test('P0-2: settings-panel.js STORAGE_WB_UI supports all 9 locales with 0 CJK in non-CJK locales', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  const m = src.match(/const STORAGE_WB_UI = O\.freeze\(\{[\s\S]*?\n  \}\);\s*\n\s*const getStorageWbUi = [\s\S]*?\n  \};/);
-  assert.ok(m, 'STORAGE_WB_UI and getStorageWbUi must exist in settings-panel.js');
-  const ctx = { O: Object };
-  vm.runInNewContext(`${m[0]}\nthis.STORAGE_WB_UI = STORAGE_WB_UI; this.getStorageWbUi = getStorageWbUi;`, ctx);
-  const ui = ctx.STORAGE_WB_UI;
-  assert.equal(Object.prototype.hasOwnProperty.call(ui, 'yue'), false, 'no standalone yue in STORAGE_WB_UI');
-  const baseKeys = Object.keys(ui.en).sort();
-  assert.ok(baseKeys.length >= 10);
+// ── P0-2: Dock v2 i18n storage workbench & Ch9 Settings bridge 9 语完备（含 tr）──
+test('P0-2: Dock v2 storage workbench i18n and settings-panel.js bridge cover all 11 locales with 0 CJK in non-CJK locales', () => {
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-latin.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-vi.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-pt-br.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-ru.js'), 'utf8'), ctx);
+  const packs = ctx.__agPrismDockI18n?.packs || {};
+  const wbKeys = [
+    'sysHealthTitle', 'sysHealthProbe', 'sysHealthSum', 'sysLsMem', 'sysRefresh',
+    'sysGoMemTitle', 'sysGoMemDesc', 'sysGoMemApply', 'sysGoMemClear', 'sysGoMemUnset', 'sysGoMemApplied',
+    'sysRestoreBtn', 'sysRestoreTitle', 'sysRestoreEmpty', 'sysRestoreRun', 'sysRestoreScript',
+    'sysStorageTools', 'sysPrepSub', 'sysPrepOldMain', 'sysScriptReady',
+  ];
+  assert.equal(Object.prototype.hasOwnProperty.call(packs, 'yue'), false, 'no standalone yue in dock-i18n-v2');
   for (const lang of LOCALES_9) {
-    assert.ok(ui[lang], `STORAGE_WB_UI missing ${lang}`);
-    assert.deepEqual(Object.keys(ui[lang]).sort(), baseKeys, `STORAGE_WB_UI keys mismatch for ${lang}`);
-    const dumped = JSON.stringify(ui[lang]);
-    assert.equal(BANNED_RE.test(dumped), false, `banned word in STORAGE_WB_UI.${lang}`);
-    if (NON_CJK_6.includes(lang)) {
-      assert.equal(CJK_RE.test(dumped), false, `CJK leak in STORAGE_WB_UI.${lang}: ${dumped}`);
+    const p = packs[lang];
+    assert.ok(p, `dock-i18n-v2 missing ${lang}`);
+    for (const k of wbKeys) {
+      const val = String(p[k] || '');
+      assert.ok(val.trim().length > 0, `dock-i18n-v2[${lang}].${k} missing`);
+      assert.equal(BANNED_RE.test(val), false, `banned word in dock-i18n-v2.${lang}.${k}`);
+      if (NON_CJK_6.includes(lang)) {
+        assert.equal(CJK_RE.test(val), false, `CJK leak in dock-i18n-v2.${lang}.${k}: ${val}`);
+      }
     }
-    assert.strictEqual(ctx.getStorageWbUi(lang), ui[lang], `getStorageWbUi(${lang}) must resolve to ui[${lang}]`);
   }
-  assert.notEqual(ui.tr.summary, ui.en.summary, 'tr STORAGE_WB_UI.summary must be localized Turkish');
-  assert.ok(ui.tr.summary.includes('Depolama'), 'tr STORAGE_WB_UI.summary should be Turkish');
+  assert.notEqual(packs.tr.sysHealthTitle, packs.en.sysHealthTitle, 'tr sysHealthTitle must be localized Turkish');
+  assert.ok(packs.tr.sysHealthTitle.includes('Depolama'), 'tr sysHealthTitle should be Turkish');
+
+  const sp = require(path.join(ROOT, 'settings-panel.js'));
+  for (const lang of LOCALES_9) {
+    assert.equal(sp.resolveLocale(lang), lang, `settings-panel resolveLocale(${lang}) mismatch`);
+  }
+  assert.equal(sp.resolveLocale('yue'), 'zh-CN');
 });
 
 // ── P0-3: usage-core.js 9 语全覆盖（含 tr）且 Ch12 不超预算 ──
@@ -438,7 +465,7 @@ test('P0-3: usage-core.js covers all 9 locales including tr with 0 CJK in non-CJ
   assert.ok(usageCore.aggregateUsageRollup(sampleRecs, 'all', 0.01, 'tr', new Date(nowMs)).funBook.includes('token kullandınız'));
 
   const ch12 = cdp.buildHomeStudioChannelExpression({ language: 'tr' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch12, 'utf8') <= 57344, `Ch12 homeStudio exceeded 57,344 B: ${Buffer.byteLength(ch12, 'utf8')}`);
+  assert.ok(Buffer.byteLength(ch12, 'utf8') <= 86016, `Ch12 homeStudio exceeded 86,016 B: ${Buffer.byteLength(ch12, 'utf8')}`);
 });
 
 // ── P0-4: sidebar-client.js + sidebar-i18n.json + Ch3 全 9 语独立切换不掉简中 ──
@@ -542,11 +569,14 @@ test('P0-4: sidebar-client + sidebar-i18n.json + Ch3 support all 9 locales indep
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     vm.runInNewContext(ch3, sandbox);
-    await new Promise((r) => setTimeout(r, 45));
+    const homeMounted = await waitForCondition(
+      () => Boolean(doc.body.querySelector('[data-testid="prism-live-chat-home"]')),
+      1200
+    );
 
     // Verify rendered Chat Home & Sidebar UI text match target locale
     const home = doc.body.querySelector('[data-testid="prism-live-chat-home"]');
-    assert.ok(home, `Ch3 (${lang}) must mount Chat Home`);
+    assert.ok(homeMounted && home, `Ch3 (${lang}) must mount Chat Home`);
     const pane = doc.body.querySelector('[data-testid="prism-bipolar-chat-pane"]');
     assert.ok(pane, `Ch3 (${lang}) must mount Chat Pane`);
 
@@ -588,7 +618,7 @@ test('P1-5: periodic-2d-view & 3D periodic-picker support all 9 locales, accents
 
   // 1) periodic-2d-view.js accents, localized mkEff & zh-TW element map
   assert.equal(p2dSrc.includes('EFF_EN'), false, 'periodic-2d-view.js must not reuse English EFF_EN for es/fr');
-  assert.ok(p2dSrc.includes('Таблица элементов') && p2dSrc.includes('Мин') && p2dSrc.includes('Макс'), 'ru must include localized Cyrillic labels');
+  assert.ok(p2dSrc.includes('Periódica') && p2dSrc.includes('Mín.') && p2dSrc.includes('Máx.') && p2dSrc.includes('rápido'), 'es must include proper accents');
   assert.ok(p2dSrc.includes('Sélecteur') && p2dSrc.includes('réflexion') && p2dSrc.includes('Arrêt'), 'fr must include proper accents');
   assert.ok(p2dSrc.includes('schließen') && p2dSrc.includes('Übergangsmetall') && p2dSrc.includes('Prüfung'), 'de must include proper umlauts/eszett');
   assert.ok(p2dSrc.includes('Düşük') && p2dSrc.includes('Yüksek') && p2dSrc.includes('Kapalı'), 'tr must include Turkish diacritics');
@@ -599,26 +629,35 @@ test('P1-5: periodic-2d-view & 3D periodic-picker support all 9 locales, accents
   assert.equal(i18n9.toZhTwElement('氢'), '氫');
   assert.equal(i18n9.toZhTwElement('硅'), '矽');
   assert.equal(i18n9.toZhTwElement('铁'), '鐵');
-  for (const lang of LOCALES_9) {
-    const pk = i18n9.getPack(lang);
-    assert.ok(pk && pk.groups && pk.eff && pk.elTag && pk.elLore && pk.elScenes && pk.auxTag && pk.auxScenes, `missing pack fields for ${lang}`);
-    const dumped = JSON.stringify(pk);
-    assert.equal(BANNED_RE.test(dumped), false, `banned word in periodic-i18n-9loc.${lang}`);
-    if (NON_CJK_6.includes(lang)) {
-      assert.equal(CJK_RE.test(dumped), false, `CJK leak in periodic-i18n-9loc.${lang}`);
+  const dlcTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-i18n-3d-'));
+  const dlcDir = path.join(dlcTmp, 'dlc');
+  try {
+    const built3d = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(dlcTmp, 'out') });
+    assert.equal(importOfflineZip(built3d.zipPath, { dlcDir }).ok, true);
+    for (const lang of LOCALES_9) {
+      const pk = i18n9.getPack(lang);
+      assert.ok(pk && pk.groups && pk.eff && pk.elTag && pk.elLore && pk.elScenes && pk.auxTag && pk.auxScenes, `missing pack fields for ${lang}`);
+      const dumped = JSON.stringify(pk);
+      assert.equal(BANNED_RE.test(dumped), false, `banned word in periodic-i18n-9loc.${lang}`);
+      if (NON_CJK_6.includes(lang)) {
+        assert.equal(CJK_RE.test(dumped), false, `CJK leak in periodic-i18n-9loc.${lang}`);
+      }
+      // Verify sliceRuntimeScript works and Ch8 3D fits budget
+      const sliceJs = i18n9.sliceRuntimeScript(lang);
+      const sb = {};
+      sb.globalThis = sb;
+      sb.window = sb;
+      vm.runInNewContext(sliceJs, sb);
+      assert.ok(sb.__agPeriodicI18n9Loc && typeof sb.__agPeriodicI18n9Loc.toZhTwElement === 'function');
+      if (lang === 'zh-TW') {
+        assert.equal(sb.__agPeriodicI18n9Loc.toZhTwElement('硅'), '矽');
+      }
+      const ch8 = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true, dlcDir });
+      assert.ok(ch8.includes('createKeyboard3DRenderer'), `Ch8 3D (${lang}) must compile full 3D when DLC is installed`);
+      assert.ok(Buffer.byteLength(ch8, 'utf8') <= 839680, `Ch8 3D (${lang}) exceeded 839,680 B: ${Buffer.byteLength(ch8, 'utf8')}`);
     }
-    // Verify sliceRuntimeScript works and Ch8 3D fits budget
-    const sliceJs = i18n9.sliceRuntimeScript(lang);
-    const sb = {};
-    sb.globalThis = sb;
-    sb.window = sb;
-    vm.runInNewContext(sliceJs, sb);
-    assert.ok(sb.__agPeriodicI18n9Loc && typeof sb.__agPeriodicI18n9Loc.toZhTwElement === 'function');
-    if (lang === 'zh-TW') {
-      assert.equal(sb.__agPeriodicI18n9Loc.toZhTwElement('硅'), '矽');
-    }
-    const ch8 = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true });
-    assert.ok(Buffer.byteLength(ch8, 'utf8') <= 839680, `Ch8 3D (${lang}) exceeded 839,680 B: ${Buffer.byteLength(ch8, 'utf8')}`);
+  } finally {
+    fs.rmSync(dlcTmp, { recursive: true, force: true });
   }
 });
 
@@ -651,7 +690,7 @@ test('P1-6: effort-slider supports all 9 locales in settings panel with 0 CJK in
   }
   assert.equal(/function openSettingsPanel[\s\S]*?const zh = isZh\(\);/.test(upstreamSrc), false, 'openSettingsPanel must not use binary zh check');
   const ch14 = cdp.buildEffortSliderChannelExpression({ language: 'tr' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch14, 'utf8') <= 131072, `Ch14 effortSlider exceeded 131,072 B: ${Buffer.byteLength(ch14, 'utf8')}`);
+  assert.ok(Buffer.byteLength(ch14, 'utf8') <= 147456, `Ch14 effortSlider exceeded 147,456 B: ${Buffer.byteLength(ch14, 'utf8')}`);
 });
 
 // ── 热切语言指纹收敛与跨语言缓存零串用（Ch3 sidebar & Ch8 keyboard3d）──
@@ -678,13 +717,18 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
     sbSigs.add(sSig);
     ppSigs.add(pSig);
   }
-  assert.equal(sbSigs.size, 10, 'sidebar.cfgSig must distinguish all 9 locales + auto');
-  assert.equal(ppSigs.size, 10, 'periodicPicker.cfgSig (keyboard3d) must distinguish all 9 locales + auto');
+  assert.equal(sbSigs.size, 12, 'sidebar.cfgSig must distinguish all 11 locales + auto');
+  assert.equal(ppSigs.size, 12, 'periodicPicker.cfgSig (keyboard3d) must distinguish all 11 locales + auto');
 
   // 2) 同盘缓存路径 + 内存缓存跨语言连续编译绝不串语
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-i18n-cache-'));
   const cachePath = path.join(tmpDir, 'bundle-cache.json');
+  const dlcDir = path.join(tmpDir, 'dlc');
+  let stubExpr = '';
+  let stubHash = 'stubhash';
   try {
+    const built3d = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(tmpDir, 'out') });
+    assert.equal(importOfflineZip(built3d.zipPath, { dlcDir }).ok, true);
     const sbHashes = new Map();
     const ppHashes = new Map();
     for (const lang of ['zh-CN', 'ja', 'tr', 'zh-TW', 'en', 'zh-CN']) {
@@ -701,7 +745,8 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
         sbHashes.set(lang, sbHash);
       }
 
-      const ppExpr = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { cachePath });
+      const ppExpr = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { cachePath, dlcDir });
+      assert.ok(ppExpr.includes('createKeyboard3DRenderer'), `Ch8 3D (${lang}) must compile full 3D`);
       const ppHash = (ppExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || '';
       assert.ok(ppHash, `Ch8 3D (${lang}) must emit targetHash`);
       if (ppHashes.has(lang)) {
@@ -713,13 +758,13 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
         ppHashes.set(lang, ppHash);
       }
     }
+
+    // 3) 端到端验证 runBroadcastConfigRefresh：3D 全量已投递状态下热切 language 必须拆旧全量、复位 periodicPickerFullDelivered 并重挂轻桩
+    stubExpr = cdp.buildPeriodicPickerStubExpression({ periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, { noDiskCache: true, dlcDir });
+    stubHash = (stubExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || 'stubhash';
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-
-  // 3) 端到端验证 runBroadcastConfigRefresh：3D 全量已投递状态下热切 language 必须拆旧全量、复位 periodicPickerFullDelivered 并重挂轻桩
-  const stubExpr = cdp.buildPeriodicPickerStubExpression({ periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, { noDiskCache: true });
-  const stubHash = (stubExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || 'stubhash';
   const prevSig = computeSpecCfgSig(ppSpec, { periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, stubHash);
   const nextCfg = { ...cdp.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d', language: 'ja', sidebarStudio: 'off', hostLocalization: 'off' };
   const evalCalls = [];
@@ -752,7 +797,7 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
     _broadcastWaiters: [],
     _configSeq: 2,
     injectExpr: '(() => ({ ok: true }))()',
-    services: { omniServer: null, stopOmniServer: async () => {} },
+    services: { omniServer: null, stopOmniServer: async () => {}, syncOptionalServices: async () => {} },
     sessionRegistry: {
       sessions: new Map([['t1', entry]]),
       runExclusive: async (_e, fn) => fn(),

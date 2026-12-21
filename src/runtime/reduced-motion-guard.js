@@ -55,6 +55,11 @@
     return readRootAttr(de, MOTION_ATTR, 'agCsMotion') === 'off';
   }
 
+  function isBatterySaving(doc) {
+    const de = doc && doc.documentElement;
+    return readRootAttr(de, 'data-ag-cs-battery-saving', 'agCsBatterySaving') === '1';
+  }
+
   function isIgnoringReducedMotion(doc) {
     const de = doc && doc.documentElement;
     return readRootAttr(de, IGNORE_ATTR, 'agCsIgnoreRm') === '1';
@@ -83,7 +88,7 @@
   function isReducedMotion(docOverride, winOverride) {
     const doc = resolveDoc(docOverride, winOverride);
     const win = resolveWin(winOverride, doc);
-    if (isMotionLevelOff(doc)) return true;
+    if (isMotionLevelOff(doc) || isBatterySaving(doc)) return true;
     if (isIgnoringReducedMotion(doc)) return false;
     return querySystemReducedMotion(win);
   }
@@ -91,6 +96,7 @@
   function dispatchChangeEvent(win, doc, enabled) {
     const detail = {
       ignoreReducedMotion: enabled,
+      batterySaving: isBatterySaving(doc),
       reduced: isReducedMotion(doc, win),
     };
     const targets = [];
@@ -104,6 +110,14 @@
         targets[i].dispatchEvent(ev);
       } catch {}
     }
+  }
+
+  function clearDeIgnore(de) {
+    if (!de) return;
+    try {
+      if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
+      if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
+    } catch {}
   }
 
   function applyIgnoreReducedMotion(flag, docOverride, winOverride) {
@@ -123,10 +137,7 @@
           changed = true;
         }
       } else if (prev) {
-        try {
-          if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
-          if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
-        } catch {}
+        clearDeIgnore(de);
         changed = true;
       }
     }
@@ -136,15 +147,15 @@
     return enabled;
   }
 
+  function notifyChange(docOverride, winOverride) {
+    const doc = resolveDoc(docOverride, winOverride);
+    const win = resolveWin(winOverride, doc);
+    dispatchChangeEvent(win, doc, isIgnoringReducedMotion(doc));
+  }
+
   function dispose(docOverride, winOverride) {
     const doc = resolveDoc(docOverride, winOverride);
-    const de = doc && doc.documentElement;
-    if (de) {
-      try {
-        if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
-        if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
-      } catch {}
-    }
+    clearDeIgnore(doc && doc.documentElement);
   }
 
   return {
@@ -152,10 +163,12 @@
     MOTION_ATTR,
     EVENT_NAME,
     isMotionLevelOff,
+    isBatterySaving,
     isIgnoringReducedMotion,
     querySystemReducedMotion,
     isReducedMotion,
     applyIgnoreReducedMotion,
+    notifyChange,
     dispose,
   };
 });

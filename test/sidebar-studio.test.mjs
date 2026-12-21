@@ -45,6 +45,23 @@ const LIVE_ADAPTER_FILE = path.resolve(__dirname, '../vendor/sidebar-studio/live
 const CLIENT_FILE = path.resolve(__dirname, '../vendor/sidebar-studio/sidebar-client.js');
 const WORKBENCH_SERVER_FILE = path.resolve(ROOT_DIR, 'workbench/server.cjs');
 
+// 避开 WHATWG Fetch 标准禁止端口列表（防止并发下 listen(0) 偶发分到 5060/6000/6665-6669/10080 等导致 undici fetch 报 bad port）
+const FETCH_BAD_PORTS = new Set([1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080]);
+async function listenWorkbenchSafe(createFn) {
+  for (let i = 0; i < 12; i++) {
+    const wb = createFn();
+    const srv = wb.server || wb;
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = srv.address()?.port;
+    if (port && !FETCH_BAD_PORTS.has(port)) return wb;
+    await new Promise((resolve) => wb.close(resolve));
+  }
+  const wb = createFn();
+  const srv = wb.server || wb;
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  return wb;
+}
+
 function makeTempEnv(prefix = 'ag-prism-sbv2-') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const statePath = path.join(root, 'config', 'obsidian-prism-sidebar.json');
@@ -1110,9 +1127,8 @@ test('Workbench /api/studio/* isolation contract (end-to-end HTTP security, RPC,
   const prevEnv = process.env.AG_PRISM_GEMINI_CONFIG_DIR;
   process.env.AG_PRISM_GEMINI_CONFIG_DIR = decoyDir;
 
-  const wb = createWorkbenchServer({ watch: false });
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false }));
   const server = wb.server || wb;
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   let sandboxRootPath = null;
@@ -1854,15 +1870,14 @@ test('Workbench Studio roots and host adapter are owned by the gateway', async (
   const { createWorkbenchServer } = createRequire(import.meta.url)(WORKBENCH_SERVER_FILE);
   const env = makeTempEnv();
   let adapterReads = 0;
-  const wb = createWorkbenchServer({ watch: false, studioOptions: {
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false, studioOptions: {
     knowledgeRoot: env.knowledgeRoot,
     hostAdapter: { getCatalog() { adapterReads++; return { health: 'ready', items: [] }; } },
-  } });
+  } }));
   t.after(async () => {
     await new Promise((resolve) => wb.close(resolve));
     fs.rmSync(env.root, { recursive: true, force: true });
   });
-  await new Promise((resolve) => wb.listen(0, '127.0.0.1', resolve));
   const response = await fetch(`http://127.0.0.1:${wb.address().port}/api/studio/state`);
   assert.equal(response.status, 200);
   assert.equal(adapterReads, 0);
@@ -1886,9 +1901,8 @@ test('a transient ready catalog omission does not change permanent Chat ownershi
 test('HTTP Studio returns a structured 413 at the payload limit', async (t) => {
   const { createRequire } = await import('node:module');
   const { createWorkbenchServer } = createRequire(import.meta.url)(WORKBENCH_SERVER_FILE);
-  const wb = createWorkbenchServer({ watch: false });
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false }));
   t.after(() => new Promise((resolve) => wb.close(resolve)));
-  await new Promise((resolve) => wb.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${wb.address().port}`;
   const response = await fetch(`${origin}/api/studio/rpc`, {
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Studio-Token': wb.getStudioToken() },
@@ -2351,7 +2365,6 @@ test('v2 sidebar-client enforces zero-empty-screen circuit breaker, honest non-f
           { label: 'Gemini 4 Neon (High)', tagDescription: 'For most deep reasoning and complex problems' },
           { label: 'Gemini 4 Neon (XHigh)', tagDescription: 'For most deep reasoning and complex problems' },
           { label: 'Gemini 4 Carbon (High)', tagDescription: 'For your hardest, long-horizon tasks' },
-          { label: 'Gemini 4 Argon (High)', tagDescription: 'The original Gemini 4 model for advanced workflows' },
           { label: 'Gemini 4 Hydrogen (XHigh)', tagDescription: 'For speed and efficiency in execution tasks' },
           { label: 'Gemini 3.8 Flash (Medium)', tagDescription: '' },
           { label: 'Orchestrator (Neon)', tagDescription: 'Should be excluded' },
@@ -2477,11 +2490,10 @@ test('v2 sidebar-client enforces zero-empty-screen circuit breaker, honest non-f
   assert.equal(win.__agPrismSidebar.getState().engaged, false);
   assert.equal(nativeSb.classList.contains('ag-prism-sb-native-hidden'), false, '熔断期间不得隐藏原生侧栏');
 
-  // 动态模型清单：必须包含 5 款纯 Gemini 模型（含 Neon 与 3.8 Flash），严禁混入 Orchestrator / Claude / GPT-OSS
+  // 动态模型清单：必须包含 4 款纯 Gemini 模型（含 Neon 与 3.8 Flash），严禁混入 Orchestrator / Claude / GPT-OSS
   assert.deepEqual(Array.from(win.__agPrismSidebar.getState().models), [
     'Gemini 4 Neon',
     'Gemini 4 Carbon',
-    'Gemini 4 Argon',
     'Gemini 4 Hydrogen',
     'Gemini 3.8 Flash',
   ]);
@@ -3019,9 +3031,13 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
           currentView: '/',
           chatDraft: { kind: 'knowledge', folderId: null, sparkProjectId: null },
           assignments: {
-            'chat-know-1': { mode: 'chat', placement: { kind: 'knowledge', folderId: null }, continuation: 'ready' },
+            'chat-know-1': { mode: 'chat', placement: { kind: 'knowledge', folderId: null }, continuation: 'ready', instructionSnapshot: 'Frozen Pure persona' },
             'chat-spark-1': { mode: 'chat', placement: { kind: 'spark', sparkProjectId: 'sp1' }, continuation: 'ready' },
           },
+          prefs: { chatPolicy: {
+            pure: { instructionsEnabled: true, instructions: 'New Pure persona' },
+            spark: { instructionsEnabled: true, instructions: 'New Spark persona' },
+          } },
           knowledgeFolders: [],
           sparkProjects: [],
           chatSidebar: { knowledge: { rootItems: [], folders: [] }, spark: { projects: [] }, archived: { items: [], totalCount: 0 } },
@@ -3053,6 +3069,10 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(startCalls[0].customAgentSpec.config.case, 'customAgent');
   assert.equal(startCalls[0].customAgentSpec.config.value.excludeDefaultComponents, true);
   assert.ok(startCalls[0].customAgentSpec.config.value.toolNames.includes('search_web'));
+  const identity = (config) => config.systemPromptSections.find((section) => section.title === 'identity').content;
+  assert.match(identity(startCalls[0].customAgentSpec.config.value), /^Persona and tone[^\n]*\nNew Pure persona\n\n/);
+  await win.__agPrismSidebarHostOps.deliverFirstMessage({ idempotencyKey: 'iso-k1:s', cascadeId: resv.cascadeId, kind: 'knowledge', message: 'Hi' });
+  assert.equal(identity(rawSendCalls[0].cascadeConfig.plannerConfig.plannerTypeConfig.value), identity(startCalls[0].customAgentSpec.config.value));
   assert.ok(!startCalls[0].customAgentSpec.config.value.toolNames.includes('write_file'));
   assert.equal(startCalls[0].customAgentSpec.customizationConfig.enableJsonHooks, false);
   assert.equal(startCalls[0].customAgentSpec.cascadeConfig.plannerConfig.customizationDiscoveryConfig.hooks.inheritUser, false);
@@ -3076,6 +3096,8 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.planModel, 1528);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.case, 'customAgent');
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value.excludeDefaultComponents, true);
+  assert.match(identity(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value), /\nFrozen Pure persona\n\n/);
+  assert.doesNotMatch(identity(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value), /New Pure persona/);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, true);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.toolConfig.writeToFile.forceDisable, true);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.customizationDiscoveryConfig.hooks.inheritUser, false);
@@ -3085,6 +3107,7 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
     cascadeConfig: { plannerConfig: { planModel: 1532 } },
   });
   const patchedSpark = wrapperSendCalls[2];
+  assert.doesNotMatch(identity(patchedSpark.cascadeConfig.plannerConfig.plannerTypeConfig.value), /New Spark persona/);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, true);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.invokeSubagent.enabled, false);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.writeToFile.forceDisable, false, 'Spark 默认保留受控文件写入');
@@ -3092,6 +3115,12 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.runCommand.forceDisable, undefined, 'Spark 仅将命令设为 OFF 审批，不强制禁用');
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.runCommand.autoCommandConfig.autoExecutionPolicy, 1);
 
+  rootEl.__reactFiber$iso.sibling.sibling.memoizedProps.value.core.conversationService = {
+    reserveConversation: async ({ customInstructions }) => ({ cascadeId: customInstructions === 'New Spark persona' ? 'conv-spark' : '' }),
+    sendMessage: async ({ cascadeId, customInstructions }) => ({ cascadeId, status: customInstructions === 'New Spark persona' ? 'delivered' : 'not-received' }),
+  };
+  assert.equal((await win.__agPrismSidebarHostOps.reserveSession({ kind: 'spark', idempotencyKey: 'iso-spark:r' })).cascadeId, 'conv-spark');
+  assert.equal((await win.__agPrismSidebarHostOps.deliverFirstMessage({ kind: 'spark', idempotencyKey: 'iso-spark:s', cascadeId: 'conv-spark' })).status, 'delivered');
   // 3) destroy() 后 100% 卸除守卫
   const origFnBeforeDestroy = fakeLsWrapper.sendUserCascadeMessage;
   win.__agPrismSidebar.destroy();
@@ -3106,6 +3135,7 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
 
   // 默认策略自动补齐
   const initialPolicy = svc.getSnapshot().prefs.chatPolicy;
+  const expectedInstructions = 'A\nB\n\t' + '😀'.repeat(3997) + 'Z';
   assert.equal(initialPolicy.pure.webSearch, true);
   assert.equal(initialPolicy.pure.zeroTools, false);
   assert.deepEqual(initialPolicy.pure.allowedPlugins, []);
@@ -3119,9 +3149,12 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
       chatPolicy: {
         pure: {
           zeroTools: false,
+          instructionsEnabled: true,
+          instructions: 'A\r\nB\r\t\x00\x08\x0b\x0c\x1f\x7f' + '😀'.repeat(3997) + 'Zextra',
           allowedPlugins: ['companion-pack', 'COMPANION-PACK', 'bad\nname', '   '],
           allowedMcps: ['docs-mcp'],
         },
+        spark: { instructionsEnabled: false, instructions: 'Spark persona' },
         showTelemetryAboveComposer: false,
       },
     },
@@ -3131,6 +3164,18 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
   assert.deepEqual(res1.snapshot.prefs.chatPolicy.pure.allowedMcps, ['docs-mcp']);
   assert.equal(res1.snapshot.prefs.chatPolicy.spark.schedule, true, '更新 Pure 不应影响 Spark 既有配置');
   assert.equal(res1.snapshot.prefs.chatPolicy.showTelemetryAboveComposer, false);
+  assert.equal(res1.snapshot.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  assert.equal(expectedInstructions.length, 8000);
+  await svc.handleRpcAction('switch-mode', { to: 'chat' });
+  const first = await svc.handleRpcAction('send-chat-first', { message: 'Pure persona test' });
+  assert.equal(first.ok, true);
+  const cid = first.result.cascadeId;
+  assert.equal(first.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
+  const disabled = await svc.handleRpcAction('set-prefs', { patch: { chatPolicy: { pure: { instructionsEnabled: false }, spark: { instructionsEnabled: true } } } });
+  assert.equal(disabled.snapshot.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  const folder = await svc.handleRpcAction('create-knowledge-folder', { name: 'Persona tests' });
+  const moved = await svc.handleRpcAction('move-chat-session', { cascadeId: cid, folderId: folder.result.folder.id });
+  assert.equal(moved.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
 
   // 重启后持久化不丢失且全局权限写入仍为 0
   await svc.dispose();
@@ -3139,6 +3184,17 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
   assert.deepEqual(reopened.getSnapshot().prefs.chatPolicy.pure.allowedPlugins, ['companion-pack']);
   assert.deepEqual(reopened.getSnapshot().prefs.chatPolicy.pure.allowedMcps, ['docs-mcp']);
   assert.equal(reopened.getSnapshot().prefs.chatPolicy.showTelemetryAboveComposer, false);
+  const persisted = reopened.getSnapshot();
+  assert.equal(persisted.prefs.chatPolicy.pure.instructionsEnabled, false);
+  assert.equal(persisted.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  assert.equal(persisted.prefs.chatPolicy.spark.instructionsEnabled, true);
+  assert.equal(persisted.prefs.chatPolicy.spark.instructions, 'Spark persona');
+  const reset = await reopened.handleRpcAction('set-prefs', { patch: { chatPolicy: sanitizeChatPolicy() } });
+  for (const mode of ['pure', 'spark']) {
+    assert.equal(reset.snapshot.prefs.chatPolicy[mode].instructionsEnabled, false);
+    assert.equal(reset.snapshot.prefs.chatPolicy[mode].instructions, '');
+  }
+  assert.equal(reset.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
   assert.equal(reopened.getPermissionAudit().globalPermissionWrites, 0);
 });
 
@@ -3289,6 +3345,7 @@ test('v2 sidebar-client dynamically resolves plugin/MCP whitelists and honors Pu
   assert.equal(disc1.hooks.inheritUser, false);
   assert.equal(disc1.mcp.servers.length, 1);
   assert.equal(disc1.mcp.servers[0].serverName, 'notes-mcp');
+  assert.equal(disc1.mcp.servers[0].forceAllToolsEager, true);
   assert.equal(disc1.mcp.servers[0].$typeName, undefined);
   assert.equal(spec1.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, false);
   assert.equal(spec1.cascadeConfig.plannerConfig.toolConfig.generateImage.forceDisable, true);
@@ -3312,6 +3369,7 @@ test('v2 sidebar-client dynamically resolves plugin/MCP whitelists and honors Pu
   const specSpark = JSON.parse(JSON.stringify(startCalls[1].customAgentSpec));
   assert.equal(specSpark.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, false);
   assert.equal(specSpark.cascadeConfig.plannerConfig.customizationDiscoveryConfig.mcp.servers[0].serverName, 'notes-mcp');
+  assert.equal(specSpark.cascadeConfig.plannerConfig.customizationDiscoveryConfig.mcp.servers[0].forceAllToolsEager, true);
   assert.deepEqual(specSpark.config.value.toolNames, ['search_web', 'generate_image', 'read_file', 'write_file', 'edit_file', 'schedule']);
 
   // 2) 开启 Pure zeroTools 后强制清空白名单与 toolNames，并打开 forceDisableToolCalling
@@ -4328,7 +4386,6 @@ test('PR #154: lock unavailable/zero-quota models, auto-pick first available, to
           clientModelConfigs: [
             { label: 'Gemini 4 Neon (High)', disabled: true, modelOrAlias: { choice: { case: 'model', value: 101 } } },
             { label: 'Gemini 4 Carbon (High)', quotaInfo: { remainingFraction: 0 }, modelOrAlias: { choice: { case: 'model', value: 102 } } },
-            { label: 'Gemini 4 Argon (High)', tagDescription: 'Not included in your plan', modelOrAlias: { choice: { case: 'model', value: 103 } } },
             { label: 'Gemini 4 Hydrogen (High)', quotaInfo: { remainingFraction: null }, modelOrAlias: { choice: { case: 'model', value: 104 } } },
             { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.7 }, modelOrAlias: { choice: { case: 'model', value: 105 } } },
           ],
@@ -4448,8 +4505,8 @@ test('PR #154: lock unavailable/zero-quota models, auto-pick first available, to
     const pop1 = bodyEl.querySelector('[data-testid="prism-chat-home-model-menu"]');
     assert.ok(pop1, 'Clicking model trigger must open prism-chat-home-model-menu');
     const opts = pop1.querySelectorAll('.ag-prism-model-opt');
-    assert.equal(opts.length, 5);
-    for (const lockedId of ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon']) {
+    assert.equal(opts.length, 4);
+    for (const lockedId of ['Gemini 4 Neon', 'Gemini 4 Carbon']) {
       const opt = opts.find((o) => o.getAttribute('data-model-id') === lockedId);
       assert.equal(opt.disabled, true, `${lockedId} must be disabled`);
       assert.equal(opt.getAttribute('aria-disabled'), 'true');

@@ -327,15 +327,14 @@ test('crystal-prism-core & model-glyph-crystal honor accentTone (mono/cobalt/iri
     });
     const btn = globalThis.document.createElement('button');
     btn.setAttribute('aria-label', 'Antigravity Orchestrator');
-    ctl.syncModelGlyphOnButton(btn);
-    const glyph = btn.querySelector('.ag-cs-model-glyph');
-    assert.equal(glyph.getAttribute('data-mono'), '0');
-    assert.equal(glyph.children[0]?.children?.[0]?.getAttribute?.('fill'), '#669DF6', 'Default Orchestrator spark uses accent fill');
+    const info = ctl.syncModelGlyphOnButton(btn);
+    assert.equal(btn.querySelector('.ag-cs-model-glyph'), null, 'Legacy trigger glyph injection must stay retired');
+    assert.equal(info.brand, 'antigravity');
+    assert.equal(info.tier, 'auto');
+    assert.ok(ctl.buildBrandMarkSvg('antigravity', 13, 'auto', false).includes('fill="#669DF6"'), 'Default Orchestrator spark uses accent fill');
 
     htmlAttrs.set('data-ag-cs-accent', 'mono');
-    ctl.syncModelGlyphOnButton(btn);
-    assert.equal(glyph.getAttribute('data-mono'), '1');
-    assert.equal(glyph.children[0]?.children?.[0]?.getAttribute?.('fill'), 'currentColor', 'mono accent switches Orchestrator spark to monochrome currentColor');
+    assert.ok(ctl.buildBrandMarkSvg('antigravity', 13, 'auto', false).includes('fill="currentColor"'), 'mono accent switches Orchestrator spark to monochrome currentColor');
   } finally {
     globalThis.document = prevDoc;
   }
@@ -509,9 +508,9 @@ test('syncModelSelectorPanel mounts Orchestrator crystal bar when composerRestyl
       setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
     });
 
-    // When composerRestyle is enabled, both row glyph and crystal bar mount
+    // When composerRestyle is enabled, crystal bar mounts while retired panel row glyphs stay absent
     ctl.syncModelSelectorPanel({ isOrchestrator: true, tier: 'high' });
-    assert.ok(orchRow.querySelector('.ag-cs-panel-row-glyph'), 'Row glyph mounts when composerRestyle is true');
+    assert.equal(orchRow.querySelector('.ag-cs-panel-row-glyph'), null, 'Legacy panel row glyph must stay retired in 2.38.0+');
     assert.equal(effortRow.getAttribute('data-ag-orch-p'), '1');
 
     // Disabling composerRestyle clears row glyphs while keeping the Orchestrator crystal bar mounted
@@ -550,4 +549,97 @@ test('syncModelSelectorPanel mounts Orchestrator crystal bar when composerRestyl
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('crystal-prism-core observes layout containers for horizontal translation (preserving cached size) and recalibrates within 0.35s', () => {
+  const prevDoc = globalThis.document;
+  const prevRo = globalThis.ResizeObserver;
+  const roObserved = new Set();
+  let roCb = null, roDisconnected = 0, rectLeft = 260, rectCalls = 0;
+
+  const sidebarPane = { nodeType: 1 };
+  const tilingPane = { nodeType: 1 };
+  const parentEl = { nodeType: 1 };
+  globalThis.document = {
+    querySelectorAll: (sel) => (sel.includes('sidebar-split') ? [sidebarPane] : []),
+  };
+  globalThis.ResizeObserver = class {
+    constructor(cb) { roCb = cb; }
+    observe(el) { roObserved.add(el); }
+    disconnect() { roDisconnected++; roObserved.clear(); }
+  };
+
+  const uniforms = new Map();
+  const mockGl = {
+    VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, COLOR_BUFFER_BIT: 0x4000, TRIANGLE_STRIP: 0x0005,
+    createShader: (type) => ({ type }), shaderSource() {}, compileShader() {},
+    getShaderParameter: () => true, getShaderInfoLog: () => '', deleteShader() {},
+    createProgram: () => ({}), attachShader() {}, linkProgram() {},
+    getProgramParameter: () => true, getProgramInfoLog: () => '', deleteProgram() {},
+    createBuffer: () => ({}), bindBuffer() {}, bufferData() {}, deleteBuffer() {},
+    enableVertexAttribArray() {}, vertexAttribPointer() {},
+    getUniformLocation: (_p, name) => ({ name }),
+    viewport() {}, clearColor() {}, clear() {}, useProgram() {},
+    uniform1f(loc, v) { if (loc) uniforms.set(loc.name, v); },
+    uniform2f(loc, x, y) { if (loc) uniforms.set(loc.name, [x, y]); },
+    uniform3f() {},
+    uniform4f(loc, a, b, c, d) { if (loc) uniforms.set(loc.name, [a, b, c, d]); },
+    drawArrays() {}, getExtension: () => ({ loseContext() {} }),
+  };
+
+  const canvas = {
+    width: 0, height: 0, parentElement: parentEl,
+    closest: (sel) => (sel.includes('data-tiling-pane') ? tilingPane : null),
+    getBoundingClientRect: () => { rectCalls++; return { left: rectLeft, top: 200, width: 240, height: 28 }; },
+    addEventListener() {}, removeEventListener() {},
+    getContext: (t) => (t === 'webgl2' ? mockGl : null),
+  };
+
+  try {
+    const bar = crystalCore.mountCrystalPrismBar(canvas, { reduceMotion: false, getState: () => ({ isDark: true, prismStrength: 1 }) });
+    assert.equal(roObserved.has(canvas) && roObserved.has(sidebarPane) && roObserved.has(tilingPane) && roObserved.has(parentEl), true);
+    bar.setPointerClient(380, 214); // localX = 380 - 260 = 120 -> centered u_pointer.x = 0
+    bar.step(0.016);
+    assert.equal(uniforms.get('u_pointer')[0], 0);
+
+    // Container resize shifts canvas left 260->120 while container contentRect is 900x700 -> must NOT overwrite cached 240x28!
+    rectLeft = 120;
+    roCb([{ target: sidebarPane, contentRect: { width: 900, height: 700 } }]);
+    bar.setPointerClient(300, 214); // localX = 300 - 120 = 180 -> u_pointer.x = 180 - 120 = 60
+    bar.step(0.016);
+    assert.deepEqual(uniforms.get('u_res'), [240, 28], 'Non-canvas container resize must not overwrite cached canvas width/height');
+    assert.equal(uniforms.get('u_pointer')[0], 60, 'Container resize must invalidate hasRect so pointer local x recalibrates to shifted rect.left=120');
+
+    // Unobserved 400ms (>0.35s) stationary recalibration
+    rectLeft = 200;
+    const rectBefore = rectCalls;
+    for (let i = 0; i < 8; i++) bar.step(0.05); // 0.40s > 0.35s
+    assert.ok(rectCalls > rectBefore, '>0.35s stationary recalibration must refresh rect');
+    assert.equal(uniforms.get('u_pointer')[0], -20, '0.35s recalibration must align u_pointer.x = (300 - 200) - 120 = -20');
+
+    bar.dispose();
+    assert.equal(roDisconnected, 1);
+    assert.equal(roObserved.size, 0);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.ResizeObserver = prevRo;
+  }
+});
+
+test('Issue #369: Orchestrator slider initial mount invokes _syP() on tunable mount and sizes .ces-knob to 26px', () => {
+  const fs = require('node:fs');
+  const upstreamSrc = fs.readFileSync(new URL('../vendor/effort-slider/upstream-client.js', import.meta.url), 'utf8');
+  const cssSrc = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  assert.match(
+    upstreamSrc,
+    /if\s*\(\(didMount \|\| !wasOt\) && activeSection && panel\.getAttribute\(_A_OT\) === "true"\)\s*_syP\(\);/,
+    'scan() must invoke _syP() when mounting or entering data-ces-orch-tunable="true" so crystal styling applies immediately'
+  );
+  assert.match(
+    cssSrc,
+    /\.ces-ag-effort-row\[data-ag-orch-p\][^\n]*& \.ces-knob\{z-index:5;width:26px!important;height:26px!important;margin:-13px 0 0 -13px!important;/,
+    'Orchestrator .ces-knob must be 26px x 26px with -13px centering margin inside the 28px track'
+  );
 });

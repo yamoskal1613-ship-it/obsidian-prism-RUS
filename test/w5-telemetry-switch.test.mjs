@@ -308,14 +308,6 @@ function makeSnap({ model = 'Gemini 4 Carbon', usedFraction = 0.25, tps = 58.4, 
 test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback works without __agCsUsageCore, renders 5h/weekly chips, warns <=35%/<=15%, and opens context card', async () => {
   const groups = [
     {
-      id: 'gemini-argon',
-      name: 'Gemini (Argon)',
-      windows: {
-        '5h': { available: true, remaining: 0.77, resetAt: Date.now() + 3600 * 1000 },
-        weekly: { available: true, remaining: 0.55, resetAt: Date.now() + 3 * 86400 * 1000 },
-      },
-    },
-    {
       id: 'gemini',
       name: 'Gemini',
       windows: {
@@ -331,14 +323,23 @@ test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback wo
         weekly: { available: false, reason: 'unavailable' },
       },
     },
+    {
+      id: 'alt-pool',
+      name: 'Alt Pool',
+      windows: {
+        '5h': { available: true, remaining: 0.77, resetAt: Date.now() + 3600 * 1000 },
+        weekly: { available: true, remaining: 0.55, resetAt: Date.now() + 3 * 86400 * 1000 },
+      },
+    },
   ];
 
   // Direct unit check on standalone fallback matcher (beta.4 Ch12 homeStudio unloaded)
-  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Argon')?.id, 'gemini-argon');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Argon')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Orchestrator (Argon)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Claude Sonnet 5.5')?.id, 'claude');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'GPT-5.2 Codex')?.id, 'claude');
-  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Unknown Model')?.id, 'gemini-argon', 'unknown model falls back to first available quota group');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Unknown Model')?.id, 'gemini', 'unknown model falls back to first available quota group');
 
   const env = createSwitchMockEnv({ initialCid: CID_A });
   assert.equal(env.win.__agCsUsageCore, undefined, 'conversation cold start must have no __agCsUsageCore loaded');
@@ -409,12 +410,12 @@ test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback wo
     assert.equal(wChip.hidden, true);
     assert.equal(sr.getElementById('context-week-quota').textContent, '—');
 
-    // When __agCsUsageCore IS loaded later, delegate to it first (Argon: 5h=77%, weekly=55% -> compact shows weekly 55%)
+    // When __agCsUsageCore IS loaded later, delegate to it first (alt-pool: 5h=77%, weekly=55% -> compact shows weekly 55%)
     let usageCoreCalls = 0;
     env.win.__agCsUsageCore = {
       chooseQuotaGroup(gs, m) {
         usageCoreCalls += 1;
-        return gs.find((g) => g.id === 'gemini-argon');
+        return gs.find((g) => g.id === 'alt-pool');
       },
     };
     await ctrl.refresh();
@@ -877,6 +878,102 @@ test('Narrow-pane context-card clamping prevents left-edge sidebar clipping and 
     assert.equal(xCard.hidden, true);
     assert.equal(xCard.style.getPropertyValue('margin-right'), '');
     assert.equal(xCard.style.getPropertyValue('max-width'), '');
+  } finally {
+    ctrl.destroy();
+  }
+});
+
+test('Global quota sync prevents stale weekly % flash across conversations and respects expired resetAt', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const env = createSwitchMockEnv({ initialCid: CID_A });
+  let activeCid = CID_A;
+  const now = Date.now();
+  const futureReset = new Date(now + 4 * 86400_000).toISOString();
+  const pastReset = new Date(now - 5000).toISOString();
+
+  const convSnaps = new Map([
+    [CID_A, {
+      ...makeSnap({ model: 'Gemini 4 Neon (High)', usedFraction: 0.3 }),
+      quotaContext: 'acct-shared',
+      quotaUpdatedAt: new Date(now - 3600_000).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.95, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.48, expired: false, resetAt: futureReset },
+        },
+      }],
+    }],
+    [CID_B, {
+      ...makeSnap({ model: 'Gemini 4 Hydrogen (High)', usedFraction: 0.4 }),
+      quotaContext: 'acct-shared',
+      quotaUpdatedAt: new Date(now).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.78, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.94, expired: false, resetAt: futureReset },
+        },
+      }],
+    }],
+  ]);
+
+  let pending = [];
+  env.win.__agPrismMetricsCall = (raw) => {
+    const req = JSON.parse(raw);
+    const snap = convSnaps.get(req.input.conversationId || activeCid);
+    pending.push(() => env.win.__agPrismMetricsResolve?.(req.id, snap));
+  };
+
+  const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+  try {
+    ctrl.sync({ telemetryModule: 'on', language: 'en', telemetryQuotaMode: 'both' });
+    while (pending.length) pending.shift()();
+    await sleep(25);
+
+    const sr = env.doc.getElementById('ag-prism-pulse-bar').shadowRoot;
+    assert.equal(sr.getElementById('week-balance').textContent, '48%');
+
+    // Switch to CID_B with newer quotaUpdatedAt (94%)
+    activeCid = CID_B;
+    env.convView.setAttribute('data-cascade-id', CID_B);
+    env.win.history.pushState({}, '', `/c/${CID_B}`);
+    const refB = ctrl.refresh({ immediate: true });
+    while (pending.length) pending.shift()();
+    await refB;
+    await sleep(25);
+    assert.equal(sr.getElementById('week-balance').textContent, '94%');
+
+    // Switch BACK to CID_A whose local per-conv cache had 48%, BEFORE async RPC completes -> must keep 94%
+    activeCid = CID_A;
+    env.convView.setAttribute('data-cascade-id', CID_A);
+    env.win.history.pushState({}, '', `/c/${CID_A}`);
+    const refreshP = ctrl.refresh({ immediate: true });
+    assert.equal(sr.getElementById('week-balance').textContent, '94%', 'Instant switch back to older conv must not flash stale 48% weekly quota');
+    while (pending.length) pending.shift()();
+    await refreshP;
+    assert.equal(sr.getElementById('week-balance').textContent, '94%', 'Resolved older snapshot must still keep newest 94% quota');
+
+    // Even if snapshot has expired:false, past resetAt must show 100%
+    convSnaps.set(CID_A, {
+      ...convSnaps.get(CID_A),
+      quotaUpdatedAt: new Date(now + 10_000).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.78, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.48, expired: false, resetAt: pastReset },
+        },
+      }],
+    });
+    const refExp = ctrl.refresh({ immediate: true });
+    while (pending.length) pending.shift()();
+    await refExp;
+    await sleep(25);
+    assert.equal(sr.getElementById('week-balance').textContent, '100%');
   } finally {
     ctrl.destroy();
   }

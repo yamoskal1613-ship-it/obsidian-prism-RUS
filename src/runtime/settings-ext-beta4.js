@@ -702,6 +702,24 @@
     return true;
   }
 
+  function formatSettingsSummary(pal, lightPreset, motLvl, ui = {}) {
+    const palLbl = ({ host: ui.optHost || 'Host', warm: ui.optWarm || 'Alabaster' })[pal] || ui.optObsidian || 'Obsidian';
+    const lightLbl = lightPreset === 'alabaster' ? (ui.optLightAlabaster || 'Warm Alabaster') : (ui.optLightCrystal || 'Daylight Crystal');
+    const motLbl = ({ off: ui.optMotionOff || 'Off', subtle: ui.optMotionSubtle || 'Subtle', standard: ui.optMotionStandard || 'Standard' })[motLvl] || ui.optMotionUltra || 'Ultra';
+    return `${palLbl} · ${lightLbl} · ${motLbl}`;
+  }
+
+  function resolveSettingRowActiveValue(key, lang, rawCfg, normCfgFn) {
+    if (key === 'language') return lang;
+    if (key === 'mascot' && rawCfg?.mascot === 'dual') return 'crab';
+    const nc = typeof normCfgFn === 'function' ? normCfgFn(rawCfg) : rawCfg;
+    return nc?.[key];
+  }
+
+  function isSettingButtonMatch(key, btnValJson, curVal) {
+    return JSON.stringify(curVal) === btnValJson || (key === 'palette' && (curVal === 'warm' || curVal === 'claude') && (btnValJson === '"warm"' || btnValJson === '"claude"'));
+  }
+
   function dispose(docOverride) {
     const doc = docOverride || (typeof document !== 'undefined' ? document : null);
     if (!doc) return;
@@ -717,6 +735,9 @@
     QUOTA_MODES,
     CHAT_FONT_MODES,
     sync,
+    formatSettingsSummary,
+    resolveSettingRowActiveValue,
+    isSettingButtonMatch,
     dispose,
   };
 });

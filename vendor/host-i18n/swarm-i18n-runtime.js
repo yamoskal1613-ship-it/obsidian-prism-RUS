@@ -1,523 +1,540 @@
-
+/**
+ * Obsidian Prism — Issue #18 Layer B: On-Demand Swarm Board Sidecar Localization Runtime
+ * Zero-dependency UMD runtime (CommonJS + Browser IIFE) dedicated strictly to
+ * `plugin://swarm--swarm_board-<port>/` OOPIF Webviews.
+ *
+ * Security & Isolation Guarantees:
+ *   1. 4-layer gate: strict URL check, DOM sentinel check, external ASAR i18n auto-yield,
+ *      and strict #ov-frame / <iframe> exclusion.
+ *   2. Zero ES6 Map allocation (immune to external Map.prototype hijacking).
+ *   3. Strict <select>/<option> whitelist (#f-agent, #f-mention, #f-channel, #replay-timing)
+ *      mutating ONLY option textContent, NEVER option.value or select.value.
+ *   4. Strict content-isolation exemptions so dynamic messages, code, member names,
+ *      titles, workspace paths, and raw logs are never altered.
+ *   5. WeakMap-backed snapshots + observer pause around writes + rAF batching +
+ *      visibilitychange/blur 0fps hibernation + 100% lossless English restore on destroy().
+ */
 (function (root, factory) {
- if (typeof module === 'object' && module.exports) {
-   module.exports = factory(root);
- } else {
-   var api = factory(root);
-   if (root) root.__agPrismSwarmI18nFactory = api;
- }
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(root);
+  } else {
+    var api = factory(root);
+    if (root) root.__agPrismSwarmI18nFactory = api;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (globalRoot) {
- 'use strict';
- var hasOwn = Object.prototype.hasOwnProperty;
- var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
- var SWARM_HOST_RE = /^swarm--swarm_board-\d+$/;
- var ROOT_ATTR = 'data-ag-prism-swarm-i18n';
-var SKIP_SUBTREE_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, CANVAS: 1, IFRAME: 1, VIDEO: 1, AUDIO: 1, TEMPLATE: 1, TEXTAREA: 1, KBD: 1 };
-var SKIP_SUBTREE_IDS = { 'ov-frame': 1, raw: 1, 'raw-meta': 1, 'swarm-title': 1, 'ag-usage-monitor-capsule': 1, 'ag-usage-monitor-portal': 1 };
-var SELECT_WHITELIST_IDS = { 'f-agent': 1, 'f-mention': 1, 'f-channel': 1, 'replay-timing': 1 };
- 
- var EXEMPT_TEXT_CLASSES = {
- 'msg-body': 1, 'sys-text': 1, 'msg-author': 1, 'msg-to': 1, mention: 1, 'msg-channel': 1, 'seq-ref': 1,
- 'o2-thg': 1, 'o2-runt': 1, 'o2-runnote': 1, 'o2-runsum': 1, 'o2-donem': 1, 'o2-who': 1, 'o2-mauth': 1,
- 'o2-mrole': 1, 'o2-mts': 1, 'o2-sttxt': 1, 'o2-ack': 1, 'o2-rcap': 1, 'o2-tvcap': 1, 'o2-rwhen': 1,
- 'o2-tvwhen': 1, 'o2-wchip': 1, 'o2-mnow': 1, 'o2-sttag': 1, 'hv-cht': 1, 'hv-rh': 1, 'hv-rl': 1, 'hv-nm': 1, 'ov-who': 1,
- };
- 
- var TRANSLATABLE_ATTRS = ['title', 'aria-label', 'placeholder', 'alt'];
-var SAFE_ATTR_ONLY_CLASSES = { 'msg-channel': 1, mention: 1, 'o2-sttag': 1, 'hv-row': 1 };
-var BUILTIN_THREAD_TITLES = { Other: 1, Tasks: 1, 'Needs you': 1, Stuck: 1, 'Waiting on @coordinator': 1 };
- var RE_RMETA_EN = /^(\d+) of (\d+) tasks done$/;
- var RE_RMETA_ZH = /^(\d+) \/ (\d+) 项任务已完成$/;
- var RE_RMETA_RU = /^(?:Выполнено задач:\s*(\d+)\s*из\s*(\d+)|(\d+)\s*из\s*(\d+)\s*задач выполнено)$/;
- function hasClass(el, cls) {
-   if (!el || el.nodeType !== 1) return false;
-   if (el.classList && typeof el.classList.contains === 'function') {
-     return el.classList.contains(cls);
+  'use strict';
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
+  var SWARM_HOST_RE = /^swarm--swarm_board-\d+$/;
+  var ROOT_ATTR = 'data-ag-prism-swarm-i18n';
+ var SKIP_SUBTREE_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, CANVAS: 1, IFRAME: 1, VIDEO: 1, AUDIO: 1, TEMPLATE: 1, TEXTAREA: 1, KBD: 1 };
+ var SKIP_SUBTREE_IDS = { 'ov-frame': 1, raw: 1, 'raw-meta': 1, 'swarm-title': 1, 'ag-usage-monitor-capsule': 1, 'ag-usage-monitor-portal': 1 };
+ var SELECT_WHITELIST_IDS = { 'f-agent': 1, 'f-mention': 1, 'f-channel': 1, 'replay-timing': 1 };
+  // Exempt dynamic text/code/paths
+  var EXEMPT_TEXT_CLASSES = {
+  'msg-body': 1, 'sys-text': 1, 'msg-author': 1, 'msg-to': 1, mention: 1, 'msg-channel': 1, 'seq-ref': 1,
+  'o2-thg': 1, 'o2-runt': 1, 'o2-runnote': 1, 'o2-runsum': 1, 'o2-donem': 1, 'o2-who': 1, 'o2-mauth': 1,
+  'o2-mrole': 1, 'o2-mts': 1, 'o2-sttxt': 1, 'o2-ack': 1, 'o2-rcap': 1, 'o2-tvcap': 1, 'o2-rwhen': 1,
+  'o2-tvwhen': 1, 'o2-wchip': 1, 'o2-mnow': 1, 'o2-sttag': 1, 'hv-cht': 1, 'hv-rh': 1, 'hv-rl': 1, 'hv-nm': 1, 'ov-who': 1,
+  };
+  // Safe attrs only (never value/data-*/id/class/href/src)
+  var TRANSLATABLE_ATTRS = ['title', 'aria-label', 'placeholder', 'alt'];
+ var SAFE_ATTR_ONLY_CLASSES = { 'msg-channel': 1, mention: 1, 'o2-sttag': 1, 'hv-row': 1 };
+ var BUILTIN_THREAD_TITLES = { Other: 1, Tasks: 1, 'Needs you': 1, Stuck: 1, 'Waiting on @coordinator': 1 };
+  var RE_RMETA_EN = /^(\d+) of (\d+) tasks done$/;
+  var RE_RMETA_ZH = /^(\d+) \/ (\d+) 项任务已完成$/;
+  var RE_RMETA_RU = /^(?:Выполнено задач:\s*(\d+)\s*из\s*(\d+)|(\d+)\s*из\s*(\d+)\s*задач выполнено)$/;
+  function hasClass(el, cls) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.classList && typeof el.classList.contains === 'function') {
+      return el.classList.contains(cls);
+  }
+    var cn = typeof el.className === 'string' ? el.className : '';
+    if (!cn) return false;
+    var parts = cn.split(/\s+/);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] === cls) return true;
+  }
+    return false;
+  }
+  function hasAnyClass(el, map) {
+    if (!el || el.nodeType !== 1) return false;
+    var cn = typeof el.className === 'string' ? el.className : '';
+    if (!cn) return false;
+    var parts = cn.split(/\s+/);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] && map[parts[i]]) return true;
+  }
+    return false;
+  }
+  function getAttr(el, name) {
+    if (!el || typeof el.getAttribute !== 'function') return null;
+    try {
+      return el.getAttribute(name);
+    } catch (_) {
+      return null;
+  }
+  }
+  function getTag(el) {
+    return el && el.tagName ? String(el.tagName).toUpperCase() : '';
+  }
+  function getId(el) {
+    if (!el || el.nodeType !== 1) return '';
+    if (typeof el.id === 'string' && el.id) return el.id;
+    var v = getAttr(el, 'id');
+    return v ? String(v) : '';
+  }
+  function isSwarmHostLocation(locOrHref) {
+    if (!locOrHref) return false;
+    if (typeof locOrHref === 'string') {
+    try {
+        var parsed = new URL(locOrHref);
+        return (
+          parsed.protocol === 'plugin:' &&
+          SWARM_HOST_RE.test(parsed.hostname || '') &&
+          !parsed.port &&
+          !parsed.username &&
+          !parsed.password &&
+          parsed.pathname === '/'
+        );
+    } catch (_) {
+    return false;
+  }
+  }
+    var proto = String(locOrHref.protocol || '');
+    var host = String(locOrHref.hostname || '');
+    var port = String(locOrHref.port || '');
+    var user = String(locOrHref.username || '');
+    var pass = String(locOrHref.password || '');
+    var pathname = locOrHref.pathname === undefined || locOrHref.pathname === null ? '/' : String(locOrHref.pathname);
+    if (typeof locOrHref.href === 'string' && (!proto || !host)) {
+      return isSwarmHostLocation(locOrHref.href);
+  }
+    return proto === 'plugin:' && SWARM_HOST_RE.test(host) && !port && !user && !pass && pathname === '/';
+  }
+  function hasSwarmDomSentinel(doc) {
+    if (!doc || typeof doc.querySelector !== 'function') return false;
+    try {
+      return Boolean(
+        doc.querySelector('[data-testid="swarm-tabs"], [data-testid="swarm-empty-state"], [data-testid="swarm-loading"]')
+        );
+    } catch (_) {
+    return false;
+  }
+  }
+  var EXTERNAL_SWARM_GLOBAL_KEYS = [
+  '__AGY_SWARM_I18N__', '__AGY_I18N_INITIALIZED__', '__AGY_I18N__', '__AGY_I18N_DATA__',
+  '__antigravityZhPatchInstalled', '__antigravityZhSetLang', '__antigravityZhPatchObserver',
+  '__agyI18n', '__agyTranslateEnhancementText', '__antigravity_i18n_runner_active',
+  '__ANTIGRAVITY_I18N_DATA__', '__ANTIGRAVITY_REVERSE_MAP__', '__antigravityZh', '__antigravityZhDict',
+  '__agySidebarDragFixInstalled', '__ag_hanhua_engine__', '__AGY_ZHCN__', '__AG_ZH__',
+  '__ANTIGRAVITY_CN__', '__ANTIGRAVITY_I18N__', '__AG_I18N__', '__AG_CN_PATCH__', '__AGY_CN__', '__I18N_PATCHED__',
+  ];
+ var EXTERNAL_SWARM_DOM_ATTRS = ['data-agy-i18n', 'data-agy-hans-ui', 'data-ag-cn', 'data-i18n-patched', 'data-translated'];
+  function detectExternalSwarmI18n(win, doc) {
+    try {
+      if (win) {
+        for (var g = 0; g < EXTERNAL_SWARM_GLOBAL_KEYS.length; g++) {
+          if (win[EXTERNAL_SWARM_GLOBAL_KEYS[g]]) return 'global-marker';
+  }
+    try {
+          var ls = win.localStorage;
+          var hansLang = ls && typeof ls.getItem === 'function' ? ls.getItem('antigravityHansLang') : null;
+          if (hansLang !== null && hansLang !== undefined) {
+            var normHans = String(hansLang).trim().toLowerCase();
+            if (normHans && normHans !== 'en' && normHans !== 'en-us' && normHans !== 'off' && normHans !== 'false' && normHans !== '0') {
+              return 'storage-marker';
+  }
+  }
+        } catch (_) {}
+  }
+        } catch (_) {}
+    try {
+      if (doc) {
+        var rootEl0 = doc.documentElement;
+        var bodyEl0 = doc.body;
+        if (rootEl0 && rootEl0.classList && typeof rootEl0.classList.contains === 'function') {
+          if (rootEl0.classList.contains('agy-theme-active') || rootEl0.classList.contains('agy-theme-active-v2')) {
+            return 'dom-marker';
+  }
+  }
+        for (var a = 0; a < EXTERNAL_SWARM_DOM_ATTRS.length; a++) {
+          var attrName = EXTERNAL_SWARM_DOM_ATTRS[a];
+          if ((rootEl0 && getAttr(rootEl0, attrName) !== null) || (bodyEl0 && getAttr(bodyEl0, attrName) !== null)) {
+            return 'dom-marker';
+  }
+  }
+        if (typeof doc.querySelector === 'function') {
+          if (
+            doc.querySelector(
+              '[data-agy-i18n], [data-agy-hans-ui], [data-ag-cn], [data-i18n-patched], [data-translated], #agy-theme-switcher, #antigravity-quota-widget'
+            )
+          ) {
+            return 'dom-marker';
+  }
+  }
+  }
+        } catch (_) {}
+    try {
+      var rootEl = doc && doc.documentElement;
+      if (rootEl && getAttr(rootEl, ROOT_ATTR) === 'active') {
+      return null;
+  }
+      if (rootEl) {
+        var htmlLang = String(getAttr(rootEl, 'lang') || rootEl.lang || '').trim();
+        if (/^zh(?:$|[-_])/i.test(htmlLang)) {
+          return 'html-lang-zh';
+  }
+  }
+      if (doc && typeof doc.getElementById === 'function') {
+        var anchorIds = ['tabbtn-feed', 'tabbtn-members', 'empty-title', 'live-label'];
+        for (var i = 0; i < anchorIds.length; i++) {
+          var anchor = doc.getElementById(anchorIds[i]);
+          if (anchor && typeof anchor.textContent === 'string' && ZH_CHAR_RE.test(anchor.textContent)) {
+            return 'chinese-anchor';
+  }
+  }
+  }
+        } catch (_) {}
+      return null;
+  }
+  function compilePatterns(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || typeof item.regex !== 'string' || typeof item.replacement !== 'string') continue;
+      if (item.regex.charAt(0) !== '^' || item.regex.charAt(item.regex.length - 1) !== '$') continue;
+    try {
+        out.push({ re: new RegExp(item.regex), rep: item.replacement });
+        } catch (_) {}
+  }
+    return out;
+  }
+  function createSwarmI18nEngine(dictInput) {
+    var exact = Object.create(null);
+    var srcExact = dictInput && dictInput.exact && typeof dictInput.exact === 'object' ? dictInput.exact : null;
+    if (srcExact) {
+      var keys = Object.keys(srcExact);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = srcExact[k];
+        if (typeof v === 'string' && v.length > 0) {
+          exact[k] = v;
+  }
+  }
+  }
+    var patterns = compilePatterns(dictInput && dictInput.patterns);
+    var optionPatterns = compilePatterns(dictInput && dictInput.optionPatterns);
+    var protectedUiKeys = Object.create(null);
+    var srcProt = dictInput && dictInput.protectedUiKeys && typeof dictInput.protectedUiKeys === 'object' ? dictInput.protectedUiKeys : null;
+    if (srcProt) {
+      var pKeys = Object.keys(srcProt);
+      for (var j = 0; j < pKeys.length; j++) {
+    protectedUiKeys[pKeys[j]] = String(srcProt[pKeys[j]]);
+  }
+  }
+    var missCache = Object.create(null), missCount = 0;
+    function translateCore(rawText, allowOptionPatterns) {
+      if (typeof rawText !== 'string' || !rawText) return null;
+      var lM = /^(\s*)/.exec(rawText), tM = /(\s*)$/.exec(rawText), lead = lM ? lM[1] : '', trail = tM ? tM[1] : '', trimmed = rawText.trim();
+      if (!trimmed) return null;
+      if (hasOwn.call(exact, trimmed)) { var hit = exact[trimmed]; return hit === trimmed ? null : lead + hit + trail; }
+      var mk = (allowOptionPatterns ? '1:' : '0:') + trimmed.length + ':' + trimmed;
+      if (missCache[mk]) return null;
+      if (allowOptionPatterns) for (var o = 0; o < optionPatterns.length; o++) { var op = optionPatterns[o]; if (op.re.test(trimmed)) { var oRes = trimmed.replace(op.re, op.rep); if (oRes !== trimmed) return lead + oRes + trail; } }
+      for (var p = 0; p < patterns.length; p++) { var pat = patterns[p]; if (pat.re.test(trimmed)) { var pRes = trimmed.replace(pat.re, pat.rep); if (pRes !== trimmed) return lead + pRes + trail; } }
+      if (missCount >= 512) { missCache = Object.create(null); missCount = 0; }
+      missCache[mk] = 1; missCount++;
+      return null;
+    }
+    return {
+   translate: function (rawText) {
+    return translateCore(rawText, false);
+   },
+   translateOption: function (rawText) {
+    return translateCore(rawText, true);
+   },
+   protectedUiKeys: protectedUiKeys,
+  };
+  }
+ function getCustomViewCopyUi(win) {
+  try {
+   var hive = win && win.SwarmHive;
+   var vc = hive && hive.viewCopy;
+   var ui = vc && vc.ui;
+   if (!ui || typeof ui !== 'object') return null;
+   var customMap = Object.create(null);
+   var customVals = Object.create(null);
+   var count = 0;
+   var keys = Object.keys(ui);
+   for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    var v = ui[k];
+    if (typeof v === 'string' && v.trim()) {
+     customMap[k] = v.trim();
+     customVals[v.trim()] = 1;
+     count += 1;
+  }
+  }
+      return count > 0 ? { byKey: customMap, byVal: customVals } : null;
+  } catch (_) {
+   return null;
+  }
  }
-   var cn = typeof el.className === 'string' ? el.className : '';
-   if (!cn) return false;
-   var parts = cn.split(/\s+/);
-   for (var i = 0; i < parts.length; i++) {
-     if (parts[i] === cls) return true;
- }
-   return false;
- }
- function hasAnyClass(el, map) {
-   if (!el || el.nodeType !== 1) return false;
-   var cn = typeof el.className === 'string' ? el.className : '';
-   if (!cn) return false;
-   var parts = cn.split(/\s+/);
-   for (var i = 0; i < parts.length; i++) {
-     if (parts[i] && map[parts[i]]) return true;
- }
-   return false;
- }
- function getAttr(el, name) {
-   if (!el || typeof el.getAttribute !== 'function') return null;
-   try {
-     return el.getAttribute(name);
-   } catch (_) {
-     return null;
- }
- }
- function getTag(el) {
-   return el && el.tagName ? String(el.tagName).toUpperCase() : '';
- }
- function getId(el) {
-   if (!el || el.nodeType !== 1) return '';
-   if (typeof el.id === 'string' && el.id) return el.id;
-   var v = getAttr(el, 'id');
-   return v ? String(v) : '';
- }
- function isSwarmHostLocation(locOrHref) {
-   if (!locOrHref) return false;
-   if (typeof locOrHref === 'string') {
-   try {
-       var parsed = new URL(locOrHref);
-       return (
-         parsed.protocol === 'plugin:' &&
-         SWARM_HOST_RE.test(parsed.hostname || '') &&
-         !parsed.port &&
-         !parsed.username &&
-         !parsed.password &&
-         parsed.pathname === '/'
-       );
-   } catch (_) {
-   return false;
- }
- }
-   var proto = String(locOrHref.protocol || '');
-   var host = String(locOrHref.hostname || '');
-   var port = String(locOrHref.port || '');
-   var user = String(locOrHref.username || '');
-   var pass = String(locOrHref.password || '');
-   var pathname = locOrHref.pathname === undefined || locOrHref.pathname === null ? '/' : String(locOrHref.pathname);
-   if (typeof locOrHref.href === 'string' && (!proto || !host)) {
-     return isSwarmHostLocation(locOrHref.href);
- }
-   return proto === 'plugin:' && SWARM_HOST_RE.test(host) && !port && !user && !pass && pathname === '/';
- }
- function hasSwarmDomSentinel(doc) {
-   if (!doc || typeof doc.querySelector !== 'function') return false;
-   try {
-     return Boolean(
-       doc.querySelector('[data-testid="swarm-tabs"], [data-testid="swarm-empty-state"], [data-testid="swarm-loading"]')
-       );
-   } catch (_) {
-   return false;
- }
- }
- var EXTERNAL_SWARM_GLOBAL_KEYS = [
- '__AGY_SWARM_I18N__', '__AGY_I18N_INITIALIZED__', '__AGY_I18N__', '__AGY_I18N_DATA__',
- '__antigravityZhPatchInstalled', '__antigravityZhSetLang', '__antigravityZhPatchObserver',
- '__agyI18n', '__agyTranslateEnhancementText', '__antigravity_i18n_runner_active',
- '__ANTIGRAVITY_I18N_DATA__', '__ANTIGRAVITY_REVERSE_MAP__', '__antigravityZh', '__antigravityZhDict',
- '__agySidebarDragFixInstalled', '__ag_hanhua_engine__', '__AGY_ZHCN__', '__AG_ZH__',
- '__ANTIGRAVITY_CN__', '__ANTIGRAVITY_I18N__', '__AG_I18N__', '__AG_CN_PATCH__', '__AGY_CN__', '__I18N_PATCHED__',
- ];
-var EXTERNAL_SWARM_DOM_ATTRS = ['data-agy-i18n', 'data-agy-hans-ui', 'data-ag-cn', 'data-i18n-patched', 'data-translated'];
- function detectExternalSwarmI18n(win, doc) {
-   try {
-     if (win) {
-       for (var g = 0; g < EXTERNAL_SWARM_GLOBAL_KEYS.length; g++) {
-         if (win[EXTERNAL_SWARM_GLOBAL_KEYS[g]]) return 'global-marker';
- }
-   try {
-         var ls = win.localStorage;
-         var hansLang = ls && typeof ls.getItem === 'function' ? ls.getItem('antigravityHansLang') : null;
-         if (hansLang !== null && hansLang !== undefined) {
-           var normHans = String(hansLang).trim().toLowerCase();
-           if (normHans && normHans !== 'en' && normHans !== 'en-us' && normHans !== 'off' && normHans !== 'false' && normHans !== '0') {
-             return 'storage-marker';
- }
- }
-       } catch (_) {}
- }
-       } catch (_) {}
-   try {
-     if (doc) {
-       var rootEl0 = doc.documentElement;
-       var bodyEl0 = doc.body;
-       if (rootEl0 && rootEl0.classList && typeof rootEl0.classList.contains === 'function') {
-         if (rootEl0.classList.contains('agy-theme-active') || rootEl0.classList.contains('agy-theme-active-v2')) {
-           return 'dom-marker';
- }
- }
-       for (var a = 0; a < EXTERNAL_SWARM_DOM_ATTRS.length; a++) {
-         var attrName = EXTERNAL_SWARM_DOM_ATTRS[a];
-         if ((rootEl0 && getAttr(rootEl0, attrName) !== null) || (bodyEl0 && getAttr(bodyEl0, attrName) !== null)) {
-           return 'dom-marker';
- }
- }
-       if (typeof doc.querySelector === 'function') {
-         if (
-           doc.querySelector(
-             '[data-agy-i18n], [data-agy-hans-ui], [data-ag-cn], [data-i18n-patched], [data-translated], #agy-theme-switcher, #antigravity-quota-widget'
-           )
-         ) {
-           return 'dom-marker';
- }
- }
- }
-       } catch (_) {}
-   try {
-     var rootEl = doc && doc.documentElement;
-     if (rootEl && getAttr(rootEl, ROOT_ATTR) === 'active') {
-     return null;
- }
-     if (rootEl) {
-       var htmlLang = String(getAttr(rootEl, 'lang') || rootEl.lang || '').trim();
-       if (/^zh(?:$|[-_])/i.test(htmlLang)) {
-         return 'html-lang-zh';
- }
- }
-     if (doc && typeof doc.getElementById === 'function') {
-       var anchorIds = ['tabbtn-feed', 'tabbtn-members', 'empty-title', 'live-label'];
-       for (var i = 0; i < anchorIds.length; i++) {
-         var anchor = doc.getElementById(anchorIds[i]);
-         if (anchor && typeof anchor.textContent === 'string' && ZH_CHAR_RE.test(anchor.textContent)) {
-           return 'chinese-anchor';
- }
- }
- }
-       } catch (_) {}
-     return null;
- }
- function compilePatterns(list) {
-   var out = [];
-   if (!Array.isArray(list)) return out;
-   for (var i = 0; i < list.length; i++) {
-     var item = list[i];
-     if (!item || typeof item.regex !== 'string' || typeof item.replacement !== 'string') continue;
-     if (item.regex.charAt(0) !== '^' || item.regex.charAt(item.regex.length - 1) !== '$') continue;
-   try {
-       out.push({ re: new RegExp(item.regex), rep: item.replacement });
-       } catch (_) {}
- }
-   return out;
- }
- function createSwarmI18nEngine(dictInput) {
-   var exact = Object.create(null);
-   var srcExact = dictInput && dictInput.exact && typeof dictInput.exact === 'object' ? dictInput.exact : null;
-   if (srcExact) {
-     var keys = Object.keys(srcExact);
-     for (var i = 0; i < keys.length; i++) {
-       var k = keys[i];
-       var v = srcExact[k];
-       if (typeof v === 'string' && v.length > 0) {
-         exact[k] = v;
- }
- }
- }
-   var patterns = compilePatterns(dictInput && dictInput.patterns);
-   var optionPatterns = compilePatterns(dictInput && dictInput.optionPatterns);
-   var protectedUiKeys = Object.create(null);
-   var srcProt = dictInput && dictInput.protectedUiKeys && typeof dictInput.protectedUiKeys === 'object' ? dictInput.protectedUiKeys : null;
-   if (srcProt) {
-     var pKeys = Object.keys(srcProt);
-     for (var j = 0; j < pKeys.length; j++) {
-   protectedUiKeys[pKeys[j]] = String(srcProt[pKeys[j]]);
- }
- }
-   var missCache = Object.create(null), missCount = 0;
-   function translateCore(rawText, allowOptionPatterns) {
-     if (typeof rawText !== 'string' || !rawText) return null;
-     var lM = /^(\s*)/.exec(rawText), tM = /(\s*)$/.exec(rawText), lead = lM ? lM[1] : '', trail = tM ? tM[1] : '', trimmed = rawText.trim();
-     if (!trimmed) return null;
-     if (hasOwn.call(exact, trimmed)) { var hit = exact[trimmed]; return hit === trimmed ? null : lead + hit + trail; }
-     var mk = (allowOptionPatterns ? '1:' : '0:') + trimmed.length + ':' + trimmed;
-     if (missCache[mk]) return null;
-     if (allowOptionPatterns) for (var o = 0; o < optionPatterns.length; o++) { var op = optionPatterns[o]; if (op.re.test(trimmed)) { var oRes = trimmed.replace(op.re, op.rep); if (oRes !== trimmed) return lead + oRes + trail; } }
-     for (var p = 0; p < patterns.length; p++) { var pat = patterns[p]; if (pat.re.test(trimmed)) { var pRes = trimmed.replace(pat.re, pat.rep); if (pRes !== trimmed) return lead + pRes + trail; } }
-     if (missCount >= 512) { missCache = Object.create(null); missCount = 0; }
-     missCache[mk] = 1; missCount++;
-     return null;
-   }
-   return {
-  translate: function (rawText) {
-   return translateCore(rawText, false);
-  },
-  translateOption: function (rawText) {
-   return translateCore(rawText, true);
-  },
-  protectedUiKeys: protectedUiKeys,
- };
- }
-function getCustomViewCopyUi(win) {
- try {
-  var hive = win && win.SwarmHive;
-  var vc = hive && hive.viewCopy;
-  var ui = vc && vc.ui;
-  if (!ui || typeof ui !== 'object') return null;
-  var customMap = Object.create(null);
-  var customVals = Object.create(null);
-  var count = 0;
-  var keys = Object.keys(ui);
-  for (var i = 0; i < keys.length; i++) {
-   var k = keys[i];
-   var v = ui[k];
-   if (typeof v === 'string' && v.trim()) {
-    customMap[k] = v.trim();
-    customVals[v.trim()] = 1;
-    count += 1;
- }
- }
-     return count > 0 ? { byKey: customMap, byVal: customVals } : null;
- } catch (_) {
+ function inferProtectedUiKey(el) {
+  if (!el || el.nodeType !== 1) return null;
+  var parent = el.parentElement;
+  var tag = getTag(el);
+  if (hasClass(el, 'o2-h') && parent) {
+   if (hasClass(parent, 'o2-team')) return 'team';
+   if (hasClass(parent, 'o2-threads')) return 'threads';
+   if (hasClass(parent, 'o2-br')) {
+    var brKeys = ['needs', 'waiting', 'stuck', 'running', 'blocked', 'planned', 'done'];
+    for (var i = 0; i < brKeys.length; i++) {
+     if (hasClass(parent, brKeys[i])) return brKeys[i];
+  }
+  }
+  }
+    if (hasClass(el, 'o2-none') && parent && hasClass(parent, 'o2-br')) {
+   var noneKeys = ['needs', 'waiting', 'stuck', 'running', 'blocked', 'planned'];
+   for (var j = 0; j < noneKeys.length; j++) {
+    if (hasClass(parent, noneKeys[j])) return 'none_' + noneKeys[j];
+  }
+  }
+    if (tag === 'B' && parent) {
+   if (hasClass(parent, 'o2-lb')) return 'lead';
+   if (hasClass(parent, 'o2-runh')) return 'running';
+   if (hasClass(parent, 'o2-tvh')) return 'progress';
+  }
+  if (hasClass(el, 'o2-glbl') && parent) {
+   if (hasClass(parent, 'o2-goal')) return 'goal';
+   if (hasClass(parent, 'o2-rh')) return 'progress';
+  }
+  if (tag === 'SPAN' && parent && hasClass(parent, 'o2-thn')) return 'now';
+  if (hasClass(el, 'o2-rtag')) return 'now';
+  if (hasClass(el, 'o2-rcmp')) return 'compare';
+  if (hasClass(el, 'o2-rexp')) return 'expand';
+  if (hasClass(el, 'o2-more')) return 'more';
+  if (hasClass(el, 'o2-mstat') && hasClass(el, 'warn')) return 'needs';
   return null;
  }
-}
-function inferProtectedUiKey(el) {
- if (!el || el.nodeType !== 1) return null;
- var parent = el.parentElement;
- var tag = getTag(el);
- if (hasClass(el, 'o2-h') && parent) {
-  if (hasClass(parent, 'o2-team')) return 'team';
-  if (hasClass(parent, 'o2-threads')) return 'threads';
-  if (hasClass(parent, 'o2-br')) {
-   var brKeys = ['needs', 'waiting', 'stuck', 'running', 'blocked', 'planned', 'done'];
-   for (var i = 0; i < brKeys.length; i++) {
-    if (hasClass(parent, brKeys[i])) return brKeys[i];
- }
- }
- }
-   if (hasClass(el, 'o2-none') && parent && hasClass(parent, 'o2-br')) {
-  var noneKeys = ['needs', 'waiting', 'stuck', 'running', 'blocked', 'planned'];
-  for (var j = 0; j < noneKeys.length; j++) {
-   if (hasClass(parent, noneKeys[j])) return 'none_' + noneKeys[j];
- }
- }
-   if (tag === 'B' && parent) {
-  if (hasClass(parent, 'o2-lb')) return 'lead';
-  if (hasClass(parent, 'o2-runh')) return 'running';
-  if (hasClass(parent, 'o2-tvh')) return 'progress';
- }
- if (hasClass(el, 'o2-glbl') && parent) {
-  if (hasClass(parent, 'o2-goal')) return 'goal';
-  if (hasClass(parent, 'o2-rh')) return 'progress';
- }
- if (tag === 'SPAN' && parent && hasClass(parent, 'o2-thn')) return 'now';
- if (hasClass(el, 'o2-rtag')) return 'now';
- if (hasClass(el, 'o2-rcmp')) return 'compare';
- if (hasClass(el, 'o2-rexp')) return 'expand';
- if (hasClass(el, 'o2-more')) return 'more';
- if (hasClass(el, 'o2-mstat') && hasClass(el, 'warn')) return 'needs';
- return null;
-}
-function isInsideO2Scope(el) {
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  var id = getId(cur);
-  if (id === 'ov-plain' || id === 'members' || id === 'hive') return true;
-  if (hasClass(cur, 'o2')) return true;
-  cur = cur.parentElement;
- }
- return false;
-}
-function isProtectedByViewCopy(el, trimmedText, customUi) {
- if (!customUi || !el) return false;
- if (!isInsideO2Scope(el)) return false;
- var slotKey = inferProtectedUiKey(el);
- if (slotKey) {
-  return hasOwn.call(customUi.byKey, slotKey);
- }
- if (trimmedText && hasOwn.call(customUi.byVal, trimmedText)) {
-  return true;
- }
- return false;
-}
-function isCompletelySkippedSubtree(el) {
- if (!el || el.nodeType !== 1) return true;
- var tag = getTag(el);
- if (SKIP_SUBTREE_TAGS[tag]) return true;
- var id = getId(el);
- if (id && SKIP_SUBTREE_IDS[id]) return true;
- if (getAttr(el, 'data-ag-no-i18n') !== null || getAttr(el, 'data-agy-i18n') !== null) return true;
- return false;
-}
-function isInsideChannelTabs(el) {
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  if (getId(cur) === 'channel-tabs') return true;
-  cur = cur.parentElement;
- }
- return false;
-}
-function findAncestorChannelTab(el) {
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  if (hasClass(cur, 'channel-tab') || getAttr(cur, 'data-testid') === 'swarm-channel-tab') return cur;
-  if (getId(cur) === 'channel-tabs') return null;
-  cur = cur.parentElement;
- }
- return null;
-}
-function findAncestorSelect(el) {
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  if (getTag(cur) === 'SELECT') return cur;
-  cur = cur.parentElement;
- }
- return null;
-}
-function canTranslateTextUnderElement(el, trimmedText) {
- if (!el || el.nodeType !== 1) return { allow: false, isOption: false };
- var tag = getTag(el);
- var id = getId(el);
- if (id === 'gif-modal-title') return { allow: false, isOption: false };
- 
- if (tag === 'OPTION') {
-  var sel = findAncestorSelect(el.parentElement);
-  var selId = sel ? getId(sel) : '';
-  if (selId && SELECT_WHITELIST_IDS[selId]) {
-   return { allow: true, isOption: true };
- }
-  return { allow: false, isOption: false };
- }
- if (tag === 'SELECT') {
-  return { allow: false, isOption: false };
- }
- 
- if (isInsideChannelTabs(el)) {
-  var tabBtn = findAncestorChannelTab(el);
-  if (tabBtn && getAttr(tabBtn, 'data-channel') === '' && trimmedText === 'All') {
-   return { allow: true, isOption: false };
- }
-  return { allow: false, isOption: false };
- }
-   
- if (hasClass(el, 'o2-thn')) {
-  return { allow: false, isOption: false };
- }
- if (tag === 'SPAN' && el.parentElement && hasClass(el.parentElement, 'o2-thn')) {
-  return { allow: true, isOption: false };
- }
- 
- if (hasClass(el, 'o2-askon')) {
-  return { allow: true, isOption: false };
- }
- 
- if (hasClass(el, 'o2-tw')) {
-  return { allow: true, isOption: false };
- }
- if (hasClass(el, 'o2-tt')) {
-  return { allow: false, isOption: false };
- }
- 
- if (hasClass(el, 'o2-mtag')) {
-  var mTid = getAttr(el, 'data-testid') || '';
-  if (mTid === 'swarm-member-seen') return { allow: true, isOption: false };
-  if (mTid === 'swarm-member-channels' && trimmedText === 'all channels') {
-   return { allow: true, isOption: false };
- }
-  return { allow: false, isOption: false };
- }
- 
- if (tag === 'B' && el.parentElement && hasClass(el.parentElement, 'o2-tht')) {
-  return { allow: Boolean(BUILTIN_THREAD_TITLES[trimmedText]), isOption: false };
- }
- 
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  var cid = getId(cur);
-  if (cid && SKIP_SUBTREE_IDS[cid]) return { allow: false, isOption: false };
-  var ctag = getTag(cur);
-  if (SKIP_SUBTREE_TAGS[ctag] || ctag === 'SVG') return { allow: false, isOption: false };
-  if (getAttr(cur, 'data-ag-no-i18n') !== null || getAttr(cur, 'data-agy-i18n') !== null) {
-   return { allow: false, isOption: false };
- }
-  if (hasAnyClass(cur, EXEMPT_TEXT_CLASSES)) {
-     return { allow: false, isOption: false };
- }
-  
-  if ((ctag === 'P' || ctag === 'B') && cur.parentElement && hasClass(cur.parentElement, 'o2-goal')) {
-   return { allow: false, isOption: false };
- }
-  
-  if ((ctag === 'B' || ctag === 'P') && cur.parentElement && hasClass(cur.parentElement, 'o2-cb')) {
-     return { allow: false, isOption: false };
- }
-  
-  if (ctag === 'P' && cur.parentElement && hasClass(cur.parentElement, 'o2-lb')) {
-   return { allow: false, isOption: false };
- }
-  
-  if (hasClass(cur, 'o2-askb')) {
-     return { allow: false, isOption: false };
- }
-  
-  if (hasClass(cur, 'o2-thn')) {
-   return { allow: false, isOption: false };
- }
-  
-  if (hasClass(cur, 'o2-mtag')) {
-     return { allow: false, isOption: false };
- }
-  cur = cur.parentElement;
- }
- return { allow: true, isOption: false };
- }
-function canTranslateAttrsOnElement(el) {
- if (!el || el.nodeType !== 1) return false;
- var id = getId(el);
- if (id && SKIP_SUBTREE_IDS[id]) return false;
- if (hasClass(el, 'ov-who')) return false;
- if (getAttr(el, 'data-testid') === 'swarm-member-owner') return true; 
- if (hasAnyClass(el, SAFE_ATTR_ONLY_CLASSES)) return true;
- 
- if (isInsideChannelTabs(el)) {
-  if (hasClass(el, 'channel-tab') || getAttr(el, 'data-testid') === 'swarm-channel-tab') {
-   var ch = getAttr(el, 'data-channel');
-   return ch === '' || ch === 'main';
- }
-  return getId(el) === 'channel-tabs';
- }
- 
- var cur = el;
- while (cur && cur.nodeType === 1) {
-  var cid = getId(cur);
-  if (cid && SKIP_SUBTREE_IDS[cid]) return false;
-  if (hasClass(cur, 'msg-body') || hasClass(cur, 'sys-text') || hasClass(cur, 'o2-runnote') || hasClass(cur, 'o2-mnow')) {
-   return false;
- }
-  cur = cur.parentElement;
- }
- return true;
- }
- function mountSwarmI18n(opts) {
- var options = opts && typeof opts === 'object' ? opts : {};
- var win = options.root || (typeof window !== 'undefined' ? window : globalRoot);
- var doc = options.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
- var dict = options.dict || {};
- var targetLocale =
-  (options.targetLocale === 'ru' || options.locale === 'ru' || (dict && dict.locale === 'ru')) ? 'ru' :
-  (options.targetLocale === 'tr' || options.locale === 'tr' || (dict && dict.locale === 'tr')) ? 'tr' : 'zh-CN';
- var allowNonSwarmLocation = Boolean(options.allowNonSwarmLocation);
- var makeInactive = function (ok, status, reason) {
-  return {
-   ok: ok,
-   status: status,
-   reason: reason || null,
-   scan: function () {},
-   destroy: function () {},
-   getStatus: function () {
-    return { status: status, locale: targetLocale, targetLocale: targetLocale, reason: reason || null, translatedNodes: 0, translatedAttrs: 0 };
-   },
- };
- };
- if (!win || !doc || !doc.documentElement) {
-  return makeInactive(false, 'skipped-no-dom', 'no-document');
+ function isInsideO2Scope(el) {
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   var id = getId(cur);
+   if (id === 'ov-plain' || id === 'members' || id === 'hive') return true;
+   if (hasClass(cur, 'o2')) return true;
+   cur = cur.parentElement;
   }
-  
+  return false;
+ }
+ function isProtectedByViewCopy(el, trimmedText, customUi) {
+  if (!customUi || !el) return false;
+  if (!isInsideO2Scope(el)) return false;
+  var slotKey = inferProtectedUiKey(el);
+  if (slotKey) {
+   return hasOwn.call(customUi.byKey, slotKey);
+  }
+  if (trimmedText && hasOwn.call(customUi.byVal, trimmedText)) {
+   return true;
+  }
+  return false;
+ }
+ function isNoI18nMarked(el) {
+  return getAttr(el, 'data-ag-no-i18n') !== null || getAttr(el, 'data-agy-i18n') !== null || getAttr(el, 'data-agi18n-ignore') === 'true';
+ }
+ function isCompletelySkippedSubtree(el) {
+  if (!el || el.nodeType !== 1) return true;
+  var tag = getTag(el);
+  if (SKIP_SUBTREE_TAGS[tag]) return true;
+  var id = getId(el);
+  if (id && SKIP_SUBTREE_IDS[id]) return true;
+  if (isNoI18nMarked(el)) return true;
+  return false;
+ }
+ function isInsideChannelTabs(el) {
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   if (getId(cur) === 'channel-tabs') return true;
+   cur = cur.parentElement;
+  }
+  return false;
+ }
+ function findAncestorChannelTab(el) {
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   if (hasClass(cur, 'channel-tab') || getAttr(cur, 'data-testid') === 'swarm-channel-tab') return cur;
+   if (getId(cur) === 'channel-tabs') return null;
+   cur = cur.parentElement;
+  }
+  return null;
+ }
+ function findAncestorSelect(el) {
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   if (getTag(cur) === 'SELECT') return cur;
+   cur = cur.parentElement;
+  }
+  return null;
+ }
+ function canTranslateTextUnderElement(el, trimmedText) {
+  if (!el || el.nodeType !== 1) return { allow: false, isOption: false };
+  var tag = getTag(el);
+  var id = getId(el);
+  if (id === 'gif-modal-title') return { allow: false, isOption: false };
+  // Strict <select>/<option> whitelist
+  if (tag === 'OPTION') {
+   var sel = findAncestorSelect(el.parentElement);
+   var selId = sel ? getId(sel) : '';
+   if (selId && SELECT_WHITELIST_IDS[selId]) {
+    return { allow: true, isOption: true };
+  }
+   return { allow: false, isOption: false };
+  }
+  if (tag === 'SELECT') {
+   return { allow: false, isOption: false };
+  }
+  // #channel-tabs: only All button text
+  if (isInsideChannelTabs(el)) {
+   var tabBtn = findAncestorChannelTab(el);
+   if (tabBtn && getAttr(tabBtn, 'data-channel') === '' && trimmedText === 'All') {
+    return { allow: true, isOption: false };
+  }
+   return { allow: false, isOption: false };
+  }
+    // .o2-thn: allow > span (Now) only
+  if (hasClass(el, 'o2-thn')) {
+   return { allow: false, isOption: false };
+  }
+  if (tag === 'SPAN' && el.parentElement && hasClass(el.parentElement, 'o2-thn')) {
+   return { allow: true, isOption: false };
+  }
+  // .o2-askb: allow .o2-askon only
+  if (hasClass(el, 'o2-askon')) {
+   return { allow: true, isOption: false };
+  }
+  // .o2-tt: allow .o2-tw only
+  if (hasClass(el, 'o2-tw')) {
+   return { allow: true, isOption: false };
+  }
+  if (hasClass(el, 'o2-tt')) {
+   return { allow: false, isOption: false };
+  }
+  // .o2-mtag: seen / all-channels only
+  if (hasClass(el, 'o2-mtag')) {
+   var mTid = getAttr(el, 'data-testid') || '';
+   if (mTid === 'swarm-member-seen') return { allow: true, isOption: false };
+   if (mTid === 'swarm-member-channels' && trimmedText === 'all channels') {
+    return { allow: true, isOption: false };
+  }
+   return { allow: false, isOption: false };
+  }
+  // .o2-tht > b: built-in thread titles only
+  if (tag === 'B' && el.parentElement && hasClass(el.parentElement, 'o2-tht')) {
+   return { allow: Boolean(BUILTIN_THREAD_TITLES[trimmedText]), isOption: false };
+  }
+  // Walk ancestors for exemptions
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   var cid = getId(cur);
+   if (cid && SKIP_SUBTREE_IDS[cid]) return { allow: false, isOption: false };
+   var ctag = getTag(cur);
+   if (SKIP_SUBTREE_TAGS[ctag] || ctag === 'SVG') return { allow: false, isOption: false };
+   if (isNoI18nMarked(cur)) {
+    return { allow: false, isOption: false };
+  }
+   if (hasAnyClass(cur, EXEMPT_TEXT_CLASSES)) {
+      return { allow: false, isOption: false };
+  }
+   // .o2-goal p/b exempt
+   if ((ctag === 'P' || ctag === 'B') && cur.parentElement && hasClass(cur.parentElement, 'o2-goal')) {
+    return { allow: false, isOption: false };
+  }
+   // .o2-cb b/p exempt
+   if ((ctag === 'B' || ctag === 'P') && cur.parentElement && hasClass(cur.parentElement, 'o2-cb')) {
+      return { allow: false, isOption: false };
+  }
+   // .o2-lb p exempt
+   if (ctag === 'P' && cur.parentElement && hasClass(cur.parentElement, 'o2-lb')) {
+    return { allow: false, isOption: false };
+  }
+   // .o2-askb subtree exempt
+   if (hasClass(cur, 'o2-askb')) {
+      return { allow: false, isOption: false };
+  }
+   // .o2-thn subtree exempt
+   if (hasClass(cur, 'o2-thn')) {
+    return { allow: false, isOption: false };
+  }
+   // .o2-mtag subtree exempt
+   if (hasClass(cur, 'o2-mtag')) {
+      return { allow: false, isOption: false };
+  }
+   cur = cur.parentElement;
+  }
+  return { allow: true, isOption: false };
+  }
+ function canTranslateAttrsOnElement(el) {
+  if (!el || el.nodeType !== 1) return false;
+  var id = getId(el);
+  if (id && SKIP_SUBTREE_IDS[id]) return false;
+  if (hasClass(el, 'ov-who')) return false;
+  if (getAttr(el, 'data-testid') === 'swarm-member-owner') return true; // title="Runs on ..."
+  if (hasAnyClass(el, SAFE_ATTR_ONLY_CLASSES)) return true;
+  // #channel-tabs: All/#main title only
+  if (isInsideChannelTabs(el)) {
+   if (hasClass(el, 'channel-tab') || getAttr(el, 'data-testid') === 'swarm-channel-tab') {
+    var ch = getAttr(el, 'data-channel');
+    return ch === '' || ch === 'main';
+  }
+   return getId(el) === 'channel-tabs';
+  }
+  // Skip attrs in exempt body subtrees
+  var cur = el;
+  while (cur && cur.nodeType === 1) {
+   var cid = getId(cur);
+   if (cid && SKIP_SUBTREE_IDS[cid]) return false;
+   if (hasClass(cur, 'msg-body') || hasClass(cur, 'sys-text') || hasClass(cur, 'o2-runnote') || hasClass(cur, 'o2-mnow')) {
+    return false;
+  }
+   cur = cur.parentElement;
+  }
+  return true;
+  }
+  function mountSwarmI18n(opts) {
+  var options = opts && typeof opts === 'object' ? opts : {};
+  var win = options.root || (typeof window !== 'undefined' ? window : globalRoot);
+  var doc = options.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
+  var dict = options.dict || {};
+  var reqLoc = options.targetLocale || options.locale || (dict && dict.locale) || '';
+  var targetLocale = (reqLoc === 'ru' || reqLoc === 'tr' || reqLoc === 'vi' || reqLoc === 'pt-BR' || reqLoc === 'zh-TW') ? reqLoc : 'zh-CN';
+  var allowNonSwarmLocation = Boolean(options.allowNonSwarmLocation);
+  var makeInactive = function (ok, status, reason) {
+   return {
+    ok: ok,
+    status: status,
+    reason: reason || null,
+    scan: function () {},
+    destroy: function () {},
+    getStatus: function () {
+     return { status: status, locale: targetLocale, targetLocale: targetLocale, reason: reason || null, translatedNodes: 0, translatedAttrs: 0 };
+    },
+  };
+  };
+  if (!win || !doc || !doc.documentElement) {
+   return makeInactive(false, 'skipped-no-dom', 'no-document');
+  }
+  // Gate 1: URL check
   if (!allowNonSwarmLocation && !isSwarmHostLocation(win.location)) {
    return makeInactive(false, 'skipped-non-swarm-url', 'url-mismatch');
   }
-  
+  // Gate 2: DOM sentinel check
   var readyState = String(doc.readyState || 'complete');
   if (!hasSwarmDomSentinel(doc) && readyState !== 'loading') {
    return makeInactive(false, 'skipped-non-swarm-dom', 'missing-sentinel');
   }
-  
+  // Gate 3: external i18n auto-yield
   var extReason = detectExternalSwarmI18n(win, doc);
   if (extReason) {
    return makeInactive(true, 'yielded', extReason);
@@ -677,7 +694,7 @@ function canTranslateAttrsOnElement(el) {
       if (node.nodeType !== 1) return;
    if (isCompletelySkippedSubtree(node)) return;
    processElementAttrs(node, customUi);
-   
+   // Gate 4: skip SVG internals
    if (getTag(node) === 'SVG') return;
    var children = node.childNodes;
    if (!children || !children.length) return;
@@ -814,7 +831,7 @@ function canTranslateAttrsOnElement(el) {
        node.nodeValue = rec.orig;
       } else if (rec.isRmeta && typeof node.nodeValue === 'string' && RE_RMETA_EN.test(rec.orig)) {
        if (RE_RMETA_ZH.test(node.nodeValue)) {
-        
+        // Handle hive.js in-place .o2-rmeta count update
         node.nodeValue = node.nodeValue.replace(RE_RMETA_ZH, '$1 of $2 tasks done');
        } else if (RE_RMETA_RU.test(node.nodeValue)) {
         var rm = RE_RMETA_RU.exec(node.nodeValue);

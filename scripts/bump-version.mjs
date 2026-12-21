@@ -55,19 +55,90 @@ export function toFourPartWindowsVersion(version) {
 /**
  * Inspect CHANGELOG.md for:
  * 1. Presence of `## [<expectedVersion>]` heading;
- * 2. Zero accidental Markdown Setext heading glue (a non-blank text line immediately followed by `---` or `===`).
+ * 2. Bilingual section order (`### English Summary` strictly precedes `### 中文更新摘要` / `### 中文更新日志`)
+ *    with at least 1 substantive `- ` bullet in each language section for `expectedVersion` only;
+ * 3. Zero accidental Markdown Setext heading glue (a non-blank text line immediately followed by `---` or `===`).
  */
 export function checkChangelogHygiene(changelogText, expectedVersion) {
   const issues = [];
   const text = String(changelogText || '');
+  const lines = text.split(/\r?\n/);
+
   if (expectedVersion) {
     const heading = `## [${expectedVersion}]`;
-    if (!text.includes(heading)) {
+    const altHeading = `## [v${expectedVersion}]`;
+    let secStart = -1;
+    let secEnd = lines.length;
+    let secFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (/^```/.test(trimmed)) {
+        secFence = !secFence;
+        continue;
+      }
+      if (secFence) continue;
+      if (secStart < 0) {
+        if (trimmed.startsWith(heading) || trimmed.startsWith(altHeading)) {
+          secStart = i;
+        }
+      } else if (/^##\s+\[/.test(trimmed)) {
+        secEnd = i;
+        break;
+      }
+    }
+
+    if (secStart < 0) {
       issues.push(`CHANGELOG.md missing heading "${heading}"`);
+    } else {
+      const secLines = lines.slice(secStart + 1, secEnd);
+      const secBody = secLines.join('\n');
+      const enMatch = /^###\s+English Summary(?:$|\s|[:：])/m.exec(secBody);
+      const zhMatch = /^###\s+(?:中文更新摘要|中文更新日志)(?:$|\s|[:：])/m.exec(secBody);
+      const enIdx = enMatch ? enMatch.index : -1;
+      const zhIdx = zhMatch ? zhMatch.index : -1;
+
+      if (enIdx < 0) {
+        issues.push(`CHANGELOG.md section "${heading}" missing "### English Summary"`);
+      }
+      if (zhIdx < 0) {
+        issues.push(`CHANGELOG.md section "${heading}" missing "### 中文更新摘要" or "### 中文更新日志"`);
+      }
+      if (enIdx >= 0 && zhIdx >= 0 && enIdx >= zhIdx) {
+        issues.push(
+          `CHANGELOG.md section "${heading}": "### English Summary" (offset ${enIdx}) must precede Chinese summary (offset ${zhIdx})`
+        );
+      }
+
+      const countSubSectionBullets = (startIdx) => {
+        if (startIdx < 0) return 0;
+        const afterHeading = secBody.slice(startIdx);
+        const nl = afterHeading.indexOf('\n');
+        const rest = nl >= 0 ? afterHeading.slice(nl + 1) : '';
+        const subLines = rest.split(/\r?\n/);
+        let count = 0;
+        let inSubFence = false;
+        for (const l of subLines) {
+          const t = l.trim();
+          if (/^```/.test(t)) {
+            inSubFence = !inSubFence;
+            continue;
+          }
+          if (inSubFence) continue;
+          if (/^###\s+/.test(t)) break;
+          if (/^\s*-\s+\S/.test(l)) count++;
+        }
+        return count;
+      };
+
+      if (enIdx >= 0 && countSubSectionBullets(enIdx) < 1) {
+        issues.push(`CHANGELOG.md section "${heading}": "### English Summary" must contain at least 1 "- " item`);
+      }
+      if (zhIdx >= 0 && countSubSectionBullets(zhIdx) < 1) {
+        issues.push(`CHANGELOG.md section "${heading}": Chinese summary must contain at least 1 "- " item`);
+      }
     }
   }
 
-  const lines = text.split(/\r?\n/);
   let inFence = false;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
@@ -455,12 +526,16 @@ export function bumpVersion(newVersionRaw, { rootDir = DEFAULT_ROOT, dryRun = fa
 function runCli(argv) {
   const args = argv.slice(2);
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
-    console.log('Usage:\n  node scripts/bump-version.mjs --check\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
+    console.log('Usage:\n  node scripts/bump-version.mjs --check [--tag vX.Y.Z]\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
     process.exit(0);
   }
   if (args.includes('--check')) {
     const res = checkVersionSync(DEFAULT_ROOT);
-    if (!res.ok) {
+    const tagIndex = args.indexOf('--tag');
+    if (tagIndex >= 0 && args[tagIndex + 1] !== 'v' + res.version) {
+      res.errors.push('[tag] Release tag must match package.json version v' + res.version);
+    }
+    if (res.errors.length > 0) {
       console.error(`Version sync check FAILED (SSOT=${res.version}, win4=${res.windows4}):`);
       for (const err of res.errors) console.error(`  - ${err}`);
       process.exit(1);

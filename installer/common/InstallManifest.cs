@@ -21,8 +21,11 @@ namespace AgyClaudeStyle.Installer
         public static readonly string[] DefaultProtectedUserPaths = new string[]
         {
             "config.json",
+            "project-partitions.json",
+            "llm-profiles.json",
             "custom.css",
             ".bundle-cache.json",
+            ".bundle-cache/",
             ".daemon.pid",
             ".watch.pid",
             ".relaunch-prompt-state.json",
@@ -30,6 +33,7 @@ namespace AgyClaudeStyle.Installer
             "repo-meta.json",
             "wallpapers/",
             "backups/",
+            "dlc/",
         };
 
         public static readonly string[] UserOwnedAssetPaths = new string[]

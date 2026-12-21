@@ -8,7 +8,7 @@
   const HA = 'data-has-browser-hole', DHA = 'data-has-drawer-browser-hole', PMA = 'data-ag-cs-perf-mode', RZA = 'data-ag-cs-resizing';
   const CA = 'data-ag-cs-conv-ripple', HHA = 'data-ag-cs-conv-ripple-host', LA = 'data-conv-level', WB = 'data-ag-cs-win-blur';
   const PP_OPEN = 'data-ag-pp-open';
-  const SB = 'aside,[data-side-panel-body]', GCLS = 'ag-cs-brand-glow', GTID = 'onboarding-brand-glow', RCLS = 'ag-cs-ripple-canvas';
+  const SB = 'aside,[data-side-panel-body]', FG_CARD = '.surface-composer-card,.ag-cs-home-panel', GCLS = 'ag-cs-brand-glow', GTID = 'onboarding-brand-glow', RCLS = 'ag-cs-ripple-canvas';
   const CP = { subtle: [0.6, 0.4, 0.45, 0.55, 32, 340, 72, 196, 0.62, 0.28, 0.72], medium: [0.85, 0.75, 0.75, 0.82, 22, 270, 54, 215, 0.85, 0.34, 0.88], full: [1, 1, 1, 1, 16, 220, 42, 230, 1, 0.4, 1] };
   const isF = (v) => typeof v === 'function', isFin = Number.isFinite, ga = (e, k) => e?.getAttribute?.(k), T = (f) => { try { return f(); } catch {} }, gbr = (e) => e?.getBoundingClientRect?.();
   const ra = (e, k) => { if (e?.hasAttribute?.(k)) e.removeAttribute(k); }, hasH = (e) => ga(e, HA) === 'true' || ga(e, DHA) === 'true';
@@ -23,16 +23,22 @@
   const pAmb = (r) => G.__agPrismRipple?.parseAmbientScale ? G.__agPrismRipple.parseAmbientScale(r) : r == null || r === '' ? 1 : cl(+r > 1 ? +r / 100 : isFin(+r) ? +r : 1, 0, 1);
 
   function createHomeRippleController({ rippleCore: rc, isDestroyed: isD, isAllowed, isGlowAllowed, isConvAllowed, getConvLevel, isConvRunning, isDarkTheme, motionReduced: mRed, getMinFrameGapMs, getAmbientIntensity, getAccentTone, setAttrIfChanged: sa, onPointerPressMascot }) {
-  let rm = null, cHost = null, timer = 0, rRaf = 0, recT = 0, recRaf = 0, rzT = 0, mAt = 0, tideAt = 0, ro = null, unWin = null, syncMFn = null, strChk = null, refLv = null;
+  let rm = null, cHost = null, rRaf = 0, recT = 0, recRaf = 0, rzT = 0, mAt = 0, tideAt = 0, ro = null, unWin = null, syncMFn = null, strChk = null, refLv = null;
   const html = () => docOf()?.documentElement || null, rw = () => G.__agPrismRippleWorker || null, gH = (k) => ga(html(), k);
   const fAll = () => !!isAllowed(), gAll = () => (isF(isGlowAllowed) ? !!isGlowAllowed() : fAll());
   const pMode = () => String(html()?.dataset?.agCsPerfMode || gH(PMA) || '').trim().toLowerCase();
   const setCS = (on, el) => { const h = html(); if (h) on ? sa(h, CA, '1') : ra(h, CA); if (cHost && cHost !== el) ra(cHost, HHA); cHost = on && el ? el : null; if (cHost) sa(cHost, HHA, '1'); };
   let hAt = -1, hV = false;
   const HS = `[${HA}="true"],[${DHA}="true"]`;
+  const isWpOn = () => {
+    const h = html();
+    if (!h || ga(h, 'data-ag-prism-wallpaper-hole') === '1') return false;
+    const lv = ga(h, 'data-ag-wp-live');
+    return ga(h, 'data-ag-prism-wallpaper') === 'on' || lv === '1' || lv === 'dark';
+  };
   const isCB = (f) => {
     const d = docOf(), h = html();
-    if (mRed() || ga(h, 'data-ag-cs-motion') === 'off' || ga(h, 'data-ag-prism-wallpaper') === 'on' || hasH(h) || hasH(d?.body)) return true;
+    if (mRed() || ga(h, 'data-ag-cs-motion') === 'off' || isWpOn() || hasH(h) || hasH(d?.body)) return true;
     const n = nowOf();
     if (!f && hAt >= 0 && abs(n - hAt) < 250) return hV;
     hAt = n;
@@ -42,7 +48,7 @@
 
   function resolveTarget() {
     const d = docOf();
-    if (!d) return null;
+    if (!d || isWpOn()) return null;
     const home = d.querySelector('.agy-home');
     if (home) { const wf = fAll(), wg = gAll(); return wf || wg ? { mode: 'home', root: home, level: 'off', wf, wg } : null; }
     const lv = convLv();
@@ -62,11 +68,13 @@
   }
 
   const ambScale = () => pAmb(isF(getAmbientIntensity) ? getAmbientIntensity() : gH('data-ag-cs-ambient'));
+  const daSc = (d) => (d ? ({ subtle: .72, vivid: 1.24 }[gH('data-ag-cs-dark-aura')] || 1) : 1);
   function specMode(dark) {
     const t = (isF(getAccentTone) ? getAccentTone() : null) || gH('data-ag-cs-accent') || 'follow';
-    if (t === 'mono' || t === 'cobalt' || t === 'iris' || t === 'amber') return t;
+    if (t === 'mono' || t === 'cobalt' || t === 'iris' || t === 'amber' || t === 'neon') return t;
     const pal = gH('data-ag-cs-palette') || 'obsidian';
-    return pal === 'warm' || pal === 'claude' || (!dark && pal === 'obsidian' && gH('data-ag-cs-light-preset') === 'alabaster') ? 'warm' : 'default';
+    if (pal === 'warm' || pal === 'claude' || (!dark && pal === 'obsidian' && gH('data-ag-cs-light-preset') === 'alabaster')) return 'warm';
+    return dark && gH('data-ag-cs-dark-aura-style') === 'neon' ? 'neon' : 'default';
   }
 
   const defTok = (dark, sp) => ({ ink: dark ? [146, 148, 156] : [104, 114, 134], wave: dark ? [214, 218, 228] : sp === 'mono' ? [51, 65, 85] : sp === 'iris' ? [124, 58, 237] : sp === 'amber' ? [217, 119, 6] : sp === 'warm' ? [194, 89, 52] : [37, 99, 235], dark, fontFamily: 'ui-monospace, Consolas, monospace' });
@@ -80,18 +88,18 @@
   }
   const aB = { x: 0, y: 0, radius: 230, strength: 0, active: false };
   function buildPal(tok, as, now, aRaw, sp, mode, lv) {
-    const t = tok || defTok(isDarkTheme(), sp), amb = cl(isFin(aRaw) ? aRaw : 1, 0, 1);
+    const t = tok || defTok(isDarkTheme(), sp), amb = cl(isFin(aRaw) ? aRaw : 1, 0, 1), da = daSc(t.dark);
     const c = mode === 'conv', cp = c ? CP[lv] || CP.medium : null, fd = as?.f ?? 1, on = !!(as?.active && fd > 0.005 && !mRed() && amb > 0.001);
     aB.x = on ? as.x : 0; aB.y = on ? as.y : 0; aB.radius = cp ? cp[7] : 230; aB.strength = on ? amb * (cp ? cp[3] : 1) * fd : 0; aB.active = on;
     return {
-      ink: t.ink, wave: t.wave, dark: t.dark, fontFamily: t.fontFamily, conv: c,
+      ink: t.ink, wave: t.wave, dark: t.dark, fontFamily: t.fontFamily, conv: c, da,
       alphaScale: cp ? (amb <= 0.001 ? 0 : cp[0]) : 1, nebulaLiftScale: cp ? cp[1] : 1, auraLiftScale: cp ? cp[2] : 1,
-      prismStrength: amb * (sp === 'mono' ? 0.45 : 1) * (cp ? cp[8] : 1), ambientIntensity: amb, spectrum: sp, nebula: amb <= 0.001 ? false : undefined,
+      prismStrength: amb * (sp === 'mono' ? 0.45 : 1) * (cp ? cp[8] : 1) * da, ambientIntensity: amb, spectrum: sp, nebula: amb <= 0.001 ? false : undefined,
       aura: aB, auraPhase: (now || 0) * (cp ? 0.00045 + 0.00015 * cp[3] : 0.0006),
     };
   }
   const bindR = (el, m, add) => { const fn = add ? 'addEventListener' : 'removeEventListener', o = add ? { passive: true } : undefined; el[fn]('pointerdown', m.onPress, o); m.onMove && el[fn]('pointermove', m.onMove, o); m.onLeave && el[fn]('pointerleave', m.onLeave, o); };
-  const stopT = (m) => { timer = cT(timer); m.rafId = cAF(m.rafId); rRaf = cAF(rRaf); };
+  const stopT = (m) => { m.rafId = cAF(m.rafId); rRaf = cAF(rRaf); };
   const clrRec = () => { recT = cT(recT); recRaf = cAF(recRaf); };
   const detR = (m) => { if (m?.root) { bindR(m.root, m, false); m.root = null; } };
   const stopM = (m) => { stopT(m); clrRec(); rzT = cT(rzT); ro?.disconnect(); };
@@ -99,7 +107,7 @@
   function parkRipple() {
     hAt = -1; setCS(false, null);
     if (!rm) return;
-    stopM(rm); detR(rm); rm.host.remove(); rm.reclaim?.(); rm.sleeping = rm.parked = true;
+    stopM(rm); detR(rm); rm.host.remove(); rm.reclaim?.(); rm.reclaimWorkers?.(); rm.sleeping = rm.parked = true;
   }
   function unmountRipple() {
     hAt = -1; setCS(false, null);
@@ -147,9 +155,9 @@
     const as = { x: 0, y: 0, active: false };
     mAt = nowOf(); tideAt = 0;
     let lx = null, ly = null, lsa = 0, lcma = 0, carry = 0, tok = null, cRect = null, cRectAt = 0, ignT = null, ignR = false, ignAt = 0;
-    let prev = mAt, lastDraw = 0, lastTs = 0, wanted = false, drawn = false, f1 = true, gZero = false;
+    let prev = mAt, lastDraw = 0, lastTs = 0, wanted = false, drawn = false, f1 = true, gZero = false, onFg = false;
     let wb = false, pw = 0, ph = 0, shrunk = false, fLost = false, gLost = false, recN = 0, aT = null, wSlp = 0, aWk = 0;
-    let rzPend = false, lastLayAt = -1, lastPM = pMode(), wFail = false, fWFail = false;
+    let rzPend = false, lastLayAt = -1, lastPM = pMode(), wFail = false, fWFail = false, fNeedSwap = false, gNeedSwap = false;
 
     const st = { mode, convLevel: lv, _f: wf, _g: wg, root: tr, host, glowCanvas: null, canvas: null, width: -1, height: -1, dpr: 0, sleeping: false, parked: false, aura: { reach: 0.47, strength: 1.0 }, waves: wv, glow: null, field: fl, rafId: 0 };
     const au = st.aura, setCv = (v) => (cv = st.canvas = v), setGc = (v) => (gc = st.glowCanvas = v), setF = (v) => (fl = st.field = v), setG = (v) => (gl = st.glow = v), setW = (v) => (wv = st.waves = v);
@@ -157,12 +165,12 @@
     const { cellWidth: CW, cellHeight: CH } = rc.RIPPLE;
     const dead = () => isD() || st.parked, hasDim = () => sw0 > 0 && sh0 > 0, isPerf = (m = pMode()) => m === 'performance' || m === 'eco', isC = () => st.mode === 'conv';
     const isAB = () => gH(WB) === '1', isPp = () => gH(PP_OPEN) === '1' && (!isC() || isPerf()), isRz = () => gH(RZA) === '1';
-    const isStr = () => isC() && isF(isConvRunning) && !!isConvRunning(true), hP = () => !!(d.hidden || wb || isAB() || isPp() || (isC() && isCB()));
+    const isStr = () => isC() && isF(isConvRunning) && !!isConvRunning(true), hP = () => !!(d.hidden || wb || isAB() || isPp() || isWpOn() || (isC() && isCB()));
     const hasSz = (c) => !!(c && c.width > 0 && c.height > 0), mOf = (i) => i?.mode, isW = (i) => mOf(i) === 'worker-webgl2', isNo = (i) => mOf(i) === 'none';
     const hasBuf = (c, i) => !!(c && (isW(i) ? i.getBufferSize?.().width > 0 && i.getBufferSize?.().height > 0 : hasSz(c)));
     const hasFSz = () => hasBuf(cv, fl), hasGSz = () => hasBuf(gc, gl), hasAnySz = () => hasFSz() || hasGSz();
     const invAll = () => { fl?.invalidate?.(); gl?.invalidate?.(); }, setV = (el, on) => { if (el?.style) el.style.display = on ? '' : 'none'; };
-    const isLost = (c, i) => !!(i?.isContextLost?.() || (mOf(i) !== '2d' && !isW(i) && c?.getContext?.('webgl2')?.isContextLost?.()));
+    const isLost = (c, i) => !!(i?.isContextLost?.() || (!fNeedSwap && !gNeedSwap && mOf(i) !== '2d' && !isW(i) && c?.getContext?.('webgl2')?.isContextLost?.()));
     const hasG = isF(rc.mountBrandHorizonGlow), rawDpr = () => winOf()?.devicePixelRatio || 1, gridOf = (w = sw0, h = sh0) => [ceil(w / CW), ceil(h / CH)];
     const rDpr = () => { const r = rawDpr(), m = pMode(), b = rw()?.resolveRippleDpr?.(r, d) ?? min(r, isPerf(m) ? 1 : m === 'balanced' ? 1.5 : 2); return isC() ? min(b, 1.25) : b; };
     const gDpr = () => { const r = rawDpr(), m = pMode(); return rw()?.resolveGlowDpr?.(r, d, 0.7) ?? (isPerf(m) ? 0.55 : m === 'balanced' ? 0.7 : m === 'quality' ? min(r, 2) : 0.6); };
@@ -244,9 +252,9 @@
 
     syncMFn = (nm, wf0, wg0) => {
       const needF = nm === 'conv' || !!wf0, needG = nm === 'home' && !!wg0;
-      if (!needF) { fLost = false; T(() => fl?.dispose?.(true)); setF(NOOP_F); setW(NOOP_W); cv?.remove?.(); setCv(null); cRect = null; }
+      if (!needF) { fLost = fNeedSwap = false; T(() => fl?.dispose?.(true)); setF(NOOP_F); setW(NOOP_W); cv?.remove?.(); setCv(null); cRect = null; }
       else if (!cv) { host.appendChild(setCv(mkEl('canvas', RCLS))); setDim(-1, sh0); }
-      if (!needG) { gLost = false; T(() => gl?.dispose?.()); setG(null); gc?.remove?.(); setGc(null); tideAt = 0; }
+      if (!needG) { gLost = gNeedSwap = false; T(() => gl?.dispose?.()); setG(null); gc?.remove?.(); setGc(null); tideAt = 0; }
       else if (!gc) { const g0 = mkEl('canvas', GCLS); sa(g0, 'data-testid', GTID); cv && host.insertBefore ? host.insertBefore(g0, cv) : host.appendChild(g0); setGc(g0); mountGlow(0, 0); }
       gZero = false;
     };
@@ -254,7 +262,11 @@
 
     function syncG(w, h) {
       if (!gc || w <= 0 || h <= 0) return;
-      if (gLost || isLost(gc, gl)) mountGlow(recN >= 2, 1);
+      if (!gl || gNeedSwap || gLost || isLost(gc, gl)) {
+        const sw = gNeedSwap || Boolean(gl);
+        gNeedSwap = false;
+        mountGlow(recN >= 2, sw);
+      }
       if (!gc || (hasG && isNo(gl))) return;
       const gd = gDpr();
       gl?.resize?.(w, h, gd);
@@ -265,8 +277,8 @@
       rzT = cT(rzT); rzPend = false; enterIdleSleep();
       if (shrunk && !hasFSz() && !hasGSz()) return;
       T(() => gl?.releaseBackingStore?.()); T(() => fl?.releaseBackingStore?.());
-      if (cv && !isW(fl)) cv.width = cv.height = 0;
-      if (gc && !isW(gl)) gc.width = gc.height = 0;
+      if (cv && !isW(fl) && !fNeedSwap) cv.width = cv.height = 0;
+      if (gc && !isW(gl) && !gNeedSwap) gc.width = gc.height = 0;
       shrunk = f1 = true; drawn = false;
     };
 
@@ -289,36 +301,44 @@
       lastPM = pm;
       if (w === sw0 && h === sh0 && dpr === st.dpr && !lostF && !pChg) {
         cRect = null;
-        if (shrunk || gLost || isLost(gc, gl) || (cv && pw > 0 && ph > 0 && !hasFSz()) || (gc && !hasGSz())) {
+        if (shrunk || gLost || gNeedSwap || isLost(gc, gl) || (cv && pw > 0 && ph > 0 && !hasFSz()) || (gc && !hasGSz())) {
           shrunk = drawn = false; f1 = true;
           if (cv) { if (isW(fl)) fl.resize(...gridOf(w, h), wv, dpr); else { cv.width = pw; cv.height = ph; } }
           syncG(w, h); invAll();
         }
         return;
       }
-      const [cols, rows] = gridOf(w, h), pf = isPerf(pm), was2d = mOf(fl) === '2d', drop2d = pChg && pf && was2d;
+      const _gr = gridOf(w, h), cols = _gr[0], rows = _gr[1], pf = isPerf(pm), was2d = mOf(fl) === '2d', drop2d = pChg && pf && was2d;
       const inPlace = !!cv && !lostF && !drop2d && cols > 0 && rows > 0 && !isNo(fl) && isF(fl?.resize);
       setDim(w, h); st.dpr = dpr; pw = cv ? round(cols * CW * dpr) : 0; ph = cv ? round(rows * CH * dpr) : 0;
       shrunk = drawn = false; f1 = true;
-      if (pChg && gc && ((pf && mOf(gl) === '2d') || (!pf && isNo(gl)))) mountGlow(0, 1);
+      if (gc && (!gl || gNeedSwap || (pChg && ((pf && mOf(gl) === '2d') || (!pf && isNo(gl)))))) {
+        const sw = gNeedSwap || Boolean(gl);
+        gNeedSwap = false;
+        mountGlow(0, sw);
+      }
       syncG(w, h);
       if (cv) {
         setW(rc.createWaveField(cols, rows));
         if (inPlace) { setCvSz(cols, rows); fl.resize(cols, rows, wv, dpr); }
-        else { fl.dispose(true); setF(mountField(cols, rows, was2d && !lostF && !pf, lostF || isW(fl) || drop2d)); }
+        else {
+          const sw = lostF || isW(fl) || drop2d || fNeedSwap;
+          fNeedSwap = false;
+          fl.dispose(true);
+          setF(mountField(cols, rows, was2d && !lostF && !pf, sw));
+        }
       }
       tok = sampleTok(cv || gc || host); cRect = null; if (cv) updateCalm();
     }
 
     const SL = 'data-ripple-sleep';
     function enterIdleSleep() {
-      if (slp && !rid && !timer && !wanted && ga(host, SL) === '1') return;
+      if (slp && !rid && !wanted && ga(host, SL) === '1') return;
       stopT(st); rid = 0; wanted = false; wSlp = 1; setSlp(1); gl?.setPaused?.(true); sa(host, SL, '1');
     }
 
     const noRen = () => (!cv || isNo(fl)) && (!gc || isNo(gl));
     function wake(imm = false) {
-      timer = cT(timer);
       if (dead()) return;
       if (d.hidden) return reclaim();
       if (isC() && isCB()) return parkRipple();
@@ -339,13 +359,14 @@
       if (isC() && isCB()) return parkRipple();
       const str = isStr();
       if (str) as.active = false;
-      const still = mRed() || str, vsDt = lastTs > 0 && now > lastTs ? now - lastTs : now - lastDraw;
+      const still = mRed() || str, sameT = now === lastTs;
       lastTs = now;
+      const amb = ambScale(), inI = !isC() && !still && amb > 0.001 && now - mAt < INTRO_MS;
       const rawGap = max(pGap(), +(getMinFrameGapMs?.() || 0) || 0);
-      const minGap = (!isC() || st.convLevel === 'full') && (wv?.active?.() || (as.active && lsa > 0 && now - lsa < 650) || (tideAt > 0 && now - tideAt < 480)) ? (isC() ? max(16, rawGap) : rawGap) : max(33, rawGap);
-      if (!still && drawn && !f1 && minGap > 0 && lastDraw > 0 && now - lastDraw < minGap && !hP()) {
-        const rem = minGap - (now - lastDraw);
-        if (isST() && rem > max(8, vsDt + 2)) { timer = cT(timer); timer = ST(() => { timer = 0; wake(); }, max(4, ceil(rem))); } else wake();
+      const hiF = !still && (!isC() || st.convLevel === 'full') && (wv?.active?.() || (!isC() && tideAt > 0 && now - tideAt < 480) || (amb > 0.001 && as.active && !onFg && lsa > 0 && now - lsa < IDLE_MS));
+      const minGap = hiF ? (isC() ? max(16, rawGap) : rawGap) : max(33, rawGap);
+      if (!still && drawn && !f1 && lastDraw > 0 && !hP() && ((minGap > 0 && now - lastDraw < minGap) || now <= lastDraw)) {
+        if (!(now <= lastDraw && sameT)) wake();
         return;
       }
       lastDraw = now;
@@ -357,7 +378,6 @@
       if (tideAt > 0 && !inT) { tideAt = 0; au.reach = 0.47; au.strength = 1.0; f1 = true; }
       else if (inT) { const e = 1 - pow(1 - cl(te / 480, 0, 1), 2.2); au.reach = +(0.2 + 0.27 * e).toFixed(4); au.strength = +(0.32 + 0.68 * e).toFixed(4); }
 
-      const amb = ambScale();
       if (amb <= 0.001 && as.active) as.active = false;
       let aSet = 0;
       if (!str && amb > 0.001 && as.active && lsa > 0) {
@@ -366,7 +386,6 @@
         else { const u = age <= 750 ? 1 : (IDLE_MS - age) / 450; as.f = u * u * (3 - 2 * u) * (aWk && now - aWk < 180 ? cl((now - aWk) / 180, 0.12, 1) : 1); }
       }
       const aRec = !str && amb > 0.001 && as.active && lsa > 0 && now - lsa < IDLE_MS;
-      const inI = !isC() && !still && amb > 0.001 && now - mAt < INTRO_MS;
       const busy = !str && !!fl?.busy?.();
       const need = f1 || !drawn || aSet || (!!gc && amb <= 0.001 && !gZero) || inT || inI || aRec || (!str && !!fl?.needsDraw(aT, still));
 
@@ -376,7 +395,7 @@
         const sp = specMode(tok.dark), pal = buildPal(tok, as, aT, amb, sp, st.mode, st.convLevel);
         if (hasGSz()) {
           if (amb <= 0.001) { if (!gZero) { gl?.clear?.(); gZero = true; } }
-          else { gZero = false; gl?.draw?.(aT, { dark: pal.dark, still, strength: inT ? au.strength : 1, reach: au.reach, ambientIntensity: amb, spectrum: sp }); }
+          else { gZero = false; const go = { dark: pal.dark, still, strength: +((inT ? au.strength : 1) * pal.da).toFixed(4), reach: au.reach, ambientIntensity: amb, spectrum: sp }; if (pal.dark && pal.da > 1.05) go.prism = 0.28; gl?.draw?.(aT, go); }
         }
         if (cv && hasFSz()) fl.draw(aT, pal, still);
         drawn = true;
@@ -385,9 +404,13 @@
     }
 
     st.wake = wake; st.reclaim = reclaim;
+    st.reclaimWorkers = () => {
+      if (isW(fl)) { T(() => fl.dispose?.()); setF(NOOP_F); swF(); fNeedSwap = false; setDim(-1, sh0); }
+      if (isW(gl)) { T(() => gl.dispose?.()); setG(null); swG(); gNeedSwap = false; }
+    };
     refLv = () => { f1 = true; invAll(); d.hidden ? reclaim() : wake(); };
     st.reattach = () => {
-      timer = cT(timer); clrRec(); rzT = cT(rzT); rzPend = false; fLost = gLost = false; recN = 0; prev = nowOf(); wSlp = 1; aWk = 0; wanted = false; f1 = true; as.active = false; lx = ly = cRect = ignT = null; carry = 0;
+      clrRec(); rzT = cT(rzT); rzPend = false; fLost = gLost = false; recN = 0; prev = nowOf(); wSlp = 1; aWk = 0; wanted = false; f1 = true; as.active = false; onFg = false; lx = ly = cRect = ignT = null; carry = 0;
       const runRe = () => { if (dead()) return; const pw0 = sw0, ph0 = sh0; layout(); if (cv && (sw0 !== pw0 || sh0 !== ph0 || isC())) updateCalm(); invAll(); wake(true); };
       if (!shrunk && hasDim() && !d.hidden && hasRaf()) { setRid(cAF(rid)); setRid(rAF(() => { setRid(0); runRe(); })); } else runRe();
     };
@@ -398,14 +421,24 @@
       if (!cv || mRed()) return;
       if (!isAB()) wb = false;
       if (hP() || isStr()) return;
-      const c = isC(), cp = c ? CP[st.convLevel] || CP.medium : null, nr = nowOf();
+      const c = isC(), cp = c ? CP[st.convLevel] || CP.medium : null, nr = nowOf(), t = ev.target;
       if (c) {
-        const t = ev.target;
         if (t !== ignT || nr - ignAt > 120) { ignT = t; ignR = isIgnC(t, false); ignAt = nr; }
         if (ignR) return;
-      }
+      } else if (t !== ignT || nr - ignAt > 120) { ignT = t; ignR = !!(t?.closest?.(FG_CARD)); ignAt = nr; }
       const r = rectAt(nr), x = ev.clientX - r.left, y = ev.clientY - r.top;
-      if (x < 0 || y < 0 || x > r.width || y > r.height) { lx = ly = null; carry = 0; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } return; }
+      if (x < 0 || y < 0 || x > r.width || y > r.height) { lx = ly = null; carry = 0; onFg = false; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } return; }
+      if (!c && ignR) {
+        onFg = true; lx = x; ly = y; carry = 0;
+        if (ambScale() > 0.001) {
+          const fresh = !as.active || slp;
+          if (fresh) { aWk = nr; if (slp) prev = nr; }
+          as.x = x; as.y = y; as.active = true;
+          if (fresh || nr - lsa >= 33) { lsa = nr; invNG(); wake(); }
+        } else if (wv.active()) { if (slp) prev = nr; fl.invalidate(); wake(); }
+        return;
+      }
+      onFg = false;
       if (!c || lcma === 0 || nr - lcma >= cp[4]) {
         if (lx !== null && ly !== null) {
           const dist = hypot(x - lx, y - ly), spd = dist / max(0.004, (nr - (c ? lcma : lsa)) / 1000), ms = cp ? cp[5] : 220, cs = cp ? cp[6] : 42;
@@ -418,7 +451,7 @@
       if (ambScale() > 0.001) { if (!as.active || slp) aWk = nr; as.x = x; as.y = y; as.active = true; if (slp) prev = nr; invNG(); wake(); }
       else if (wv.active()) { if (slp) prev = nr; fl.invalidate(); wake(); }
     };
-    st.onLeave = () => { lx = ly = ignT = null; carry = 0; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } };
+    st.onLeave = () => { lx = ly = ignT = null; carry = 0; onFg = false; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } };
     st.onPress = (ev) => {
       if (ev.button !== 0 || mRed() || ambScale() <= 0.001 || hP() || isStr()) return;
       const c = isC();
@@ -434,8 +467,9 @@
 
     const onVis = () => {
       if (d.hidden) return reclaim();
+      if (isWpOn()) { if (!st.parked) parkRipple(); return; }
       if (isC() || convLv() !== 'off') { if (isCB(true)) { if (!st.parked) parkRipple(); return; } if (st.parked) return syncRipple(); }
-      if (st.parked) return;
+      if (st.parked) return syncRipple();
       const s = shrunk, pChg = pMode() !== lastPM;
       if (s || pChg || !hasAnySz()) layout();
       const ok = (s || pChg) && hasAnySz();
@@ -446,7 +480,7 @@
     const onBlur = () => { wb = true; enterIdleSleep(); }, onFocus = () => { wb = false; onVis(); };
     const wRef = winOf(), wEv = (add) => { const m = add ? 'addEventListener' : 'removeEventListener'; d[m]('visibilitychange', onVis); wRef?.[m]?.('blur', onBlur); wRef?.[m]?.('focus', onFocus); };
     wEv(1);
-    const mos = [], unsubs = [], hA = [WB, PP_OPEN, PMA, 'data-ag-prism-wallpaper', HA, DHA, 'data-ag-cs-motion'];
+    const mos = [], unsubs = [], hA = [WB, PP_OPEN, PMA, 'data-ag-prism-wallpaper', 'data-ag-wp-live', 'data-ag-prism-wallpaper-hole', HA, DHA, 'data-ag-cs-motion'];
     const onAttr = () => { if (!isAB()) wb = false; onVis(); };
     const dBus = wRef && (wRef.__agDomBus || wRef.__agPrismDomBus);
     if (dBus?.subscribe) T(() => unsubs.push(dBus.subscribe('home-ripple-root', onAttr, { priority: 'high', observeBody: true, observeOptions: { childList: false, subtree: false, attributes: true, attributeFilter: hA } })));
@@ -469,16 +503,17 @@
     wake();
   }
 
-  function refreshTheme() { rm?.refreshTheme?.(); }
+  function refreshTheme() { if (!isWpOn()) rm?.refreshTheme?.(); }
   function triggerLiftoffBurst(cr) {
-    if (!rm || rm.mode !== 'home' || !isF(rm.field?.triggerLiftoffBurst)) return;
+    if (isWpOn() || !rm || rm.parked || rm.mode !== 'home' || !isF(rm.field?.triggerLiftoffBurst)) return;
     const r = gbr(rm.canvas), ok = cr && r?.width > 0 && r?.height > 0;
     const nx = ok ? cl((cr.left + cr.width * 0.5 - r.left) / r.width, 0.05, 0.95) : 0.5, ny = ok ? cl((cr.top + cr.height * 0.5 - r.top) / r.height, 0.05, 0.95) : 0.62;
     T(() => { rm.field.triggerLiftoffBurst(nx, ny); rm.field.invalidate?.(); rm.wake?.(); });
   }
   function triggerTideSwell() {
+    if (isWpOn()) return;
     if (!rm) syncRipple();
-    if (!rm || rm.mode !== 'home') return;
+    if (!rm || rm.parked || rm.mode !== 'home') return;
     tideAt = nowOf(); rm.aura.reach = 0.2; rm.aura.strength = 0.32;
     T(() => { rm.field?.triggerTideSwell?.(); rm.field?.invalidate?.(); rm.wake?.(); });
   }

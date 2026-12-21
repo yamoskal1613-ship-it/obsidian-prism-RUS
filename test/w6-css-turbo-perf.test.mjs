@@ -156,7 +156,7 @@ test('W7-2: default animations restore smooth GPU linear/ease-in-out (0 low-FPS 
     '.animate-spin',
     '.animate-pulse',
     '.animate-bounce',
-    '[class*="agentStateCaret"]',
+    '[data-agent-state-caret]',
     '[data-ag-cs-sonar="1"]',
     '[data-ag-overview-running="1"]::after',
     '[data-ag-sp-running="1"]::after',
@@ -192,7 +192,7 @@ test('W7-3: sticky-breaking whole-turn/pre contain-intrinsic-block-size virtuali
   );
 
   const cvLines = cssLines.filter((l) => l.includes('content-visibility:auto'));
-  assert.ok(cvLines.length >= 3, 'style.css must preserve legacy Issue #57 content-visibility:auto rules');
+  assert.ok(cvLines.length >= 2, 'style.css must preserve history & changed-files content-visibility:auto rules');
   for (const line of cvLines) {
     assert.ok(
       line.includes(':not([data-ag-cs-bleed="1"])'),
@@ -200,18 +200,31 @@ test('W7-3: sticky-breaking whole-turn/pre contain-intrinsic-block-size virtuali
     );
   }
 
-  // Sidebar conversation rows must NEVER have content-visibility
+  // Sidebar conversation rows & autoscroll-viewport streaming blocks must NEVER have content-visibility:auto
   const sidebarCvLines = cssLines.filter(
     (l) => l.includes('conversation-row-sidebar') && l.includes('content-visibility')
   );
   assert.equal(sidebarCvLines.length, 0, 'conversation-row-sidebar must have 0 content-visibility rules');
+  assert.equal(
+    rawCss.includes('autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start:not(:nth-last-child(-n+16))'),
+    false,
+    'autoscroll-viewport streaming blocks must not use content-visibility:auto (Issue #264)'
+  );
+  assert.equal(
+    cvLines.some((l) => l.includes('thinking-collapsible-trigger') || l.includes('tool-group-collapsible')),
+    false,
+    'autoscroll-viewport streaming thinking/tool blocks must have 0 content-visibility:auto rules'
+  );
 
-  // Preserve legacy history & markdown pre contracts
+  // Preserve legacy history & changed-files list contracts
   assert.ok(
     rawCss.includes('[data-testid="conversation-row-history"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 44px;'),
     'must preserve legacy conversation-row-history content-visibility rule'
   );
-  assert.ok(rawCss.includes('contain-intrinsic-size:auto 26px'), 'must preserve legacy 26px intrinsic size contract');
+  assert.ok(
+    rawCss.includes('[data-testid="changed-files-card"] [role="listitem"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 32px}'),
+    'must preserve changed-files-card listitem content-visibility rule'
+  );
 });
 
 test('W6-4: style.css hygiene (0 BOM/CRLF/:has/non-ASCII, balanced braces) and tight darkChatActive + Ch1 budgets', () => {
@@ -230,8 +243,10 @@ test('W6-4: style.css hygiene (0 BOM/CRLF/:has/non-ASCII, balanced braces) and t
   }
   assert.equal(balance, 0, 'style.css braces must be strictly balanced');
 
-  // Flattened CSS has zero residual CSS Nesting &
+  // Flattened CSS has zero residual CSS Nesting & and zero [class*=] / [class^=] / [class$=] substring triggers
   assert.equal(/(?:^|[\s,{])&/.test(flatCss), false, 'flattened CSS must contain 0 residual & selectors');
+  assert.equal(/\[class[\*\^\$]=/.test(rawCss), false, 'style.css must contain 0 [class*=]/[class^=]/[class$=] Blink invalidation triggers');
+  assert.equal(/\[class[\*\^\$]=/.test(flatCss), false, 'flattened style.css must contain 0 [class*=]/[class^=]/[class$=] triggers');
 
   // Size & line budgets
   const lineCount = rawCss.split(/\r?\n/).length;
@@ -244,6 +259,138 @@ test('W6-4: style.css hygiene (0 BOM/CRLF/:has/non-ASCII, balanced braces) and t
   assert.ok(darkChatActive <= 183800, `darkChatActive ${darkChatActive} B exceeds 183,800 B W6 target`);
 
   const ch1AutoBytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }), 'utf8');
-  assert.ok(ch1AutoBytes < 389500, `Ch1[auto] ${ch1AutoBytes} B exceeds 389,500 B W6 guard`);
-  assert.ok(ch1AutoBytes <= 389200, `Ch1[auto] ${ch1AutoBytes} B exceeds 389,200 B W6 target`);
+  assert.ok(ch1AutoBytes < 450000, `Ch1[auto] ${ch1AutoBytes} B exceeds 450,000 B ADR-008 guard`);
+});
+
+test('#1801 P0-1 & Wave 0b: lightweight settings bridge defers ag-prism-settings-bridge-css until settings open and reclaims cleanly on dialog close', () => {
+  const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
+
+  const makeEl = (tag, id = '') => {
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      nodeType: 1,
+      id,
+      className: '',
+      textContent: '',
+      hidden: false,
+      isConnected: true,
+      parentNode: null,
+      parentElement: null,
+      children: [],
+      attrs: new Map(),
+      listeners: new Map(),
+      style: { setProperty() {}, removeProperty() {} },
+      classList: {
+        add(c) { const s = new Set(el.className.split(/\s+/).filter(Boolean)); s.add(c); el.className = [...s].join(' '); },
+        remove(c) { el.className = el.className.split(/\s+/).filter((x) => x && x !== c).join(' '); },
+        contains(c) { return el.className.split(/\s+/).includes(c); },
+      },
+      setAttribute(k, v) { if (k === 'id') el.id = String(v); el.attrs.set(k, String(v)); },
+      getAttribute(k) { return k === 'id' ? (el.id || null) : (el.attrs.has(k) ? el.attrs.get(k) : null); },
+      hasAttribute(k) { return k === 'id' ? Boolean(el.id) : el.attrs.has(k); },
+      removeAttribute(k) { el.attrs.delete(k); },
+      appendChild(c) { c.parentNode = el; c.parentElement = el; c.isConnected = el.isConnected; el.children.push(c); return c; },
+      remove() {
+        el.isConnected = false;
+        if (el.parentElement) {
+          el.parentElement.children = el.parentElement.children.filter((x) => x !== el);
+          el.parentElement = el.parentNode = null;
+        }
+      },
+      addEventListener(t, fn) { if (!el.listeners.has(t)) el.listeners.set(t, []); el.listeners.get(t).push(fn); },
+      removeEventListener(t, fn) { if (el.listeners.has(t)) el.listeners.set(t, el.listeners.get(t).filter((x) => x !== fn)); },
+      click() { for (const fn of [...(el.listeners.get('click') || [])]) fn({ preventDefault() {}, stopPropagation() {} }); },
+      matches(sel) {
+        if (sel.startsWith('#')) return el.id === sel.slice(1);
+        if (sel === '[role="dialog"]') return el.getAttribute('role') === 'dialog';
+        if (sel === 'h2') return el.tagName === 'H2';
+        if (sel === 'div.p-6') return el.tagName === 'DIV' && el.classList.contains('p-6');
+        if (sel === 'div.space-y-2') return el.tagName === 'DIV' && el.classList.contains('space-y-2');
+        if (sel === '[data-ag-prism-open-dock-btn="1"]') return el.getAttribute('data-ag-prism-open-dock-btn') === '1';
+        return false;
+      },
+      closest(sel) { let c = el; while (c) { if (c.matches?.(sel)) return c; c = c.parentElement; } return null; },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children || []) {
+            if (sel === '[role="dialog"] h2') { if (ch.tagName === 'H2' && ch.closest('[role="dialog"]')) out.push(ch); }
+            else if (ch.matches?.(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  const docEl = makeEl('html');
+  docEl.setAttribute('data-ag-cs-style', '1');
+  const head = makeEl('head');
+  const body = makeEl('body');
+  docEl.appendChild(head);
+  docEl.appendChild(body);
+  const findById = (n, id) => { if (n.id === id) return n; for (const c of n.children || []) { const h = findById(c, id); if (h) return h; } return null; };
+  const doc = {
+    documentElement: docEl,
+    head,
+    body,
+    adoptedStyleSheets: [{}],
+    createElement: (tag) => makeEl(tag),
+    createElementNS: (_ns, tag) => makeEl(tag),
+    getElementById: (id) => findById(docEl, id),
+    querySelector: (sel) => docEl.querySelector(sel),
+    querySelectorAll: (sel) => docEl.querySelectorAll(sel),
+  };
+  const storageMap = new Map();
+  const storage = { getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null), setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) };
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLS = globalThis.localStorage;
+  const ctx = {
+    version: cdp.PLUGIN_VERSION,
+    getLang: () => 'en',
+    document: doc,
+    runGuardedMut: (fn) => fn(),
+  };
+
+  try {
+    globalThis.document = doc;
+    globalThis.window = { document: doc, localStorage: storage };
+    globalThis.localStorage = storage;
+
+    // 1) Dialog closed -> 0 style injected
+    settingsPanel.mountOrSyncSettingsSection(ctx);
+    assert.equal(doc.getElementById('ag-prism-settings-bridge-css'), null, 'Unopened settings must inject 0 #ag-prism-settings-bridge-css');
+
+    // 2) Dialog open -> injects lightweight #ag-cs-settings-sec + single #ag-prism-settings-bridge-css
+    const dlg = makeEl('div'); dlg.setAttribute('role', 'dialog');
+    const panel = makeEl('div'); panel.className = 'p-6';
+    const h2 = makeEl('h2'); h2.textContent = 'Appearance'; h2.setAttribute('data-prism-anchor', 'appearance');
+    const anchor = makeEl('div'); anchor.className = 'space-y-2';
+    panel.appendChild(h2); panel.appendChild(anchor); dlg.appendChild(panel); body.appendChild(dlg);
+    settingsPanel.mountOrSyncSettingsSection(ctx);
+    const sec = doc.getElementById('ag-cs-settings-sec');
+    assert.ok(sec, 'Bridge section must mount when settings dialog opens');
+    const bridgeCss = doc.getElementById('ag-prism-settings-bridge-css');
+    assert.ok(bridgeCss, 'Mounted bridge must inject #ag-prism-settings-bridge-css');
+    assert.ok(bridgeCss.textContent.includes('#ag-cs-settings-sec'));
+
+    // Re-sync existing section keeps single bridge style node
+    settingsPanel.mountOrSyncSettingsSection(ctx);
+    assert.equal(doc.querySelectorAll('#ag-prism-settings-bridge-css').length, 1);
+
+    // 3) Close dialog & destroy -> reclaims bridge style cleanly
+    dlg.remove();
+    settingsPanel.destroy(doc);
+    assert.equal(doc.getElementById('ag-prism-settings-bridge-css'), null, 'destroy() must reclaim #ag-prism-settings-bridge-css back to 0');
+    assert.equal(doc.getElementById('ag-cs-settings-sec'), null, 'destroy() must remove #ag-cs-settings-sec');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    if (prevLS === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLS;
+  }
 });

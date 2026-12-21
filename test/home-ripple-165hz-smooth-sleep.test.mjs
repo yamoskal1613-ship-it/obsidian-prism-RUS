@@ -245,3 +245,89 @@ test('home-ripple-host wake() stays idempotent when paused/reduced-motion while 
   assert.equal(attrChanges, flipsBefore, 'repeated wake() while paused/sleeping must perform 0 data-ripple-sleep attribute flips');
   ctl.unmount();
 });
+
+test('P2-1: home-ripple-host eliminates setTimeout double-hop and calms background WebGL2 wave recomputation while hovering composer/home-panel cards', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8');
+  let now = 5000, rafSeq = 1, timerCount = 0, skimmerCalls = 0, fieldDraws = 0, lastAura = null;
+  const rafs = new Map();
+  const fakeCanvas = { width: 1666, height: 975, style: {}, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1666, height: 975 }), getContext: () => null, setAttribute() {} };
+  const fakeHome = { isConnected: true, style: {}, clientWidth: 1666, clientHeight: 975, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1666, height: 975 }), insertBefore() {}, appendChild() {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null, setAttribute() {}, removeAttribute() {} };
+  const makeHostEl = () => {
+    const attrs = new Map();
+    return {
+      style: {}, isConnected: true, className: '', children: [],
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.get(k) ?? null; },
+      hasAttribute(k) { return attrs.has(k); }, removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { this.children.push(c); return c; }, insertBefore(c) { this.children.unshift(c); return c; },
+      remove() { this.isConnected = false; },
+    };
+  };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: { getAttribute: () => 'obsidian', classList: { contains: () => false } },
+    body: { classList: { contains: () => false } },
+    createElement: (tag) => (tag === 'canvas' ? { ...fakeCanvas } : makeHostEl()),
+    querySelector: (sel) => (sel.includes('agy-home') ? fakeHome : null),
+    querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+  };
+  const sb = {
+    window: null, document: fakeDoc, performance: { now: () => now },
+    requestAnimationFrame(cb) { const id = rafSeq++; rafs.set(id, cb); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); },
+    getComputedStyle: () => ({ color: '#fff', backgroundColor: '#000', fontFamily: 'monospace', getPropertyValue: () => '' }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    setTimeout() { timerCount += 1; return timerCount; }, clearTimeout() {},
+    Math, Number, String, Boolean, Array, Object, Map, Set,
+  };
+  sb.window = sb; sb.globalThis = sb;
+  vm.runInNewContext(src, sb);
+
+  const ctl = sb.__agPrismHomeRippleHost.createHomeRippleController({
+    rippleCore: {
+      RIPPLE: { cellWidth: 16, cellHeight: 24 }, parseCssColorToRgb: () => null,
+      createWaveField: () => ({ advance() {}, active: () => false, disturb() {}, skimmer() { skimmerCalls += 1; } }),
+      createGlyphField: () => ({
+        mode: 'webgl2', busy: () => false, needsDraw: () => false,
+        draw(_ts, pal) { fieldDraws += 1; lastAura = { ...pal.aura }; },
+        invalidate() {}, setCalmZones() {}, dispose() {},
+      }),
+      mountBrandHorizonGlow: () => ({ mode: 'webgl2', resize() {}, draw() {}, clear() {}, invalidate() {}, dispose() {} }),
+    },
+    isDestroyed: () => false, isAllowed: () => true, isDarkTheme: () => true, motionReduced: () => false,
+    getMinFrameGapMs: () => 0, getAmbientIntensity: () => 1, getAccentTone: () => 'cobalt',
+    setAttrIfChanged() {}, onPointerPressMascot() {},
+  });
+  const flush = () => { const cbs = [...rafs.values()]; rafs.clear(); for (const cb of cbs) cb(now); };
+
+  ctl.sync(fakeHome);
+  now = 8000; // past INTRO_MS
+  flush();
+
+  const cardTarget = { closest: (sel) => (String(sel).includes('.surface-composer-card') ? {} : null) };
+  const openBgTarget = { closest: () => null };
+
+  // 1) Fast 300Hz pointer sweep INSIDE .surface-composer-card (60 frames * 3.33ms = 200ms):
+  //    0 skimmer wave disturbances, 0 setTimeout double-hop timers, gentle ~30Hz ambient updates (<= 10 draws) instead of 60 fullscreen WebGL2 draws!
+  fieldDraws = 0; skimmerCalls = 0; timerCount = 0;
+  for (let i = 0; i < 60; i++) {
+    now += 3.333;
+    ctl.getMount().onMove({ clientX: 400 + i * 12, clientY: 500, target: cardTarget });
+    flush();
+  }
+  assert.equal(skimmerCalls, 0, 'Hovering inside composer/home-panel card must NOT disturb fullscreen wave field');
+  assert.equal(timerCount, 0, 'rAF throttling must use native rAF alignment with 0 setTimeout double-hop');
+  assert.ok(fieldDraws >= 2 && fieldDraws <= 10, `Card-hover ambient tracking must stay gentle (~30Hz, <=10 draws in 200ms), got ${fieldDraws}`);
+  assert.ok(lastAura && lastAura.active && lastAura.x > 600, 'Ambient cursor coordinates must still update gently behind foreground card');
+
+  // 2) Moving back onto open .agy-home background immediately restores full 300Hz wave skimmer & 1:1 redraws!
+  fieldDraws = 0; skimmerCalls = 0;
+  for (let i = 0; i < 30; i++) {
+    now += 3.333;
+    ctl.getMount().onMove({ clientX: 200 + i * 16, clientY: 200, target: openBgTarget });
+    flush();
+  }
+  assert.ok(skimmerCalls > 0, 'Fast sweep over open home background must still trigger wave skimmer');
+  assert.ok(fieldDraws >= 28, `Open home background must stay full 300Hz (got ${fieldDraws}/30 draws)`);
+  assert.equal(timerCount, 0, 'Open 300Hz background must incur 0 setTimeout timers');
+  ctl.unmount();
+});

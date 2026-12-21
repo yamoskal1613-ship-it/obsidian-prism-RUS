@@ -274,7 +274,7 @@
     <!-- Fastpick Modal (Ctrl+K) -->
     <div class="ag-modal-scrim" id="ag-fastpick-scrim" hidden>
       <div class="agy-fastpick surface-glass w-[560px] max-w-[calc(100vw-32px)] rounded-xl border border-border bg-card shadow-2xl p-2.5 flex flex-col gap-2" role="dialog" aria-label="Quick Open / Fastpick">
-        <input type="text" id="ag-fastpick-input" class="agy-field w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm outline-none" placeholder="Search files, commands, or /slash theaters..." autocomplete="off" />
+        <input type="text" id="ag-fastpick-input" aria-label="Search files, commands, or slash theaters" class="agy-field w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm outline-none" placeholder="Search files, commands, or /slash theaters..." autocomplete="off" />
         <div role="listbox" id="ag-fastpick-list" class="flex flex-col gap-0.5 max-h-[340px] overflow-y-auto"></div>
       </div>
     </div>
@@ -309,6 +309,19 @@
           <button type="button" class="wb-sim-chip" data-sim-action="go-home">新建首页 (.agy-home)</button>
           <button type="button" class="wb-sim-chip" data-sim-action="open-settings">原生设置弹窗</button>
           <button type="button" class="wb-sim-chip" data-sim-action="open-settings-plugins">插件 &amp; Sheet</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="wb-sim-sec-title">主题包 (Ch30 · Classic / Borealis)</div>
+        <div class="wb-sim-grid">
+          <button type="button" class="wb-sim-chip" data-sim-cfg="themeId:classic" data-theme-chip="classic">Classic 经典</button>
+          <button type="button" class="wb-sim-chip" data-sim-cfg="themeId:borealis" data-theme-chip="borealis">Borealis 极光</button>
+          <button type="button" class="wb-sim-chip" data-sim-cfg="borealisHomePreset:terracotta" data-preset-chip="terracotta">Terracotta</button>
+          <button type="button" class="wb-sim-chip" data-sim-cfg="borealisHomePreset:porcelain" data-preset-chip="porcelain">Porcelain</button>
+          <button type="button" class="wb-sim-chip" data-sim-cfg="borealisHomePreset:lilac_mint" data-preset-chip="lilac_mint">Lilac Mint</button>
+          <button type="button" class="wb-sim-chip" data-sim-cfg="borealisHomePreset:deep_night" data-preset-chip="deep_night">Deep Night</button>
+          <button type="button" class="wb-sim-chip" data-replica-takeover="toggle">审批等待卡 (Takeover)</button>
         </div>
       </div>
 
@@ -372,6 +385,7 @@
     </aside>
   </div>
 
+  <script src="/replica-theme-pack.js"></script>
   <script src="/replica.js"></script>
 </body>
 </html>

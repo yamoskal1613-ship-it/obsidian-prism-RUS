@@ -88,11 +88,41 @@ test('light-theme overlays avoid specificity inversion and dark fallback leaks a
   //    must NOT be stripped transparent by the inner bare-[role="menu"] reset rule (fixes transparent submenu in host palette).
   const nestedMenuResetLine = baseSection
     .split(/\r?\n/)
-    .find((l) => l.includes('& .agy-overlay [role="menu"]') && l.includes('background:transparent'));
+    .find((l) => l.includes('& .agy-overlay [role="menu"]') && (l.includes('background:transparent') || l.includes('background:0 0')));
   assert.ok(nestedMenuResetLine, 'inner [role="menu"] reset rule should remain intact');
   assert.ok(
     nestedMenuResetLine.includes(':not(.agy-overlay)'),
     'inner [role="menu"] reset rule must exclude :not(.agy-overlay) so nested floating submenus keep their surface'
+  );
+
+  // 5b. Issue #356 (B10-8): light-mode inner [role="menu"] inside .agy-overlay must override L748 (0,7,1) to strip
+  //     duplicate white surface/box-shadow, outer light .agy-overlay drops duplicate 1px border (single var(--_fs2) ring),
+  //     and overlay + item border-radius track --nux-radius-lg across sharp/balanced/soft presets concentrically.
+  const lightResetLine = lightSection
+    .split(/\r?\n/)
+    .find((l) => l.includes('.agy-overlay [role="menu"]:not(.agy-overlay):not(.ag-cs-ctx-menu):not(.ag-cs-diff-ctx-menu)'));
+  assert.ok(lightResetLine, 'light section must explicitly strip inner .agy-overlay [role="menu"] background/border/box-shadow');
+  assert.ok(
+    lightResetLine.includes('background:0 0!important;border:0!important;box-shadow:none!important;'),
+    'light inner [role="menu"] reset must clear background, border, and box-shadow'
+  );
+  assert.ok(
+    lightResetLine.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),[data-testid="permissions-menu"],[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]){background:0 0!important;border:0!important;'),
+    'light .agy-overlay shell must drop duplicate 1px border so var(--_fs2) + inset:0 prism rim sit flush without double outer ring'
+  );
+  const overlayBaseLine = baseSection
+    .split(/\r?\n/)
+    .find((l) => l.includes('var(--ag-cs-menu-bg,#0E1016F0)'));
+  assert.ok(
+    overlayBaseLine && overlayBaseLine.includes('border-radius:var(--nux-radius-lg,13px)!important;'),
+    'base overlay shell must track var(--nux-radius-lg,13px) so soft/sharp/balanced corners stay unified'
+  );
+  const overlayItemLine = baseSection
+    .split(/\r?\n/)
+    .find((l) => l.includes('.agy-overlay-item,[role="menuitem"]') && l.includes('min-height:30px!important'));
+  assert.ok(
+    overlayItemLine && overlayItemLine.includes('border-radius:calc(var(--nux-radius-lg,13px) - 5px)!important;'),
+    'overlay menu items must compute concentric inner radius calc(var(--nux-radius-lg,13px) - 5px)'
   );
 
   // 6. CSS hygiene & Channel 1 budget check

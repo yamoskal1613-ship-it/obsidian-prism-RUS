@@ -18,7 +18,7 @@ export const PKG_VERSION = (() => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
     if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return '1.0.9-beta.2';
+  return '1.1.1';
 })();
 
 export const METRICS_BINDING = '__agPrismMetricsCall';
@@ -29,17 +29,74 @@ export const INLINE_DIFF_BINDING = '__agPrismInlineDiffCall';
 export const SIDEBAR_BINDING = '__agPrismSidebarCall';
 export const WALLPAPER_BINDING = '__agPrismWallpaperCall';
 export const SUGGESTER_BINDING = '__agPrismSuggestCall';
+export const PROMPT_ENHANCER_BINDING = '__agPrismPromptEnhancerCall';
+export const COMPOSER_DRAFTS_BINDING = '__agPrismComposerDraftsRpc';
 export const PARTITIONS_BINDING = '__agPrismPartitionsCall';
 export const PARTITIONS_MAX_PAYLOAD_BYTES = 65536;
+export const PRISM_DOCK_BINDING = '__agPrismDockCall';
+export const PRISM_DOCK_MAX_PAYLOAD_BYTES = 128 * 1024;
+export const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
+export const CODEX_MEDIA_MAX_PAYLOAD_BYTES = 65536;
+export const CODEX_MEDIA_ALLOWED_ACTIONS = new Set(['register', 'revoke']);
+export const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
+export const VISUAL_CAPTURE_MAX_PAYLOAD_BYTES = 8192;
+export const THEME_ASSET_BINDING = '__agPrismThemeAssetCall';
+export const THEME_ASSET_MAX_PAYLOAD_BYTES = 8192;
 
 export const WALLPAPER_MAX_PAYLOAD_BYTES = 131072;
 export const WALLPAPER_ALLOWED_ACTIONS = new Set([
   'get-config',
   'save-config',
+  'get-state',
+  'set-config',
   'pick-media',
   'clear-media',
   'get-media-blob',
   'status',
+  'detect-steam',
+  'authorize-steam',
+  'scan-steam',
+  'select-steam',
+  'toggle-favorite',
+  'remove-recent',
+  'restore-recent',
+  'reset-optics-field',
+  'reset-media-preset',
+  'select-recent',
+  'dispatch-ui',
+  'request-runtime-bundle',
+  'request-hud-bundle',
+  'request-scene-bundle',
+  'we-scene-env',
+  'we-scene-props-get',
+  'we-scene-props-set',
+  'we-scene-props-sync-we',
+  'we-scene-props-reset',
+  'we-scene-render',
+  'we-scene-render-status',
+  'we-scene-close',
+  'we-scene-apply-baked',
+  'we-scene-switch-mode',
+  'we-scene-viewport',
+  'we-scene-pause',
+  'we-scene-throttle',
+]);
+
+export const WALLPAPER_MUTATING_ACTIONS = new Set([
+  'save-config',
+  'set-config',
+  'pick-media',
+  'clear-media',
+  'authorize-steam',
+  'select-steam',
+  'toggle-favorite',
+  'remove-recent',
+  'restore-recent',
+  'reset-optics-field',
+  'reset-media-preset',
+  'select-recent',
+  'we-scene-apply-baked',
+  'we-scene-switch-mode',
 ]);
 
 export const SUGGESTER_MAX_PAYLOAD_BYTES = 131072;
@@ -51,6 +108,24 @@ export const SUGGESTER_ALLOWED_ACTIONS = new Set([
   'suggest',
   'cancel',
   'clear-cache',
+]);
+
+export const PROMPT_ENHANCER_MAX_PAYLOAD_BYTES = 131072;
+export const PROMPT_ENHANCER_ALLOWED_ACTIONS = new Set([
+  'get-config',
+  'save-config',
+  'fetch-models',
+  'test-connection',
+  'enhance',
+  'cancel',
+]);
+
+export const COMPOSER_DRAFTS_MAX_PAYLOAD = 131072;
+export const COMPOSER_DRAFTS_ALLOWED_ACTIONS = new Set([
+  'drafts-load',
+  'drafts-upsert',
+  'drafts-delete',
+  'drafts-clear',
 ]);
 
 export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

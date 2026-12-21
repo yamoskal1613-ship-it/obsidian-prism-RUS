@@ -59,7 +59,7 @@ const INLINE_DIFF_MAX_URI_LENGTH = 2048;
 // 全部运行期下沉通道（Ch13~Ch16）与清理句柄均直接从 cdp.CHANNEL_REGISTRY 唯一真相源派生
 function getRuntimeRegistryChannels(mod) {
   return Array.isArray(mod?.CHANNEL_REGISTRY)
-    ? mod.CHANNEL_REGISTRY.filter((ch) => ch && (ch.tier === 'runtime' || ch.id === 'projectPartitions'))
+    ? mod.CHANNEL_REGISTRY.filter((ch) => ch && (ch.tier === 'runtime' || ch.id === 'projectPartitions' || ch.id === 'visualAccents'))
     : [];
 }
 function buildRuntimeChannelBundleMap(mod, cfg, cacheOpts = null) {
@@ -67,34 +67,79 @@ function buildRuntimeChannelBundleMap(mod, cfg, cacheOpts = null) {
     const f = ch.fields || {};
     const enabled = typeof ch.shouldEnable === 'function' ? Boolean(ch.shouldEnable(cfg)) : false;
     const expr = enabled && typeof ch.build === 'function' ? (cacheOpts ? ch.build(cfg, cacheOpts) : ch.build(cfg)) : '';
-    return { id: ch.id, scriptKey: f.scriptField, mountedKey: f.mountedField, enabled, expr: expr || '', removeExpr: ch.teardown || '' };
+    const mountGlobal = typeof ch.mountGlobal === 'string' ? ch.mountGlobal : '';
+    return { id: ch.id, scriptKey: f.scriptField, mountedKey: f.mountedField, mountGlobal, enabled, expr: expr || '', removeExpr: ch.teardown || '' };
   });
 }
-async function applyRuntimeChannelsOnce(session, mod, cfg, cacheOpts = null) {
+function buildChannelProbeCheck(id, mg) {
+  const c = [];
+  if (mg && /^[A-Za-z_$][\w$]*$/.test(mg)) c.push(`w.${mg}||g.${mg}`);
+  if (id === 'visualAccents') c.push('w.__agPrismVisualAccentsPending||g.__agPrismVisualAccentsPending||d?.getElementById?.("ag-prism-visual-accents-css")');
+  else if (id === 'projectPartitions') c.push('d?.getElementById?.("ag-prism-project-partitions-css")||d?.getElementById?.("ag-prism-partitions-css")');
+  else if (id === 'periodicPicker') c.push('w.__agPrismPeriodicStub||g.__agPrismPeriodicStub');
+  return c.length ? `Boolean(${c.join('||')})` : 'true';
+}
+async function evalBatchProbe(session, checks) {
+  if (!checks.length) return null;
+  const b = checks.map(([i, m]) => `${serializeJsonForEval(i)}:${buildChannelProbeCheck(i, m)}`).join(',');
+  const p = await session.evaluate(`(()=>{const w=typeof window!=="undefined"?window:{},g=typeof globalThis!=="undefined"?globalThis:{},d=typeof document!=="undefined"?document:null;return{__probe:true,active:{${b}}};})()`).catch(() => null);
+  return p && p.__probe === true && p.active && typeof p.active === 'object' ? p.active : null;
+}
+async function applyRuntimeChannelsOnce(session, mod, cfg, cacheOpts = null, extraChecks = null) {
+  const disabled = [];
   for (const item of buildRuntimeChannelBundleMap(mod, cfg, cacheOpts)) {
     if (item.expr) await session.evaluate(item.expr).catch(() => {});
-    else if (!item.enabled && item.removeExpr) await session.evaluate(item.removeExpr).catch(() => {});
+    else if (!item.enabled && item.removeExpr) disabled.push(item);
   }
+  const checks = disabled.map((it) => [it.id, it.mountGlobal]);
+  if (Array.isArray(extraChecks)) for (const x of extraChecks) checks.push(x);
+  const active = await evalBatchProbe(session, checks);
+  for (const item of disabled) if (!active || active[item.id] === true) await session.evaluate(item.removeExpr).catch(() => {});
+  return active;
 }
-async function evalRuntimeChannelsOnEntry(entry, items) {
+async function probeEntryDisabledChannels(entry, items, extras) {
+  const g = entry.docGen || 0;
+  if (!Number.isInteger(entry.probedDocGen) || entry.probedDocGen === g) return null;
+  const checks = [];
+  for (const it of items) if (!it.enabled && !entry[it.scriptKey] && !entry[it.mountedKey]) checks.push([it.id, it.mountGlobal]);
+  for (const [id, mg, had] of extras) if (!had) checks.push([id, mg]);
+  if (!checks.length) { entry.probedDocGen = g; return null; }
+  const active = await evalBatchProbe(entry.session, checks);
+  if (active) entry.probedDocGen = g;
+  return { ok: Boolean(active), active: active || {} };
+}
+async function evalOptionalOnEntry(entry, enabled, expr, removeExpr, scriptKey, mountedKey, forceRemove = false) {
+  if (expr && enabled) {
+    const r = await entry.session.evaluate(expr).catch(() => null);
+    if (r && r.ok) entry[mountedKey] = true;
+    return r;
+  }
+  if (!enabled && (entry[scriptKey] || entry[mountedKey] || forceRemove)) {
+    const rm = removeExpr ? await entry.session.evaluate(removeExpr).catch(() => null) : { ok: true };
+    if (rm) entry[mountedKey] = false;
+  }
+  return null;
+}
+async function evalRuntimeChannelsOnEntry(entry, items, probe = null) {
   for (const item of items) {
     if (item.expr && item.enabled) {
       const res = await entry.session.evaluate(item.expr).catch(() => null);
       if (res && res.ok) entry[item.mountedKey] = !res.skippedByLiveCfg;
-    } else if (!item.enabled && (entry[item.scriptKey] || entry[item.mountedKey])) {
-      if (item.removeExpr) await entry.session.evaluate(item.removeExpr).catch(() => {});
-      entry[item.mountedKey] = false;
+    } else if (!item.enabled && (entry[item.scriptKey] || entry[item.mountedKey] || (probe && (!probe.ok || probe.active[item.id] === true)))) {
+      const rm = item.removeExpr ? await entry.session.evaluate(item.removeExpr).catch(() => null) : { ok: true };
+      if (rm) entry[item.mountedKey] = false;
     }
   }
 }
 async function syncEntryNewDocScript(entry, prop, source) {
   if (entry[prop]) {
-    await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry[prop] }).catch(() => {});
-    entry[prop] = null;
+    const rmOk = await entry.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: entry[prop] }).then(() => true, () => false);
+    if (!rmOk && !source) return entry[prop];
+    if (rmOk) entry[prop] = null;
   }
   if (!source) return null;
   const add = await entry.session.send('Page.addScriptToEvaluateOnNewDocument', { source }).catch(() => null);
-  entry[prop] = add && add.identifier ? add.identifier : null;
+  if (add && add.identifier) entry[prop] = add.identifier;
   return entry[prop];
 }
 async function syncRuntimeChannelScriptsOnEntry(entry, items) {
@@ -112,6 +157,7 @@ async function clearAllEntryScripts(entry, mod = cdpMod) {
       entry[key] = null;
     }
   }
+  entry.hostI18nMounted = false;
   for (const ch of getRuntimeRegistryChannels(mod)) {
     if (ch.fields?.mountedField) entry[ch.fields.mountedField] = false;
   }
@@ -124,7 +170,7 @@ function isThoughtEnabledForConfig(cfg, checker = shouldEnableThought) {
     return Boolean(m && m !== 'off');
   } catch { return false; }
 }
-const WATCH = process.argv.includes('--watch'), LOG_FILE = path.join(__dirname, 'watch.log'), BUNDLE_CACHE_PATH = path.join(__dirname, '.bundle-cache.json'), PERIODIC_PICKER_CACHE_OPTS = Object.freeze({ cachePath: BUNDLE_CACHE_PATH });
+const WATCH = process.argv.includes('--watch'), LOG_FILE = path.join(__dirname, 'watch.log'), NO_REPO_CACHE = !!process?.env?.NODE_TEST_CONTEXT || !!fs?.existsSync?.(path.join(__dirname, '.git')), PERIODIC_PICKER_CACHE_OPTS = Object.freeze(NO_REPO_CACHE ? { noDiskCache: true } : { cachePath: path.join(__dirname, '.bundle-cache.json') });
 
 const SECRET_TOKEN_RE =
   /(sk-[A-Za-z0-9_\-]{6,}|AIza[A-Za-z0-9_\-]{12,}|xai-[A-Za-z0-9_\-]{8,}|ghp_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|Bearer\s+[A-Za-z0-9._\-]{8,})/gi;
@@ -162,7 +208,11 @@ function updateConfigBatch(entriesObj) {
   }
   if (count === 0) return false;
   const reconciledPatch = typeof reconcileConfigAliases === 'function' ? reconcileConfigAliases(patch) : patch;
-  const next = { ...readConfig(), ...reconciledPatch };
+  const current = readConfig();
+  if (Object.prototype.hasOwnProperty.call(reconciledPatch, 'compatSeeded') && reconciledPatch.compatSeeded === true && current?.compatSeeded !== false) {
+    return true;
+  }
+  const next = { ...current, ...reconciledPatch };
   writeConfig(next);
   return true;
 }
@@ -170,6 +220,8 @@ function updateConfigBatch(entriesObj) {
 function updateConfigSetting(key, value) {
   return updateConfigBatch({ [key]: value });
 }
+
+const isLegacyHostI18nOff = (cfg) => cfg?.hostLocalization === 'off' && cfg?.compatSeeded !== true;
 
 async function syncIsolatedHostI18nOnEntry(entry, shouldPause) {
   if (!entry || !entry.session || entry.session.closed) return { pausedAny: false, newlyPaused: false };
@@ -309,73 +361,27 @@ function createFastConfigRefreshBroadcaster({
       try {
         await ensureSidebarBinding(entry.session, entry, cfgNow);
         await ensurePartitionsBinding(entry.session, entry, cfgNow);
-        const hostI18nOffNow = cfgNow?.hostLocalization === 'off';
+        const hostI18nOffNow = isLegacyHostI18nOff(cfgNow);
         const isoPauseRes = hostI18nOffNow ? await syncIsolatedHostI18nOnEntry(entry, true) : null;
         const entryAck = perEntryAck.get(entry) || 0;
         const refreshExpr =
           canFastRefresh && entryAck > 0
             ? buildRefresh(null, { __ackEpoch: entryAck })
             : baseRefreshExpr;
+        let fast = null;
         if (refreshExpr) {
-          const fast = await entry.session.evaluate(refreshExpr).catch(() => null);
-          if (fast && fast.refreshed) {
-            if (omniEnabled && omniExpr && !fast.skippedStale) await entry.session.evaluate(omniExpr).catch(() => {});
-            if (sidebarEnabled && sidebarExpr && !fast.skippedStale) await entry.session.evaluate(sidebarExpr).catch(() => {});
+          fast = await entry.session.evaluate(refreshExpr).catch(() => null);
+          const isRef = Boolean(fast && fast.refreshed);
+          if (isRef) {
             if (!fast.skippedStale) {
-              let hiRes = null;
-              if (hostI18nExpr && hostI18nEnabled) hiRes = await entry.session.evaluate(hostI18nExpr).catch(() => null);
-              else if (hostI18nRemoveExpression) await entry.session.evaluate(hostI18nRemoveExpression).catch(() => {});
+              if (omniEnabled && omniExpr) await entry.session.evaluate(omniExpr).catch(() => {});
+              if (sidebarEnabled && sidebarExpr) await entry.session.evaluate(sidebarExpr).catch(() => {});
+              const hiRes = await evalOptionalOnEntry(entry, hostI18nEnabled, hostI18nExpr, hostI18nRemoveExpression, 'hostI18nScriptId', 'hostI18nMounted');
               if (hostI18nOffNow && isoPauseRes && isoPauseRes.newlyPaused && (!hiRes || hiRes.reused)) {
                 await entry.session.evaluate("(() => { try { window.__agPrismHostI18n?.setMode?.('off', true); (window.__agPrism || window.__agClaudeStyle)?.sync?.(); } catch {} return true; })()").catch(() => {});
               } else if (!hostI18nOffNow && entry.isolatedHostI18nPaused) {
                 await syncIsolatedHostI18nOnEntry(entry, false);
               }
-              if (thoughtExpr && thoughtEnabled) {
-                const thRes = await entry.session.evaluate(thoughtExpr).catch(() => null);
-                if (thRes && thRes.ok) entry.thoughtMounted = true;
-              } else if (entry.thoughtScriptId || entry.thoughtMounted) {
-                if (thoughtRemoveExpr) await entry.session.evaluate(thoughtRemoveExpr).catch(() => {});
-                entry.thoughtMounted = false;
-              }
-              if (inlineDiffExpr) {
-                if (!entry.inlineDiffSkipped && (!entry.inlineDiffMounted || !entry.inlineDiffScriptId || entry.lastInlineDiffHash !== inlineDiffHash)) {
-                  const idRes = await entry.session.evaluate(inlineDiffExpr).catch(() => null);
-                  const idSkipped = Boolean(idRes && typeof idRes.status === 'string' && idRes.status.startsWith('skipped-'));
-                  if (idRes && idRes.ok) {
-                    entry.inlineDiffMounted = true;
-                    entry.inlineDiffSkipped = false;
-                    entry.lastInlineDiffHash = inlineDiffHash;
-                  } else if (idSkipped) {
-                    entry.inlineDiffMounted = false;
-                    entry.inlineDiffSkipped = true;
-                    entry.lastInlineDiffHash = inlineDiffHash;
-                    if (idRes.status === 'skipped-non-host' && INLINE_DIFF_BINDING) {
-                      await entry.session.send('Runtime.removeBinding', { name: INLINE_DIFF_BINDING }).catch(() => {});
-                      entry.inlineDiffBindingAdded = false;
-                    }
-                  }
-                }
-              } else if (entry.inlineDiffScriptId || entry.inlineDiffMounted) {
-                if (inlineDiffRemoveExpr) await entry.session.evaluate(inlineDiffRemoveExpr).catch(() => {});
-                entry.inlineDiffMounted = false;
-                entry.inlineDiffSkipped = false;
-                entry.lastInlineDiffHash = '';
-              }
-              if (periodicPickerExpr && periodicPickerEnabled) {
-                const ppRes = await entry.session.evaluate(periodicPickerExpr).catch(() => null);
-                if (ppRes && ppRes.ok) entry.periodicPickerMounted = true;
-              } else if (!periodicPickerEnabled && (entry.periodicPickerScriptId || entry.periodicPickerMounted)) {
-                if (periodicPickerRemoveExpression) await entry.session.evaluate(periodicPickerRemoveExpression).catch(() => {});
-                entry.periodicPickerMounted = false;
-              }
-              if (mascotExpr && mascotEnabled) {
-                const mRes = await entry.session.evaluate(mascotExpr).catch(() => null);
-                if (mRes && mRes.ok) entry.mascotMounted = true;
-              } else if (!mascotEnabled && (entry.mascotScriptId || entry.mascotMounted)) {
-                if (mascotRemoveExpression) await entry.session.evaluate(mascotRemoveExpression).catch(() => {});
-                entry.mascotMounted = false;
-              }
-              if (runtimeChannelItems.length) await evalRuntimeChannelsOnEntry(entry, runtimeChannelItems);
             }
           } else {
             const reRes = await entry.session.evaluate(expr).catch(() => null);
@@ -397,29 +403,27 @@ function createFastConfigRefreshBroadcaster({
             await ensurePartitionsBinding(entry.session, entry, cfgNow);
             if (omniEnabled && omniExpr) await entry.session.evaluate(omniExpr).catch(() => {});
             if (sidebarEnabled && sidebarExpr) await entry.session.evaluate(sidebarExpr).catch(() => {});
-            if (hostI18nExpr && hostI18nEnabled) await entry.session.evaluate(hostI18nExpr).catch(() => {});
-            else if (hostI18nRemoveExpression) await entry.session.evaluate(hostI18nRemoveExpression).catch(() => {});
-            if (thoughtExpr && thoughtEnabled) {
-              const thRes = await entry.session.evaluate(thoughtExpr).catch(() => null);
-              if (thRes && thRes.ok) entry.thoughtMounted = true;
-            } else if (entry.thoughtScriptId || entry.thoughtMounted) {
-              if (thoughtRemoveExpr) await entry.session.evaluate(thoughtRemoveExpr).catch(() => {});
-              entry.thoughtMounted = false;
-            }
+            await evalOptionalOnEntry(entry, hostI18nEnabled, hostI18nExpr, hostI18nRemoveExpression, 'hostI18nScriptId', 'hostI18nMounted');
+            if (!hostI18nOffNow && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
+          }
+          if (!isRef || !fast.skippedStale) {
+            await evalOptionalOnEntry(entry, thoughtEnabled, thoughtExpr, thoughtRemoveExpr, 'thoughtScriptId', 'thoughtMounted');
             if (inlineDiffExpr) {
-              const idRes = await entry.session.evaluate(inlineDiffExpr).catch(() => null);
-              const idSkipped = Boolean(idRes && typeof idRes.status === 'string' && idRes.status.startsWith('skipped-'));
-              if (idRes && idRes.ok) {
-                entry.inlineDiffMounted = true;
-                entry.inlineDiffSkipped = false;
-                entry.lastInlineDiffHash = inlineDiffHash;
-              } else if (idSkipped) {
-                entry.inlineDiffMounted = false;
-                entry.inlineDiffSkipped = true;
-                entry.lastInlineDiffHash = inlineDiffHash;
-                if (idRes.status === 'skipped-non-host' && INLINE_DIFF_BINDING) {
-                  await entry.session.send('Runtime.removeBinding', { name: INLINE_DIFF_BINDING }).catch(() => {});
-                  entry.inlineDiffBindingAdded = false;
+              if (!isRef || (!entry.inlineDiffSkipped && (!entry.inlineDiffMounted || !entry.inlineDiffScriptId || entry.lastInlineDiffHash !== inlineDiffHash))) {
+                const idRes = await entry.session.evaluate(inlineDiffExpr).catch(() => null);
+                const idSkipped = Boolean(idRes && typeof idRes.status === 'string' && idRes.status.startsWith('skipped-'));
+                if (idRes && idRes.ok) {
+                  entry.inlineDiffMounted = true;
+                  entry.inlineDiffSkipped = false;
+                  entry.lastInlineDiffHash = inlineDiffHash;
+                } else if (idSkipped) {
+                  entry.inlineDiffMounted = false;
+                  entry.inlineDiffSkipped = true;
+                  entry.lastInlineDiffHash = inlineDiffHash;
+                  if (idRes.status === 'skipped-non-host' && INLINE_DIFF_BINDING) {
+                    await entry.session.send('Runtime.removeBinding', { name: INLINE_DIFF_BINDING }).catch(() => {});
+                    entry.inlineDiffBindingAdded = false;
+                  }
                 }
               }
             } else if (entry.inlineDiffScriptId || entry.inlineDiffMounted) {
@@ -428,34 +432,23 @@ function createFastConfigRefreshBroadcaster({
               entry.inlineDiffSkipped = false;
               entry.lastInlineDiffHash = '';
             }
-            if (periodicPickerExpr && periodicPickerEnabled) {
-              const ppRes = await entry.session.evaluate(periodicPickerExpr).catch(() => null);
-              if (ppRes && ppRes.ok) entry.periodicPickerMounted = true;
-            } else if (!periodicPickerEnabled && (entry.periodicPickerScriptId || entry.periodicPickerMounted)) {
-              if (periodicPickerRemoveExpression) await entry.session.evaluate(periodicPickerRemoveExpression).catch(() => {});
-              entry.periodicPickerMounted = false;
-            }
-            if (mascotExpr && mascotEnabled) {
-              const mRes = await entry.session.evaluate(mascotExpr).catch(() => null);
-              if (mRes && mRes.ok) entry.mascotMounted = true;
-            } else if (!mascotEnabled && (entry.mascotScriptId || entry.mascotMounted)) {
-              if (mascotRemoveExpression) await entry.session.evaluate(mascotRemoveExpression).catch(() => {});
-              entry.mascotMounted = false;
-            }
-            if (runtimeChannelItems.length) await evalRuntimeChannelsOnEntry(entry, runtimeChannelItems);
+            const rtProbe = await probeEntryDisabledChannels(entry, runtimeChannelItems, [['periodicPicker', '__agPrismPeriodicPicker', periodicPickerEnabled || entry.periodicPickerScriptId || entry.periodicPickerMounted], ['mascot', '__agDualMascotRig', mascotEnabled || entry.mascotScriptId || entry.mascotMounted]]);
+            await evalOptionalOnEntry(entry, periodicPickerEnabled, periodicPickerExpr, periodicPickerRemoveExpression, 'periodicPickerScriptId', 'periodicPickerMounted', !periodicPickerEnabled && Boolean(rtProbe && (!rtProbe.ok || rtProbe.active.periodicPicker)));
+            await evalOptionalOnEntry(entry, mascotEnabled, mascotExpr, mascotRemoveExpression, 'mascotScriptId', 'mascotMounted', !mascotEnabled && Boolean(rtProbe && (!rtProbe.ok || rtProbe.active.mascot)));
+            if (runtimeChannelItems.length) await evalRuntimeChannelsOnEntry(entry, runtimeChannelItems, rtProbe);
           }
         }
-        await syncEntryNewDocScript(entry, 'scriptId', expr);
-        await syncEntryNewDocScript(entry, 'omniScriptId', omniEnabled && omniExpr ? omniExpr : '');
-        await syncEntryNewDocScript(entry, 'sidebarScriptId', sidebarEnabled && sidebarExpr ? sidebarExpr : '');
-        await syncEntryNewDocScript(entry, 'hostI18nScriptId', hostI18nExpr && hostI18nEnabled ? hostI18nExpr : '');
-        await syncEntryNewDocScript(entry, 'thoughtScriptId', thoughtExpr && thoughtEnabled ? thoughtExpr : '');
-        if (await syncEntryNewDocScript(entry, 'inlineDiffScriptId', inlineDiffExpr || '')) {
-          entry.lastInlineDiffHash = inlineDiffHash;
+        if (!(fast && fast.refreshed && fast.skippedStale)) {
+          for (const [k, s] of [
+            ['scriptId', expr], ['omniScriptId', omniEnabled && omniExpr ? omniExpr : ''],
+            ['sidebarScriptId', sidebarEnabled && sidebarExpr ? sidebarExpr : ''], ['hostI18nScriptId', hostI18nExpr && hostI18nEnabled ? hostI18nExpr : ''],
+            ['thoughtScriptId', thoughtExpr && thoughtEnabled ? thoughtExpr : ''],
+            ['periodicPickerScriptId', periodicPickerExpr && periodicPickerEnabled ? periodicPickerExpr : ''],
+            ['mascotScriptId', mascotExpr && mascotEnabled ? mascotExpr : ''],
+          ]) await syncEntryNewDocScript(entry, k, s);
+          if (await syncEntryNewDocScript(entry, 'inlineDiffScriptId', inlineDiffExpr || '')) entry.lastInlineDiffHash = inlineDiffHash;
+          if (runtimeChannelItems.length) await syncRuntimeChannelScriptsOnEntry(entry, runtimeChannelItems);
         }
-        await syncEntryNewDocScript(entry, 'periodicPickerScriptId', periodicPickerExpr && periodicPickerEnabled ? periodicPickerExpr : '');
-        await syncEntryNewDocScript(entry, 'mascotScriptId', mascotExpr && mascotEnabled ? mascotExpr : '');
-        if (runtimeChannelItems.length) await syncRuntimeChannelScriptsOnEntry(entry, runtimeChannelItems);
       } catch {}
     }
   };
@@ -518,13 +511,16 @@ async function injectOnce() {
     try {
       session = await CdpSession.connect(page.webSocketDebuggerUrl);
       const res = await session.evaluate(expr);
-      await applyRuntimeChannelsOnce(session, cdpMod, cfgNow, PERIODIC_PICKER_CACHE_OPTS);
+      const extraChecks = [];
+      if (!mascotExpr && !mascotEnabled && MASCOT_REMOVE_EXPRESSION) extraChecks.push(['mascot', '__agDualMascotRig']);
+      if (!periodicPickerExpr && !periodicPickerEnabled && PERIODIC_PICKER_REMOVE_EXPRESSION) extraChecks.push(['periodicPicker', '__agPrismPeriodicPicker']);
+      const probedActive = await applyRuntimeChannelsOnce(session, cdpMod, cfgNow, PERIODIC_PICKER_CACHE_OPTS, extraChecks);
       if (settingsExpr) {
         await session.evaluate(settingsExpr).catch(() => {});
       }
       if (mascotExpr) {
         await session.evaluate(mascotExpr).catch(() => {});
-      } else if (!mascotEnabled && MASCOT_REMOVE_EXPRESSION) {
+      } else if (!mascotEnabled && MASCOT_REMOVE_EXPRESSION && (!probedActive || probedActive.mascot)) {
         await session.evaluate(MASCOT_REMOVE_EXPRESSION).catch(() => {});
       }
       if (omniExpr) {
@@ -548,7 +544,7 @@ async function injectOnce() {
       }
       if (periodicPickerExpr) {
         await session.evaluate(periodicPickerExpr).catch(() => {});
-      } else if (!periodicPickerEnabled && PERIODIC_PICKER_REMOVE_EXPRESSION) {
+      } else if (!periodicPickerEnabled && PERIODIC_PICKER_REMOVE_EXPRESSION && (!probedActive || probedActive.periodicPicker)) {
         await session.evaluate(PERIODIC_PICKER_REMOVE_EXPRESSION).catch(() => {});
       }
       log(`[✓] ${shortTitle(page)} (obsidian-prism ${res.version} · 状态: ${res.status})`);
@@ -819,11 +815,19 @@ async function watch() {
     await syncEntryNewDocScript(entry, 'sidebarScriptId', sidebarEnabled && sidebarExpr ? sidebarExpr : '');
     if (sidebarEnabled && sidebarExpr) await entry.session.evaluate(sidebarExpr).catch(() => {});
 
-    if (cfgNow?.hostLocalization === 'off') await syncIsolatedHostI18nOnEntry(entry, true);
-    await syncEntryNewDocScript(entry, 'hostI18nScriptId', hostI18nExpr || '');
-    if (hostI18nExpr) await entry.session.evaluate(hostI18nExpr).catch(() => {});
-    else if (HOST_I18N_REMOVE_EXPRESSION) await entry.session.evaluate(HOST_I18N_REMOVE_EXPRESSION).catch(() => {});
-    if (cfgNow?.hostLocalization !== 'off' && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
+    const hostI18nOffNow = isLegacyHostI18nOff(cfgNow);
+    if (hostI18nOffNow) await syncIsolatedHostI18nOnEntry(entry, true);
+    const hadHostI18n = Boolean(entry.hostI18nScriptId || entry.hostI18nMounted);
+    const hostI18nEnabledNow = typeof shouldEnableHostI18n === 'function' ? shouldEnableHostI18n(cfgNow) : Boolean(hostI18nExpr);
+    await syncEntryNewDocScript(entry, 'hostI18nScriptId', hostI18nExpr && hostI18nEnabledNow ? hostI18nExpr : '');
+    if (hostI18nExpr && hostI18nEnabledNow) {
+      const hiRes = await entry.session.evaluate(hostI18nExpr).catch(() => null);
+      if (hiRes && hiRes.ok) entry.hostI18nMounted = true;
+    } else if (!hostI18nEnabledNow && hadHostI18n) {
+      if (HOST_I18N_REMOVE_EXPRESSION) await entry.session.evaluate(HOST_I18N_REMOVE_EXPRESSION).catch(() => {});
+      entry.hostI18nMounted = false;
+    }
+    if (!hostI18nOffNow && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
 
     const hadThought = Boolean(entry.thoughtScriptId || entry.thoughtMounted);
     const thoughtEnabledNow = isThoughtEnabledForConfig(readConfig(), activeShouldEnableThought);
@@ -871,39 +875,41 @@ async function watch() {
     }
 
     const hadPeriodicPicker = Boolean(entry.periodicPickerScriptId || entry.periodicPickerMounted);
-    await syncEntryNewDocScript(entry, 'periodicPickerScriptId', periodicPickerExpr || '');
-    if (periodicPickerExpr) {
-      const ppEvalRes = await entry.session.evaluate(periodicPickerExpr).catch(() => null);
-      if (ppEvalRes && ppEvalRes.ok) entry.periodicPickerMounted = true;
-    } else if (
-      hadPeriodicPicker &&
-      (typeof shouldEnablePeriodicPicker !== 'function' || !shouldEnablePeriodicPicker(cfgNow)) &&
-      PERIODIC_PICKER_REMOVE_EXPRESSION
-    ) {
-      await entry.session.evaluate(PERIODIC_PICKER_REMOVE_EXPRESSION).catch(() => {});
-      entry.periodicPickerMounted = false;
-    } else if (!periodicPickerExpr) {
-      entry.periodicPickerMounted = false;
-    }
-
+    const ppEnabledNow = typeof shouldEnablePeriodicPicker === 'function' && shouldEnablePeriodicPicker(cfgNow);
     const hadMascot = Boolean(entry.mascotScriptId || entry.mascotMounted);
     const mascotEnabledNow = typeof shouldEnableMascot === 'function' ? shouldEnableMascot(cfgNow) : cfgNow?.mascot !== 'off';
     const mascotExprNow =
       mascotEnabledNow && typeof buildMascotChannelExpression === 'function'
         ? buildMascotChannelExpression(cfgNow, PERIODIC_PICKER_CACHE_OPTS)
         : '';
+    await ensurePartitionsBinding(entry.session, entry, cfgNow);
+    const rtItems = buildRuntimeChannelBundleMap(activeRuntimeCdp, cfgNow, PERIODIC_PICKER_CACHE_OPTS);
+    const rtProbe = await probeEntryDisabledChannels(entry, rtItems, [
+      ['periodicPicker', '__agPrismPeriodicPicker', ppEnabledNow || hadPeriodicPicker],
+      ['mascot', '__agDualMascotRig', mascotEnabledNow || hadMascot],
+    ]);
+
+    await syncEntryNewDocScript(entry, 'periodicPickerScriptId', periodicPickerExpr || '');
+    if (periodicPickerExpr) {
+      const ppEvalRes = await entry.session.evaluate(periodicPickerExpr).catch(() => null);
+      if (ppEvalRes && ppEvalRes.ok) entry.periodicPickerMounted = true;
+    } else if (!ppEnabledNow && (hadPeriodicPicker || (rtProbe && (!rtProbe.ok || rtProbe.active.periodicPicker))) && PERIODIC_PICKER_REMOVE_EXPRESSION) {
+      const rmPp = await entry.session.evaluate(PERIODIC_PICKER_REMOVE_EXPRESSION).catch(() => null);
+      if (rmPp) entry.periodicPickerMounted = false;
+    } else if (!periodicPickerExpr && hadPeriodicPicker) {
+      entry.periodicPickerMounted = false;
+    }
+
     await syncEntryNewDocScript(entry, 'mascotScriptId', mascotExprNow || '');
     if (mascotExprNow) {
       const mEval = await entry.session.evaluate(mascotExprNow).catch(() => null);
       if (mEval && mEval.ok) entry.mascotMounted = true;
-    } else if (!mascotEnabledNow && hadMascot && MASCOT_REMOVE_EXPRESSION) {
-      await entry.session.evaluate(MASCOT_REMOVE_EXPRESSION).catch(() => {});
-      entry.mascotMounted = false;
+    } else if (!mascotEnabledNow && (hadMascot || (rtProbe && (!rtProbe.ok || rtProbe.active.mascot))) && MASCOT_REMOVE_EXPRESSION) {
+      const rmMc = await entry.session.evaluate(MASCOT_REMOVE_EXPRESSION).catch(() => null);
+      if (rmMc) entry.mascotMounted = false;
     }
-    await ensurePartitionsBinding(entry.session, entry, cfgNow);
-    const rtItems = buildRuntimeChannelBundleMap(activeRuntimeCdp, cfgNow, PERIODIC_PICKER_CACHE_OPTS);
     await syncRuntimeChannelScriptsOnEntry(entry, rtItems);
-    await evalRuntimeChannelsOnEntry(entry, rtItems);
+    await evalRuntimeChannelsOnEntry(entry, rtItems, rtProbe);
     return res;
   }
 
@@ -920,6 +926,7 @@ async function watch() {
         sidebarBindingAdded: false,
         sidebarBindingPending: null,
         hostI18nScriptId: null,
+        hostI18nMounted: false,
         thoughtScriptId: null,
         thoughtMounted: false,
         inlineDiffScriptId: null,
@@ -935,6 +942,9 @@ async function watch() {
         projectPartitionsMounted: false,
         projectPartitionsBindingAdded: false,
         projectPartitionsBindingPending: null,
+        visualAccentsScriptId: null,
+        visualAccentsMounted: false,
+        probedDocGen: -1,
         docGen: 0,
         mainFrameId: null,
         hasFrameTree: false,
@@ -961,22 +971,23 @@ async function watch() {
       session.on('Runtime.executionContextDestroyed', (params) => {
         if (typeof params?.executionContextId === 'number') entry.contextFrames.delete(params.executionContextId);
       });
-      session.on('Runtime.executionContextsCleared', () => {
-        entry.contextFrames.clear();
+      const resetDocEntryState = () => {
         entry.docGen += 1;
+        entry.probedDocGen = -1;
         entry.pendingAckEpoch = 0;
         entry.sidebarHostVerified = false;
         entry.inlineDiffSkipped = false;
+      };
+      session.on('Runtime.executionContextsCleared', () => {
+        entry.contextFrames.clear();
+        resetDocEntryState();
       });
       session.on('Page.frameNavigated', (params) => {
         const frame = params?.frame;
         if (frame && !frame.parentId && typeof frame.id === 'string' && frame.id) {
           entry.mainFrameId = frame.id;
           entry.hasFrameTree = true;
-          entry.docGen += 1;
-          entry.pendingAckEpoch = 0;
-          entry.sidebarHostVerified = false;
-          entry.inlineDiffSkipped = false;
+          resetDocEntryState();
         }
       });
       await session.send('Page.enable');
@@ -986,6 +997,12 @@ async function watch() {
         entry.mainFrameId = topFrameId;
         entry.hasFrameTree = true;
       }
+      const resolveChannelRpc = (bridgeName, legacyName, reqId, result, executionContextId) => {
+        const resolveExpr = `(() => { const r = ${formatJsonArgForEval(result)}; const b = window.${bridgeName}; if (b && typeof b.resolve === 'function') b.resolve(${reqId}, r); if (typeof window.${legacyName} === 'function' && (!b || window.${legacyName} !== b.resolve)) window.${legacyName}(${reqId}, r); })()`;
+        const evalParams = { expression: resolveExpr, returnByValue: true };
+        if (executionContextId) evalParams.contextId = executionContextId;
+        return session.send('Runtime.evaluate', evalParams).catch(() => {});
+      };
       session.on('Runtime.bindingCalled', async ({ name, payload, executionContextId }) => {
         if (!isTrustedMainFrameContext(entry, executionContextId)) return;
         if (name === OMNI_BINDING && omniServer) {
@@ -1012,12 +1029,7 @@ async function watch() {
             result = { ok: false, error: sanitizeSecretText(err && err.message ? err.message : err) };
           }
           if (!session.closed) {
-            const safeId = Number(reqId) | 0;
-            const jsonRes = formatJsonArgForEval(result);
-            const resolveExpr = `(() => { const r = ${jsonRes}; const b = window.__agPrismOmniBridge; if (b && typeof b.resolve === 'function') b.resolve(${safeId}, r); if (typeof window.__agPrismOmniResolve === 'function' && (!b || window.__agPrismOmniResolve !== b.resolve)) window.__agPrismOmniResolve(${safeId}, r); })()`;
-            const evalParams = { expression: resolveExpr, returnByValue: true };
-            if (executionContextId) evalParams.contextId = executionContextId;
-            await session.send('Runtime.evaluate', evalParams).catch(() => {});
+            await resolveChannelRpc('__agPrismOmniBridge', '__agPrismOmniResolve', Number(reqId) | 0, result, executionContextId);
           }
           return;
         }
@@ -1062,11 +1074,7 @@ async function watch() {
             }
           }
           if (isCurrentHost()) {
-            const jsonRes = formatJsonArgForEval(result);
-            const resolveExpr = `(() => { const r = ${jsonRes}; const b = window.__agPrismSidebarBridge; if (b && typeof b.resolve === 'function') b.resolve(${reqId}, r); if (typeof window.__agPrismSidebarResolve === 'function' && (!b || window.__agPrismSidebarResolve !== b.resolve)) window.__agPrismSidebarResolve(${reqId}, r); })()`;
-            const evalParams = { expression: resolveExpr, returnByValue: true };
-            if (executionContextId) evalParams.contextId = executionContextId;
-            await session.send('Runtime.evaluate', evalParams).catch(() => {});
+            await resolveChannelRpc('__agPrismSidebarBridge', '__agPrismSidebarResolve', reqId, result, executionContextId);
           }
           return;
         }
@@ -1287,6 +1295,7 @@ module.exports = {
   watch,
   updateConfigBatch,
   updateConfigSetting,
+  _applyRuntimeChannelsOnce: applyRuntimeChannelsOnce,
   _createFastConfigRefreshBroadcaster: createFastConfigRefreshBroadcaster,
 };
 

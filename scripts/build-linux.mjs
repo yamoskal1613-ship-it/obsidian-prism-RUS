@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ROOT_DIR,
   cdp,
-  resolveActiveConfigFile,
+  resolveActiveConfigPayload,
   collectNativePluginEntries,
   createInstallManifestPayload,
   INSTALL_MANIFEST_FILENAME,
@@ -276,8 +276,8 @@ function parseTarEntries(tarOrGzBuffer) {
 }
 
 function collectLinuxPortableEntries({ configPath = null, version = cdp.PLUGIN_VERSION } = {}) {
-  const activeConfigFile = resolveActiveConfigFile(configPath);
-  const rawPluginEntries = collectNativePluginEntries(activeConfigFile);
+  const activeConfigPayload = resolveActiveConfigPayload(configPath);
+  const rawPluginEntries = collectNativePluginEntries(activeConfigPayload);
   const seen = new Set();
   const entries = [];
 

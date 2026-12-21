@@ -226,12 +226,13 @@ test('2. All target animations use pure GPU compositor transform/opacity while p
   assert.equal(/@property\s+--_fa\b/.test(styleCss), false, 'style.css must remove @property --_fa');
   assert.equal(/var\(--_fa\)/.test(styleCss), false, 'style.css must remove all var(--_fa) references');
 
-  // Overview running breathing preserves 4s ease-in-out + isolated paint layer (0 will-change)
+  // Overview shell stays free of static idle will-change; running-only ::after promotes opacity to compositor
   const ovShellLine = styleCss.split('\n').find((l) => l.includes('& [data-ag-cs-overview-shell="1"]{')) || '';
   const ovBrLine = styleCss.split('\n').find((l) => l.includes('[data-ag-overview-running="1"]::after') && l.includes('ag-ov-br 4s ease-in-out infinite')) || '';
   assert.ok(ovShellLine.includes('isolation:isolate;'), 'overview shell must set isolation:isolate');
+  assert.equal(ovShellLine.includes('will-change'), false, 'idle overview shell must not declare static will-change');
   assert.ok(ovBrLine.includes('contain:paint;transform:translateZ(0);'), 'ag-ov-br::after must isolate paint & promote compositor layer');
-  assert.equal(ovBrLine.includes('will-change'), false, 'ag-ov-br::after must not declare static will-change');
+  assert.ok(ovBrLine.includes('will-change:opacity;'), 'running-only ag-ov-br::after must promote opacity to compositor');
 
   // Preserve default frosted-glass backdrop-filter (300Hz quality redline)
   assert.ok(styleCss.includes('backdrop-filter:blur(16px) saturate(140%)!important'), 'default frosted-glass backdrop-filter must remain intact');
@@ -417,12 +418,24 @@ test('5. style.css .agy-overlay button sizing rule uses zero :has(), skips palet
     rawRuleLine.startsWith('&:not([data-ag-cs-palette="host"]) .agy-overlay:not('),
     '.agy-overlay item sizing rule must gate on &:not([data-ag-cs-palette="host"]) just like the overlay shell rule'
   );
+  const overlayNotMatch = rawRuleLine.match(/\.agy-overlay(?::not\([^)]+\))+/);
+  assert.ok(overlayNotMatch, 'style.css .agy-overlay rule must declare :not(...) exclusions');
+  const overlayNotChain = overlayNotMatch[0];
+  for (const requiredPopupId of [
+    '[data-testid="agy-context-popup"]',
+    '[data-testid="agy-subagent-popover"]',
+    '[data-testid="agy-stats-popup"]',
+    '[data-ag-ext-plugin="1"]',
+  ]) {
+    assert.ok(
+      new RegExp(`:not\\([^)]*${requiredPopupId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(overlayNotChain),
+      `style.css .agy-overlay :not(...) exclusion missing: ${requiredPopupId}`
+    );
+  }
   for (const requiredExcl of [
-    ':not([data-testid="agy-context-popup"])',
-    ':not([data-testid="agy-subagent-popover"])',
-    ':not([data-testid="agy-stats-popup"])',
     ':not([data-testid^="agy-subagent-ctx-"])',
     ':not([data-testid="agy-subagent-open-btn"])',
+    ':not([role="switch"]):not([role="checkbox"],[aria-checked],[data-state],.rounded-full)',
     ':not(:is([data-testid="agy-context-popup"],[data-testid="agy-subagent-popover"],[data-testid="agy-stats-popup"]) :is(.agy-overlay-item,[role],button))',
   ]) {
     assert.ok(rawRuleLine.includes(requiredExcl), `style.css .agy-overlay rule missing exclusion: ${requiredExcl}`);
@@ -433,17 +446,39 @@ test('5. style.css .agy-overlay button sizing rule uses zero :has(), skips palet
   assert.ok(flatMatch, 'flattened CSS must retain .agy-overlay sizing rule with agy-context-popup exclusion');
   const flatSel = flatMatch[0].slice(0, flatMatch[0].indexOf('{'));
   assert.ok(flatSel.includes('html[data-ag-cs-style]:not([data-ag-cs-palette="host"])'), 'flattened selector must keep :not([data-ag-cs-palette="host"])');
+  const flatOverlayNot = (flatSel.match(/\.agy-overlay(?::not\([^)]+\))+/) || [''])[0];
   assert.ok(
-    flatSel.includes(':not([data-testid="agy-context-popup"]):not([data-testid="agy-subagent-popover"]):not([data-testid="agy-stats-popup"])'),
+    /:not\([^)]*\[data-testid="agy-context-popup"\]/.test(flatOverlayNot) &&
+      /:not\([^)]*\[data-testid="agy-subagent-popover"\]/.test(flatOverlayNot) &&
+      /:not\([^)]*\[data-testid="agy-stats-popup"\]/.test(flatOverlayNot),
     'flattened selector must exempt all 3 agy-powertools popup containers'
   );
-  assert.ok(flatSel.includes('button:not(.ces-knob):not([data-testid^="permissions-"]):not([data-testid^="agy-subagent-ctx-"]):not([data-testid="agy-subagent-open-btn"])'), 'flattened selector must exempt agy-powertools subagent buttons');
+  assert.ok(
+    flatSel.includes(
+      'button:not(.ces-knob):not([data-testid^="permissions-"]):not([data-testid^="agy-subagent-ctx-"]):not([data-testid="agy-subagent-open-btn"]):not([role="switch"]):not([role="checkbox"],[aria-checked],[data-state],.rounded-full)'
+    ),
+    'flattened selector must exempt agy-powertools subagent buttons, host [role="switch"]/checkbox/aria-checked/data-state toggles, and .rounded-full circular icon buttons (PR #310)'
+  );
   assert.ok(
     flatSel.includes(':not(:is([data-testid="agy-context-popup"],[data-testid="agy-subagent-popover"],[data-testid="agy-stats-popup"]) :is(.agy-overlay-item,[role],button))'),
     'flattened selector must preserve all 3 agy-powertools descendant exclusions using explicit tags/attrs without universal *'
   );
   assert.equal(flatSel.replace(/\[[^\]]*\*[^\]]*\]/g, '').includes('*'), false, '.agy-overlay flattened selector must contain 0 universal *');
   assert.ok(flatSel.includes('.agy-overlay-item') && flatSel.includes('[role="menuitem"]'), 'normal host overlay menu items must stay styled');
+
+  // PR #286 + non-role-switch overlay toggles (e.g. Archived only): scope .rounded-full badge-pill rules to model-selector-panel and exempt :empty / [role="switch"]
+  const pillExcl = '[data-testid="model-selector-panel"] :is(.agy-overlay-item,[role="menuitem"]) .rounded-full:not(:empty):not([role="switch"]):not([role="switch"] .rounded-full)';
+  const rawPillLines = styleCss.split('\n').filter((l) => l.includes('[data-testid="model-selector-panel"] :is(.agy-overlay-item,[role="menuitem"]) .rounded-full'));
+  assert.equal(rawPillLines.length, 2, 'style.css must have dark and light model-selector-panel .rounded-full badge rules');
+  for (const l of rawPillLines) {
+    assert.ok(l.includes(pillExcl), `model-selector-panel .rounded-full rule must exempt :empty and [role="switch"]: ${l}`);
+  }
+  assert.equal(
+    styleCss.includes(':is(.agy-overlay-item,[data-testid="model-selector-panel"] [role="menuitem"]) .rounded-full'),
+    false,
+    'generic .agy-overlay-item .rounded-full must not hijack non-[role="switch"] toggle switches'
+  );
+  assert.ok(flatStyleCss.includes(':not(:empty):not([role="switch"]):not([role="switch"] .rounded-full)'), 'flattened CSS must retain :empty and [role="switch"] exemptions on .rounded-full badge rules');
 });
 
 test('6. style.css bottom-0 fade overlay mask rule excludes [data-testid="conversation-navigator"] and full-height side rails with 0 :has()', () => {
@@ -452,8 +487,8 @@ test('6. style.css bottom-0 fade overlay mask rule excludes [data-testid="conver
 
   const rawLine = styleCss
     .split('\n')
-    .find((l) => l.includes('div.pointer-events-none[class*="bottom-0"]') && l.includes('opacity:0!important'));
-  assert.ok(rawLine, 'style.css must define the bottom-0 fade overlay hide rule');
+    .find((l) => l.includes('div.pointer-events-none.bottom-0') && l.includes('opacity:0!important'));
+  assert.ok(rawLine, 'style.css must define the bottom-0 fade overlay hide rule without [class*=]');
 
   const splitTopLevelSelectors = (selText) => {
     const out = [];
@@ -482,14 +517,14 @@ test('6. style.css bottom-0 fade overlay mask rule excludes [data-testid="conver
     return out.filter(Boolean);
   };
 
-  const requiredExcl = ':not([data-testid="conversation-navigator"]):not([class*="inset-y-0"]):not([class*="top-0"])';
+  const requiredExcl = ':not([data-testid="conversation-navigator"]):not(.inset-y-0):not(.top-0)';
   const rawBodyStart = rawLine.indexOf('{');
   const rawBranches = splitTopLevelSelectors(rawLine.slice(0, rawBodyStart));
   assert.equal(rawBranches.length, 2, `expected 2 selector branches on bottom-0 fade rule, got ${rawBranches.length}`);
   for (const branch of rawBranches) {
     assert.ok(
-      branch.includes(`div.pointer-events-none[class*="bottom-0"]${requiredExcl}`),
-      `source branch must restrict to bottom-0 and exclude conversation-navigator & full-height rails: ${branch}`
+      branch.includes(`div.pointer-events-none.bottom-0${requiredExcl}`),
+      `source branch must restrict to .bottom-0 and exclude conversation-navigator & full-height rails with 0 [class*=]: ${branch}`
     );
   }
 
@@ -501,21 +536,21 @@ test('6. style.css bottom-0 fade overlay mask rule excludes [data-testid="conver
   assert.equal(flatBranches.length, 2, 'flattened bottom-0 fade rule must preserve both branches');
   for (const branch of flatBranches) {
     assert.ok(
-      branch.includes(`div.pointer-events-none[class*="bottom-0"]${requiredExcl}`),
-      `flattened branch must restrict to bottom-0 and exclude conversation-navigator & full-height rails: ${branch}`
+      branch.includes(`div.pointer-events-none.bottom-0${requiredExcl}`),
+      `flattened branch must restrict to .bottom-0 and exclude conversation-navigator & full-height rails with 0 [class*=]: ${branch}`
     );
   }
 
   // Evaluate simplified selector semantics against real host DOM shapes for conversation-navigator vs bottom fade overlay
   const matchesTargetDiv = (branch, divSpec) => {
     const tail = branch.slice(branch.lastIndexOf('div.pointer-events-none'));
-    const cls = String(divSpec.className || '');
+    const tokens = String(divSpec.className || '').split(/\s+/).filter(Boolean);
     const testId = String(divSpec.testId || '');
-    if (!cls.split(/\s+/).includes('pointer-events-none')) return false;
-    if (tail.includes('[class*="bottom-0"]') && !cls.includes('bottom-0')) return false;
+    if (!tokens.includes('pointer-events-none')) return false;
+    if (tail.includes('.bottom-0') && !tokens.includes('bottom-0')) return false;
     if (tail.includes(':not([data-testid="conversation-navigator"])') && testId === 'conversation-navigator') return false;
-    if (tail.includes(':not([class*="inset-y-0"])') && cls.includes('inset-y-0')) return false;
-    if (tail.includes(':not([class*="top-0"])') && cls.includes('top-0')) return false;
+    if (tail.includes(':not(.inset-y-0)') && tokens.includes('inset-y-0')) return false;
+    if (tail.includes(':not(.top-0)') && tokens.includes('top-0')) return false;
     return true;
   };
 
@@ -623,9 +658,12 @@ test('Wave P3-B: overview-panel frosted-glass GPU layer decoupling & Top expensi
   );
 
   // Prism mirror ::before must exclude overview shell so it never collides with the decoupled frosted-glass ::before layer
-  const mirrorLine = styleCss.split('\n').find((l) => l.includes('[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"])')) || '';
+  const mirrorLine =
+    styleCss.split('\n').find((l) => l.includes('[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"],')) || '';
   assert.ok(
-    mirrorLine.includes(':not([data-ag-cs-overview-shell="1"]):not(.animate-overview-panel)::before'),
+    mirrorLine.includes(
+      '[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"],.agy-overlay,[data-testid="permissions-menu"],[data-ag-cs-overview-shell="1"],.animate-overview-panel)::before'
+    ),
     'prism mirror ::before fallback must exclude overview-shell and .animate-overview-panel'
   );
 
@@ -671,15 +709,19 @@ test('PR #150: classic obsidian home restores obsidian background and hides host
   const prefix = 'html[data-ag-cs-style][data-ag-cs-palette=obsidian][data-ag-cs-home=classic]:not([data-ag-prism-wallpaper=on])';
   const bgSel = `${prefix}>body:not([data-has-browser-hole=true]):not([data-has-drawer-browser-hole=true]) .agy-home:not([data-has-browser-hole=true])`;
   const wpSel = `${prefix} .agy-home>img[data-testid=plugin-theme-home-wallpaper]`;
+  const wpSel242 = `${prefix} .agy-home>[data-plugin-theme-wallpaper=home]`;
 
   const flatRules = [...flatStyleCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)];
   const bgRule = flatRules.find((m) => m[1].trim() === bgSel);
-  const wpRule = flatRules.find((m) => m[1].trim() === wpSel);
+  const wpRule = flatRules.find((m) => m[1].trim().split(',').map((s) => s.trim()).includes(wpSel));
+  const wpRule242 = flatRules.find((m) => m[1].trim().split(',').map((s) => s.trim()).includes(wpSel242));
 
   assert.ok(bgRule, `flattened CSS must contain obsidian classic home background restore rule: ${bgSel}`);
   assert.ok(bgRule[2].includes('background-color:var(--_cv)!important'), `expected background-color:var(--_cv)!important, got ${bgRule[2]}`);
   assert.ok(wpRule, `flattened CSS must contain host home wallpaper hide rule: ${wpSel}`);
   assert.ok(wpRule[2].includes('display:none!important'), `expected display:none!important, got ${wpRule[2]}`);
+  assert.ok(wpRule242, `flattened CSS must contain v2.42.0 host home wallpaper wrapper hide rule: ${wpSel242}`);
+  assert.ok(wpRule242[2].includes('display:none!important'), `expected display:none!important, got ${wpRule242[2]}`);
   assert.equal(bgSel.includes('*') || wpSel.includes('*'), false, 'PR #150 rules must never introduce universal * selectors');
 });
 
@@ -855,5 +897,61 @@ test('MRI Top 3 & PR #193 CSS decoupling: 0 universal * selectors in style.css &
     inlineDiffMod.INLINE_DIFF_CSS.replace(/\[[^\]]*\*[^\]]*\]/g, '').includes('*'),
     false,
     'INLINE_DIFF_CSS must contain 0 universal * selectors'
+  );
+});
+
+test('sidebar overflow [data-ag-sb-more-item="1"] and nested .pl-5 project rows avoid double left-padding', () => {
+  const moreItemMatch = flatStyleCss.match(/html\[data-ag-cs-style\] \[data-ag-sb-more-item="1"\]\{([^}]+)\}/);
+  assert.ok(moreItemMatch, 'flattened style.css must contain [data-ag-sb-more-item="1"] rule');
+  assert.equal(
+    /padding-left\s*:/.test(moreItemMatch[1]),
+    false,
+    'expanded [data-ag-sb-more-item="1"] must not force padding-left on wrapper divs (buttons already carry host px-2.5)'
+  );
+  // Keep compact rail zero-padding rules intact for both collapsed buttons and overflow items
+  assert.ok(
+    flatStyleCss.includes('[data-testid="sidebar-navigation-items"] :is(button,a,.ag-cs-sb-more-btn)'),
+    'flattened style.css must preserve compact sidebar-navigation-items button sizing rule'
+  );
+  assert.ok(
+    flatStyleCss.includes('[data-ag-sb-more-item="1"]{margin-left:0!important;padding-left:0!important}'),
+    'flattened style.css must preserve compact [data-ag-sb-more-item="1"] zero-padding reset'
+  );
+
+  // Deduct the host's 20px .pl-5 outer indent on nested project rows so text aligns at 38px
+  const nestedProjectRule = '& .pl-5 [data-testid="conversation-row-sidebar"]{padding-left:10px!important}';
+  assert.ok(
+    styleCss.includes(nestedProjectRule),
+    'style.css must set padding-left:10px!important on nested .pl-5 project conversation rows'
+  );
+  assert.ok(
+    flatStyleCss.includes('html[data-ag-cs-style][data-ag-cs-sidebar="on"] .pl-5 [data-testid="conversation-row-sidebar"]{padding-left:10px!important}'),
+    'flattened style.css must preserve the nested .pl-5 project conversation row padding-left rule'
+  );
+});
+
+test('forked conversation scroll stage uses flex-column so .agy-scroll-bottom stays above composer without overflowing', () => {
+  const stageLine = styleCss.split('\n').find((l) => l.includes('[data-testid="conversation-view"]{')) || '';
+  assert.ok(
+    stageLine.includes('&>div.self-stretch.min-h-0{display:flex!important;flex-flow:column!important}'),
+    'style.css must lay out the conversation scroll stage as a vertical flex column so flex-1 autoscroll overlay host fills remaining height below forked banner'
+  );
+  assert.equal(stageLine.includes(':has('), false, 'must use 0 :has()');
+  assert.ok(
+    flatStyleCss.includes('html[data-ag-cs-style] [data-testid="conversation-view"]>div.self-stretch.min-h-0{display:flex!important;flex-flow:column!important}'),
+    'flattened style.css must contain the flex-column scroll stage rule'
+  );
+});
+
+test('Issue #373: conversation-view top 22px fade mask hides under palette="host" or data-astra-engine="on" with palette="host" and 0 :has()', () => {
+  const maskHideLine = styleCss.split('\n').find((l) => l.includes('[data-astra-engine="on"]')) || '';
+  assert.ok(
+    maskHideLine.includes('&:is([data-ag-cs-palette="host"],[data-astra-engine="on"][data-ag-cs-palette="host"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
+    'style.css must hide the 22px conversation-view::before gradient mask under palette="host" or data-astra-engine="on"[data-ag-cs-palette="host"]'
+  );
+  assert.equal(maskHideLine.includes(':has('), false, 'must use 0 :has()');
+  assert.ok(
+    flatStyleCss.includes('html[data-ag-cs-style]:is([data-ag-cs-palette="host"],[data-astra-engine="on"][data-ag-cs-palette="host"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
+    'flattened style.css must contain the top-mask hide rule for host palette and gated Ad Astra engine'
   );
 });

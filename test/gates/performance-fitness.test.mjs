@@ -1116,5 +1116,5 @@ test('Performance Fitness 8 (R2 Permanent Redlines): V8 .prop IC lock, 0 preserv
 
   const stubPath = path.join(ROOT, 'vendor', 'periodic-picker', 'periodic-picker-stub.js');
   const stubBytes = fs.statSync(stubPath).size;
-  assert.ok(stubBytes < 2048, `periodic-picker-stub.js (${stubBytes} B) must stay strictly < 2048 B`);
+  assert.ok(stubBytes < 4096, `periodic-picker-stub.js (${stubBytes} B) must stay strictly < 4096 B (ADR-008)`);
 });

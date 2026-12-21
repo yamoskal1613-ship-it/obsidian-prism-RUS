@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import omniClientApi from '../vendor/omni-viewer/omni-client.js';
 
 import {
   WORKBENCH_I18N,
@@ -292,6 +293,11 @@ class MockElement {
     if (sel.startsWith('.')) {
       const cls = sel.slice(1);
       return this.className.split(/\s+/).includes(cls);
+    }
+    const attrM = sel.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+    if (attrM) {
+      const val = this.getAttribute(attrM[1]);
+      return attrM[2] !== undefined ? val === attrM[2] : val !== null;
     }
     return this.tagName === sel.toUpperCase();
   }
@@ -627,7 +633,12 @@ test('detectWorkbenchKind covers all media, vector, sandbox, table, font & fallb
   assert.equal(detectWorkbenchKind('/blob/raw-5', 'application/pdf'), 'pdf');
   assert.equal(detectWorkbenchKind('/blob/raw-6', 'application/x-ndjson'), 'table');
   assert.equal(detectWorkbenchKind('/blob/raw-7', 'font/otf'), 'font');
-  assert.equal(detectWorkbenchKind('/notes/README.md', 'text/markdown'), 'text');
+  assert.equal(detectWorkbenchKind('/notes/README.md', 'text/markdown'), 'markdown');
+  assert.equal(detectWorkbenchKind('/notes/guide.mdx'), 'markdown');
+  assert.equal(detectWorkbenchKind('/cfg/settings.json'), 'data');
+  assert.equal(detectWorkbenchKind('/cfg/tsconfig.jsonc'), 'data');
+  assert.equal(detectWorkbenchKind('/cfg/workflow.yaml'), 'data');
+  assert.equal(detectWorkbenchKind('/notes/plain.txt', 'text/plain'), 'text');
   assert.equal(detectWorkbenchKind('', ''), 'text');
 });
 
@@ -732,7 +743,7 @@ test('Engine 1 (Video & Audio): frame stepping, A-B loop, PNG frame capture, mar
   });
   await videoEnv.settle();
 
-  assert.equal(videoEnv.badgeEl.textContent, 'VIDEO');
+  assert.equal(videoEnv.badgeEl.textContent, '');
   const videoEl = videoEnv.stageEl.querySelector('video');
   assert.ok(videoEl, 'video element should be mounted');
   assert.match(videoEl.src, /\/stream\?token=tok1&path=%2Fmedia%2Fdemo\.mp4/);
@@ -799,7 +810,7 @@ test('Engine 1 (Video & Audio): frame stepping, A-B loop, PNG frame capture, mar
   await audioEnv.settle();
   audioEnv.flushRaf(1);
 
-  assert.equal(audioEnv.badgeEl.textContent, 'AUDIO');
+  assert.equal(audioEnv.badgeEl.textContent, '');
   const audioEl = audioEnv.stageEl.querySelector('audio');
   const waveCanvas = audioEnv.stageEl.querySelector('.wb-wave-canvas');
   assert.ok(audioEl && waveCanvas, 'audio element and waveform canvas must mount');
@@ -881,13 +892,14 @@ test('Engine 2 & 5 (SVG & Mermaid Vector Lens): XSS sanitization, wheel zoom, dr
   viewport.dispatchEvent('pointerup', { clientX: 160, clientY: 135, pointerId: 1 });
   assert.notEqual(layer.style.transform, afterWheelTransform, 'pointer drag should pan layer');
 
-  // Backdrop switch & 2x PNG export
-  const toolBtns = env.toolsEl.querySelectorAll('button');
-  const darkBgBtn = toolBtns.find((b) => b.getAttribute('data-bg-id') === 'dark');
-  darkBgBtn.click();
+  // Backdrop switch (via bottom HUD) & 2x PNG export (via topbar Copy/Export dropdown)
+  const hudDots = env.stageEl.querySelectorAll('.wb-hud-dot');
+  const darkBgDot = hudDots.find((d) => d.getAttribute('data-hud-bg') === 'dark');
+  darkBgDot.click();
   assert.equal(viewport.getAttribute('data-backdrop'), 'dark');
 
-  const png2xBtn = toolBtns.find((b) => b.textContent === '2x PNG');
+  const dropItems = env.toolsEl.querySelectorAll('.wb-drop-item');
+  const png2xBtn = dropItems.find((b) => b.textContent.includes('2x PNG'));
   png2xBtn.click();
   await env.settle();
   assert.equal(env.downloads.length, 1);
@@ -1115,12 +1127,13 @@ test('Bitmap Image pan-zoom, JSONL grid mounting & 5-locale + host theme-change 
   await imgEnv.settle();
   imgEnv.flushRaf(2);
 
-  assert.equal(imgEnv.badgeEl.textContent, 'IMAGE');
+  assert.equal(imgEnv.badgeEl.textContent, '');
   assert.match(imgEnv.pillsEl.textContent, /1024×512/);
-  const btns = imgEnv.toolsEl.querySelectorAll('button');
-  assert.ok(btns.some((b) => b.textContent === '棋盘格'), 'Legacy yue locale must migrate smoothly to zh-CN label');
-  btns.find((b) => b.textContent === '1:1').click();
-  assert.match(imgEnv.toolsEl.textContent, /100%/);
+  const hudEl = imgEnv.stageEl.querySelector('.wb-float-hud');
+  const hudBtns = hudEl.querySelectorAll('button');
+  assert.ok(hudBtns.some((b) => b.title === '浅棋盘格'), 'Legacy yue locale must migrate smoothly to zh-CN label');
+  hudBtns.find((b) => b.textContent === '1:1').click();
+  assert.match(hudEl.textContent, /100%/);
 
   // Host theme-change compatibility message
   imgEnv.win.postMessageToSelf({
@@ -1142,7 +1155,7 @@ test('Bitmap Image pan-zoom, JSONL grid mounting & 5-locale + host theme-change 
     rawContent: '{"id":1,"msg":"init"}\n{"id":2,"msg":"ready"}\n',
   });
   await imgEnv.settle();
-  assert.equal(imgEnv.badgeEl.textContent, 'TABLE');
+  assert.equal(imgEnv.badgeEl.textContent, '');
   assert.match(imgEnv.stageEl.textContent, /ready/);
   assert.ok(
     imgEnv.toolsEl.querySelectorAll('button').some((b) => b.textContent === '純文字'),
@@ -1321,7 +1334,9 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   const svg1 = '<svg viewBox="0 0 280 90"><rect width="280" height="90"/></svg>';
   const svg2 = '<svg viewBox="0 0 640 360"><circle cx="50" cy="50" r="40"/></svg>';
   const tabHtml = renderWorkbenchHtml({ kind: 'mermaid', name: 'Sequence Flow' });
-  assert.match(tabHtml, /<title>Sequence Flow · Prism Omni<\/title>/);
+  assert.match(tabHtml, /<title>Sequence Flow<\/title>/);
+  assert.equal(tabHtml.includes('wb-kind-badge'), false, 'Topbar must not render #wb-kind-badge');
+  assert.equal(tabHtml.includes('Prism Omni'), false, 'Title must not include Prism Omni suffix');
   assert.equal(/Antigravity/i.test(tabHtml), false, 'Workbench HTML must never include host title keyword Antigravity');
 
   const tabEnv = bootRenderedWorkbenchInVm(tabHtml, {
@@ -1330,8 +1345,9 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   });
   await tabEnv.settle();
   tabEnv.flushRaf(2);
-  assert.equal(tabEnv.doc.title, 'Sequence Flow · Prism Omni');
+  assert.equal(tabEnv.doc.title, 'Sequence Flow');
   assert.match(tabEnv.pillsEl.textContent, /280×90/);
+  assert.equal(tabEnv.pillsEl.textContent.includes('viewBox'), false, 'SVG pills must omit viewBox');
   assert.equal(tabEnv.parentMessages.length, 0, 'top-level Browser Tab must not postMessage to itself');
 
   // Dynamic #raw=... hashchange updates Mermaid canvas in-place without full reload
@@ -1339,14 +1355,14 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   tabEnv.win.dispatchWindowEvent('hashchange');
   await tabEnv.settle();
   tabEnv.flushRaf(2);
-  assert.equal(tabEnv.doc.title, 'Updated Flow · Prism Omni');
+  assert.equal(tabEnv.doc.title, 'Updated Flow');
   assert.match(tabEnv.pillsEl.textContent, /640×360/);
 
   // 7. style.css preserves transparent browser-hole cutout for host native wcvBrowser
   const styleCss = fs.readFileSync(path.resolve(__dirname, '../style.css'), 'utf8');
   assert.match(styleCss, /body:not\(\[data-has-browser-hole="true"\]\)/);
   assert.match(styleCss, /\.agy-shell[\s\S]{0,120}:not\(\[data-has-browser-hole="true"\]\)/);
-  assert.match(styleCss, /\.browser-hole-ancestor\[data-has-browser-hole="true"\][\s\S]{0,360}background-color:transparent\s*!important/);
+  assert.match(styleCss, /\.browser-hole-ancestor\[data-has-browser-hole="true"\][\s\S]{0,360}background-color:(?:transparent|#0000)\s*!important/);
 });
 
 test('Compliance & copy hygiene: zero machine path leaks, zero secret patterns, zero hyperbolic copy', () => {
@@ -1450,9 +1466,8 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
   for (const forbidden of ['allow-same-origin', 'allow-top-navigation', 'allow-popups', 'allow-forms', 'allow-modals']) {
     assert.equal(htmlFrame.getAttribute('sandbox').includes(forbidden), false, `HTML sandbox must never contain ${forbidden}`);
   }
-  const htmlBadge = htmlEnv.toolsEl.querySelector('.wb-sandbox-badge');
-  assert.ok(htmlBadge, 'HTML toolbar must show sandbox isolation badge');
-  assert.equal(htmlBadge.textContent, 'Sandbox Isolated');
+  assert.equal(htmlEnv.toolsEl.querySelector('.wb-sandbox-badge'), null, 'Redundant sandbox isolation badge must be removed');
+  assert.ok(htmlEnv.toolsEl.querySelector('[data-testid="wb-annotate-btn"]'), 'HTML canvas toolbar must expose annotate button');
 
   // 2. HTML srcdoc mode injects connect-src 'none'; form-action 'none' CSP meta while keeping raw source unmodified
   const rawHtml = '<!doctype html><html><body><div id="a">hi</div><script>window.x=1;</script></body></html>';
@@ -1536,30 +1551,31 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
   const svgViewport = svgEnv.stageEl.querySelector('.wb-panzoom-viewport');
   const svgLayer = svgEnv.stageEl.querySelector('.wb-panzoom-layer');
   assert.ok(svgViewport && svgLayer);
-  assert.equal(svgViewport.getAttribute('data-backdrop'), 'checker');
+  assert.equal(svgViewport.getAttribute('data-backdrop'), 'checker-light');
   assert.ok(!/<script|onload|foreignObject/i.test(svgLayer.innerHTML), 'SVG DOM must strip script/onload/foreignObject');
   assert.ok(svgLayer.innerHTML.includes('<rect'), 'Safe SVG geometry must remain');
-  const svgBadge = svgEnv.toolsEl.querySelector('.wb-sandbox-badge');
-  assert.ok(svgBadge);
-  assert.equal(svgBadge.textContent, '沙盒隔离');
+  assert.equal(svgEnv.toolsEl.querySelector('.wb-sandbox-badge'), null, 'SVG toolbar must not render sandbox badge');
+  assert.equal(svgEnv.toolsEl.querySelectorAll('[data-bg-id]').length, 0, 'SVG topbar must have 0 backdrop buttons (HUD only)');
 
-  const svgBtns = svgEnv.toolsEl.querySelectorAll('button');
-  for (const bgId of ['checker-light', 'checker-dark', 'dark', 'light', 'checker']) {
-    const btn = svgBtns.find((b) => b.getAttribute('data-bg-id') === bgId);
-    assert.ok(btn, `SVG toolbar must include backdrop button data-bg-id="${bgId}"`);
-    btn.click();
+  const svgHud = svgEnv.stageEl.querySelector('.wb-float-hud');
+  const svgHudBtns = svgHud.querySelectorAll('button');
+  assert.equal(svgHud.querySelectorAll('.wb-hud-dot').length, 4, 'SVG HUD must have exactly 4 distinct backdrop dots');
+  for (const bgId of ['checker-light', 'checker-dark', 'light', 'dark']) {
+    const dot = svgHudBtns.find((b) => b.getAttribute('data-hud-bg') === bgId);
+    assert.ok(dot, `SVG HUD must include backdrop dot data-hud-bg="${bgId}"`);
+    dot.click();
     assert.equal(svgViewport.getAttribute('data-backdrop'), bgId);
   }
 
   const tfBeforeZoom = svgLayer.style.transform;
-  svgBtns.find((b) => b.textContent === '+').click();
+  svgHudBtns.find((b) => b.textContent === '+').click();
   assert.notEqual(svgLayer.style.transform, tfBeforeZoom, '+ zoom button must update transform');
   const tfAfterZoomIn = svgLayer.style.transform;
-  svgBtns.find((b) => b.textContent === '−').click();
+  svgHudBtns.find((b) => b.textContent === '−').click();
   assert.notEqual(svgLayer.style.transform, tfAfterZoomIn, '− zoom button must update transform');
-  svgBtns.find((b) => b.textContent === '1:1').click();
-  assert.match(svgEnv.toolsEl.textContent, /100%/);
-  svgBtns.find((b) => b.textContent === '适应窗口').click();
+  svgHudBtns.find((b) => b.textContent === '1:1').click();
+  assert.match(svgHud.textContent, /100%/);
+  svgHudBtns.find((b) => b.textContent === '适应窗口').click();
 
   // Visible-state reload message refreshes once; hidden-state skips refresh
   const callsBeforeReload = svgMetaCalls;
@@ -1572,25 +1588,31 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
   await svgEnv.settle();
   assert.equal(svgMetaCalls, callsBeforeReload + 1, 'Visible document must reload on parent reload message');
 
-  // 5. Full 9 locales coverage (zero yue column) & strict 0 CJK in non-CJK locales (en/ko/ru/fr/de/tr)
+  // 5. Full 11 locales coverage (zero yue column) & strict 0 CJK in non-CJK locales (en/ko/es/fr/de/tr/vi/pt-BR)
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  const localeCols = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr'];
+  const localeCols = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const [key, row] of Object.entries(WORKBENCH_I18N)) {
-    assert.equal(row.length, localeCols.length, `WORKBENCH_I18N.${key} must provide all 9 locale columns`);
+    assert.equal(row.length, localeCols.length, `WORKBENCH_I18N.${key} must provide all 11 locale columns`);
     for (let i = 0; i < localeCols.length; i++) {
       assert.ok(typeof row[i] === 'string' && row[i].length > 0, `WORKBENCH_I18N.${key}[${localeCols[i]}] must be non-empty`);
-      if (['en', 'ko', 'ru', 'fr', 'de', 'tr'].includes(localeCols[i])) {
+      if (['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(localeCols[i])) {
         assert.equal(cjkRe.test(row[i]), false, `WORKBENCH_I18N.${key}[${localeCols[i]}] must contain 0 CJK chars: ${row[i]}`);
       }
     }
   }
 
-  for (const [lang, expectedBadge, expectedLightChecker] of [
-    ['ko', '샌드박스 격리', '밝은 체커'],
-    ['ru', 'Изолировано в песочнице', 'Светлая шахматка'],
-    ['fr', 'Isolé en sandbox', 'Damier clair'],
-    ['de', 'Sandbox-isoliert', 'Helles Raster'],
-    ['tr', 'Yalıtılmış sandbox', 'Açık dama'],
+  for (const [lang, expectedCanvas, expectedLightChecker] of [
+    ['zh-CN', '画布', '浅棋盘格'],
+    ['zh-TW', '畫布', '淺棋盤格'],
+    ['en', 'Canvas', 'Light Checker'],
+    ['ja', 'キャンバス', '明チェッカー'],
+    ['ko', '캔버스', '밝은 체커'],
+    ['ru', 'Холст', 'Светлая шахматка'],
+    ['fr', 'Canevas', 'Damier clair'],
+    ['de', 'Leinwand', 'Helles Raster'],
+    ['tr', 'Tuval', 'Açık dama'],
+    ['vi', 'Khung vẽ', 'Ca-rô sáng'],
+    ['pt-BR', 'Tela', 'Xadrez claro'],
   ]) {
     const p = renderWorkbenchHtml({
       kind: 'svg',
@@ -1600,10 +1622,624 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
     assert.ok(p.includes(`<html lang="${lang}"`), `renderWorkbenchHtml must emit lang="${lang}"`);
     const e = bootRenderedWorkbenchInVm(p);
     await e.settle();
-    assert.equal(e.toolsEl.querySelector('.wb-sandbox-badge')?.textContent, expectedBadge);
+    assert.ok(e.toolsEl.querySelectorAll('button').some((b) => b.textContent === expectedCanvas));
     assert.ok(
-      e.toolsEl.querySelectorAll('button').some((b) => b.textContent === expectedLightChecker),
-      `${lang} toolbar must render localized light checkerboard label`
+      e.stageEl.querySelector('.wb-float-hud')?.querySelectorAll('.wb-hud-dot').some((d) => d.title === expectedLightChecker),
+      `${lang} HUD must render localized light checkerboard tooltip`
     );
   }
+});
+
+test('Remote SSH window exempts 127.0.0.1 /meta, aux overlay mount & openFile interception while local HTML/SVG/MD stays active', async () => {
+  const { detectRemoteAuthority, isRemoteWindow, createOmniClient } = omniClientApi;
+
+  // 1. Signal matrix verification
+  assert.equal(detectRemoteAuthority({ __agPrismRemoteAuthority: 'ssh-remote+prod' }, {}), 'ssh-remote+prod');
+  assert.equal(isRemoteWindow({ __agPrismRemoteAuthority: 'ssh-remote+prod' }, {}), true);
+  assert.equal(
+    isRemoteWindow(
+      { location: { href: 'vscode-file://vscode-app/index.html?remoteAuthority=ssh-remote%2Bbox', search: '?remoteAuthority=ssh-remote%2Bbox' } },
+      {}
+    ),
+    true
+  );
+  assert.equal(
+    isRemoteWindow({ location: { href: 'vscode-remote://wsl+Ubuntu/workspace/a.md', search: '' } }, {}),
+    true
+  );
+  assert.equal(isRemoteWindow({}, { title: 'index.html - [SSH: build-server]' }), true);
+  assert.equal(isRemoteWindow({}, { title: 'app.svg - [Dev Container: node20]' }), true);
+  assert.equal(
+    isRemoteWindow({}, { documentElement: { getAttribute: (k) => (k === 'data-ag-prism-scope' ? 'ssh:prod' : null) }, title: 'Antigravity' }),
+    true
+  );
+  assert.equal(
+    isRemoteWindow(
+      { location: { href: 'http://127.0.0.1:43199/viewer', search: '', host: '127.0.0.1:43199' } },
+      { title: 'report.html - Antigravity', documentElement: { getAttribute: () => 'local' } }
+    ),
+    false
+  );
+
+  function createClientMockDom({ title = 'Antigravity', href = 'file:///workspace/app.html', scopeAttr = '', remoteAuthority = '' } = {}) {
+    class ClientElement extends MockElement {
+      constructor(tag, ownerDoc) {
+        super(tag, ownerDoc);
+        this.nodeType = 1;
+        this.childNodes = this.children;
+      }
+      get parentElement() {
+        return this.parentNode;
+      }
+      get isConnected() {
+        let cur = this;
+        while (cur) {
+          if (cur === this.ownerDocument?.documentElement) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      }
+      get firstElementChild() {
+        return this.children[0] || null;
+      }
+      get classList() {
+        const self = this;
+        return {
+          contains(cls) {
+            return String(self.className || '').split(/\s+/).filter(Boolean).includes(cls);
+          },
+          add(cls) {
+            const set = new Set(String(self.className || '').split(/\s+/).filter(Boolean));
+            set.add(cls);
+            self.className = Array.from(set).join(' ');
+          },
+        };
+      }
+      matchesSelector(sel) {
+        return this.matches(sel);
+      }
+      _matchesOne(part) {
+        if (this._isText) return false;
+        let rest = String(part || '').trim();
+        if (!rest || rest.includes('>') || rest.includes(' ')) return false;
+        const tagM = rest.match(/^[a-zA-Z0-9_-]+/);
+        if (tagM) {
+          if (this.tagName !== tagM[0].toUpperCase()) return false;
+          rest = rest.slice(tagM[0].length);
+        }
+        while (rest.length) {
+          if (rest[0] === '#') {
+            const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+            if (!m || this.id !== m[1]) return false;
+            rest = rest.slice(m[0].length);
+          } else if (rest[0] === '.') {
+            const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+            if (!m || !this.classList.contains(m[1])) return false;
+            rest = rest.slice(m[0].length);
+          } else if (rest[0] === '[') {
+            const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:(\*|\^)?="([^"]*)")?\]/);
+            if (!m) return false;
+            const val = this.getAttribute(m[1]);
+            if (val === null) return false;
+            if (m[3] !== undefined) {
+              if (m[2] === '*') { if (!val.includes(m[3])) return false; }
+              else if (m[2] === '^') { if (!val.startsWith(m[3])) return false; }
+              else if (val !== m[3]) return false;
+            }
+            rest = rest.slice(m[0].length);
+          } else {
+            return false;
+          }
+        }
+        return true;
+      }
+      matches(selector) {
+        return String(selector || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .some((part) => this._matchesOne(part));
+      }
+      closest(selector) {
+        let cur = this;
+        while (cur && cur.nodeType === 1) {
+          if (cur.matches?.(selector)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      }
+      getBoundingClientRect() {
+        return { left: 100, top: 40, width: 640, height: 480, right: 740, bottom: 520 };
+      }
+    }
+    const listeners = new Map();
+    const doc = {
+      title,
+      documentElement: null,
+      body: null,
+      createElement(tag) {
+        return new ClientElement(tag, doc);
+      },
+      createTextNode(txt) {
+        const t = new ClientElement('#text', doc);
+        t.nodeType = 3;
+        t._isText = true;
+        t._text = String(txt ?? '');
+        t.nodeValue = t._text;
+        return t;
+      },
+      getElementById(id) {
+        return doc.documentElement.querySelector(`#${id}`);
+      },
+      querySelector(sel) {
+        return doc.documentElement.querySelector(sel);
+      },
+      querySelectorAll(sel) {
+        return doc.documentElement.querySelectorAll(sel);
+      },
+      addEventListener(t, fn) {
+        if (!listeners.has(t)) listeners.set(t, new Set());
+        listeners.get(t).add(fn);
+      },
+      removeEventListener(t, fn) {
+        listeners.get(t)?.delete(fn);
+      },
+      dispatchCapture(t, ev) {
+        for (const fn of listeners.get(t) || []) fn(ev);
+      },
+    };
+    const htmlEl = new ClientElement('html', doc);
+    const bodyEl = new ClientElement('body', doc);
+    htmlEl.appendChild(bodyEl);
+    doc.documentElement = htmlEl;
+    doc.body = bodyEl;
+    if (scopeAttr) htmlEl.setAttribute('data-ag-prism-scope', scopeAttr);
+
+    const auxShell = doc.createElement('div');
+    auxShell.className = 'relative h-full w-full';
+    auxShell.setAttribute('data-omni-path', '/workspace/demo.html');
+    const previewLeaf = doc.createElement('div');
+    previewLeaf.setAttribute('data-testid', 'binary-file-no-preview');
+    previewLeaf.setAttribute('data-omni-aux-file', '/workspace/demo.html');
+    auxShell.appendChild(previewLeaf);
+    doc.body.appendChild(auxShell);
+
+    const autoLink = doc.createElement('span');
+    autoLink.className = 'ag-omni-autolink';
+    autoLink.setAttribute('data-omni-path', '/workspace/readme.md');
+    doc.body.appendChild(autoLink);
+
+    const fetchUrls = [];
+    const rpcCalls = [];
+
+    const u = new URL(href);
+    const win = {
+      document: doc,
+      __agPrismRemoteAuthority: remoteAuthority || undefined,
+      __agPrismOmniDisableAutoBoot: true,
+      location: { href: u.href, origin: u.origin, search: u.search, hash: u.hash, host: u.host, hostname: u.hostname },
+      fetch: async (url) => {
+        fetchUrls.push(String(url));
+        return { ok: true, status: 200, async json() { return { ok: true, size: 512 }; } };
+      },
+      __agPrismOmniBridge: {
+        async call(payload) {
+          rpcCalls.push(payload);
+          if (payload.action === 'getServerInfo') return { ok: true, baseUrl: 'http://127.0.0.1:43199', token: 'tok-1' };
+          return { ok: true, size: 512 };
+        },
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      requestAnimationFrame: (cb) => setTimeout(() => cb(16), 0),
+      cancelAnimationFrame: (id) => clearTimeout(id),
+    };
+    return { doc, win, autoLink, fetchUrls, rpcCalls };
+  }
+
+  // 2. Remote SSH client: 0 /meta fetches, 0 getServerInfo RPCs, 0 aux overlays, 0 openFile hijack
+  const remoteEnv = createClientMockDom({
+    title: 'demo.html - [SSH: prod-cluster]',
+    href: 'vscode-file://vscode-app/index.html?remoteAuthority=ssh-remote%2Bprod-cluster',
+    scopeAttr: 'ssh:prod-cluster',
+  });
+  const remoteClient = createOmniClient({ window: remoteEnv.win, document: remoteEnv.doc });
+  const remoteState = remoteClient.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-local' }
+  );
+  assert.equal(remoteState.isRemote, true);
+  assert.equal(remoteState.hasServerMeta, false);
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(remoteEnv.doc.body.querySelectorAll('[data-testid="ag-omni-aux-layer"]').length, 0);
+  assert.equal(remoteEnv.fetchUrls.filter((u) => u.includes('127.0.0.1') || u.includes('/meta')).length, 0);
+
+  let clickPrevented = false;
+  remoteEnv.doc.dispatchCapture('click', {
+    button: 0,
+    target: remoteEnv.autoLink,
+    preventDefault() { clickPrevented = true; },
+    stopPropagation() {},
+  });
+  assert.equal(clickPrevented, false, 'Remote autolink file click must pass through to host native opener');
+
+  const openedRemote = await remoteClient.openFile('/remote/app/demo.html');
+  assert.equal(openedRemote, false);
+  assert.equal(remoteClient._getOpenedTabs().length, 0);
+  assert.equal(remoteEnv.rpcCalls.some((c) => c.action === 'getServerInfo' || c.action === 'resolvePath'), false);
+  remoteClient.destroy();
+
+  // 3. Local client: aux layer still mounts normally & openFile builds local 127.0.0.1 /viewer
+  const localEnv = createClientMockDom({
+    title: 'demo.html - Antigravity',
+    href: 'file:///C:/workspace/demo.html',
+    scopeAttr: 'local',
+  });
+  const openedNativeUrls = [];
+  localEnv.win.__agPrismOmniBridge.openInBrowser = false;
+  const localClient = createOmniClient({ window: localEnv.win, document: localEnv.doc });
+  const localState = localClient.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-local' }
+  );
+  assert.equal(localState.isRemote, false);
+  assert.equal(localState.hasServerMeta, true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(localEnv.doc.body.querySelectorAll('[data-testid="ag-omni-aux-layer"]').length, 1);
+
+  localEnv.doc.body.__reactContainer$m = {
+    memoizedProps: { store: { getState: () => ({ sidePanelV2: { conversationPanes: {} } }), dispatch() {} } },
+  };
+  localEnv.win.open = (url) => { openedNativeUrls.push(url); return {}; };
+  await localClient.openFile('C:/workspace/demo.html');
+  assert.equal(localClient._getOpenedTabs().length, 1);
+  assert.equal(localClient._getOpenedTabs()[0].method, 'fileView');
+  assert.equal(localClient._getOpenedTabs()[0].url, 'file:///C:/workspace/demo.html');
+  localClient.destroy();
+});
+
+test('Aux HTML preview layer mounts in low-z #ag-prism-aux-portal (z-index:20) while context menu stays in #ag-prism-overlay-portal (z-index:9990) and destroy() removes both', async () => {
+  const { createOmniClient } = omniClientApi;
+
+  class PortalTestElement extends MockElement {
+    constructor(tag, ownerDoc) {
+      super(tag, ownerDoc);
+      this.nodeType = 1;
+      this.childNodes = this.children;
+    }
+    get parentElement() {
+      return this.parentNode;
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === this.ownerDocument?.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get classList() {
+      const self = this;
+      return {
+        contains(cls) {
+          return String(self.className || '').split(/\s+/).filter(Boolean).includes(cls);
+        },
+        add(cls) {
+          const set = new Set(String(self.className || '').split(/\s+/).filter(Boolean));
+          set.add(cls);
+          self.className = Array.from(set).join(' ');
+        },
+      };
+    }
+    matchesSelector(sel) {
+      return this.matches(sel);
+    }
+    _matchesOne(part) {
+      if (this._isText) return false;
+      let rest = String(part || '').trim();
+      if (!rest || rest.includes('>') || rest.includes(' ')) return false;
+      const tagM = rest.match(/^[a-zA-Z0-9_-]+/);
+      if (tagM) {
+        if (this.tagName !== tagM[0].toUpperCase()) return false;
+        rest = rest.slice(tagM[0].length);
+      }
+      while (rest.length) {
+        if (rest[0] === '#') {
+          const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+          if (!m || this.id !== m[1]) return false;
+          rest = rest.slice(m[0].length);
+        } else if (rest[0] === '.') {
+          const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+          if (!m || !this.classList.contains(m[1])) return false;
+          rest = rest.slice(m[0].length);
+        } else if (rest[0] === '[') {
+          const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:(\*|\^)?="([^"]*)")?\]/);
+          if (!m) return false;
+          const val = this.getAttribute(m[1]);
+          if (val === null) return false;
+          if (m[3] !== undefined) {
+            if (m[2] === '*') { if (!val.includes(m[3])) return false; }
+            else if (m[2] === '^') { if (!val.startsWith(m[3])) return false; }
+            else if (val !== m[3]) return false;
+          }
+          rest = rest.slice(m[0].length);
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+    matches(selector) {
+      return String(selector || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .some((part) => this._matchesOne(part));
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches?.(selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    hasAttribute(k) {
+      return this._attrs.has(k);
+    }
+    focus() {}
+    getBoundingClientRect() {
+      return { left: 100, top: 40, width: 640, height: 480, right: 740, bottom: 520 };
+    }
+  }
+
+  const listeners = new Map();
+  const doc = {
+    title: 'preview.html - Antigravity',
+    documentElement: null,
+    body: null,
+    createElement(tag) {
+      return new PortalTestElement(tag, doc);
+    },
+    createTextNode(txt) {
+      const t = new PortalTestElement('#text', doc);
+      t.nodeType = 3;
+      t._isText = true;
+      t._text = String(txt ?? '');
+      t.nodeValue = t._text;
+      return t;
+    },
+    getElementById(id) {
+      return doc.documentElement.querySelector(`#${id}`);
+    },
+    querySelector(sel) {
+      return doc.documentElement.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return doc.documentElement.querySelectorAll(sel);
+    },
+    addEventListener(t, fn) {
+      if (!listeners.has(t)) listeners.set(t, new Set());
+      listeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) {
+      listeners.get(t)?.delete(fn);
+    },
+    dispatch(t, ev) {
+      for (const fn of Array.from(listeners.get(t) || [])) fn(ev);
+    },
+  };
+
+  const htmlEl = new PortalTestElement('html', doc);
+  const bodyEl = new PortalTestElement('body', doc);
+  htmlEl.appendChild(bodyEl);
+  doc.documentElement = htmlEl;
+  doc.body = bodyEl;
+  htmlEl.setAttribute('data-ag-prism-scope', 'local');
+
+  const auxShell = doc.createElement('div');
+  auxShell.className = 'relative h-full w-full';
+  auxShell.setAttribute('data-omni-path', '/workspace/preview.html');
+  const previewLeaf = doc.createElement('div');
+  previewLeaf.setAttribute('data-testid', 'binary-file-no-preview');
+  previewLeaf.setAttribute('data-omni-aux-file', '/workspace/preview.html');
+  auxShell.appendChild(previewLeaf);
+  bodyEl.appendChild(auxShell);
+
+  const autoLink = doc.createElement('span');
+  autoLink.className = 'ag-omni-autolink';
+  autoLink.setAttribute('data-omni-url', 'https://example.com/docs');
+  bodyEl.appendChild(autoLink);
+
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    document: doc,
+    __agPrismOmniDisableAutoBoot: true,
+    location: {
+      href: 'file:///C:/workspace/preview.html',
+      origin: 'file://',
+      search: '',
+      hash: '',
+      host: '',
+      hostname: '',
+    },
+    fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true, size: 256 }; } }),
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(() => cb(16), 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+
+  const client = createOmniClient({ window: win, document: doc });
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-aux-portal' }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1) HTML preview .ag-omni-aux-layer mounts inside low-z #ag-prism-aux-portal, NOT #ag-prism-overlay-portal
+  const auxPortal = doc.getElementById('ag-prism-aux-portal');
+  assert.ok(auxPortal, '#ag-prism-aux-portal must be lazily created for aux preview layers');
+  assert.equal(auxPortal.parentElement, bodyEl, '#ag-prism-aux-portal must mount directly under document.body');
+  assert.equal(auxPortal.getAttribute('data-ag-owned'), '1');
+  assert.equal(auxPortal.getAttribute('data-ag-prism-omni-owned'), '1');
+  assert.equal(auxPortal.getAttribute('translate'), 'no');
+  assert.match(auxPortal.style.cssText, /z-index:20\b/);
+  assert.match(auxPortal.style.cssText, /pointer-events:none\b/);
+  assert.match(auxPortal.style.cssText, /contain:layout style\b/);
+
+  const auxLayer = auxPortal.querySelector('[data-testid="ag-omni-aux-layer"]');
+  assert.ok(auxLayer, '.ag-omni-aux-layer must mount inside #ag-prism-aux-portal');
+  assert.equal(auxLayer.parentElement, auxPortal);
+  assert.equal(doc.getElementById('ag-prism-overlay-portal'), null, 'aux preview alone must not create #ag-prism-overlay-portal');
+
+  // 2) Right-click context menu .ag-omni-menu still mounts inside high-z #ag-prism-overlay-portal (z-index:9990)
+  let menuPrevented = false;
+  doc.dispatch('contextmenu', {
+    target: autoLink,
+    clientX: 160,
+    clientY: 80,
+    preventDefault() { menuPrevented = true; },
+    stopPropagation() {},
+  });
+  assert.equal(menuPrevented, true);
+
+  const overlayPortal = doc.getElementById('ag-prism-overlay-portal');
+  assert.ok(overlayPortal, '#ag-prism-overlay-portal must be created for context menu');
+  assert.match(overlayPortal.style.cssText, /z-index:9990\b/);
+  const menu = overlayPortal.querySelector('[data-testid="ag-omni-context-menu"]');
+  assert.ok(menu && menu.parentElement === overlayPortal, '.ag-omni-menu must remain mounted inside #ag-prism-overlay-portal');
+  assert.equal(overlayPortal.querySelector('[data-testid="ag-omni-aux-layer"]'), null, '#ag-prism-overlay-portal must never contain .ag-omni-aux-layer');
+  assert.equal(auxPortal.querySelector('[data-testid="ag-omni-context-menu"]'), null, '#ag-prism-aux-portal must never contain .ag-omni-menu');
+
+  // 3) Turning omniModule off (detachRuntime(false)) cleans empty #ag-prism-aux-portal
+  client.sync({ omniModule: 'off' });
+  assert.equal(doc.getElementById('ag-prism-aux-portal'), null, 'detachRuntime(false) must remove empty #ag-prism-aux-portal');
+
+  // 4) Re-enable both portals, then destroy() (detachRuntime(true)) removes both empty portals with 0 DOM residue
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-aux-portal' }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  doc.dispatch('contextmenu', {
+    target: autoLink,
+    clientX: 160,
+    clientY: 80,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.ok(doc.getElementById('ag-prism-aux-portal'));
+  assert.ok(doc.getElementById('ag-prism-overlay-portal'));
+
+  client.destroy();
+  assert.equal(doc.getElementById('ag-prism-aux-portal'), null, 'destroy() must remove empty #ag-prism-aux-portal');
+  assert.equal(doc.getElementById('ag-prism-overlay-portal'), null, 'destroy() must remove empty #ag-prism-overlay-portal');
+});
+
+test('Round 5: HTML white-box & split/source mutual exclusion, Console Errors badge, JSON/YAML tree-source & MD gutter CSS fixes, and all-kind contextmenu bridge', async () => {
+  const { WORKBENCH_CSS } = await import('../vendor/omni-viewer/workbench-styles.mjs');
+  assert.match(WORKBENCH_CSS, /\.wb-sandbox-preview-pane\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.match(WORKBENCH_CSS, /\.wb-data-wrap\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.match(WORKBENCH_CSS, /\.wb-md-src-gutter\s*\{[^}]*white-space:\s*pre;/);
+  assert.doesNotMatch(WORKBENCH_CSS, /\.wb-sandbox-frame-wrap\s*\{[^}]*background:\s*#FFFFFF/i);
+  assert.match(WORKBENCH_CSS, /--ag-floating-composer-inset/);
+
+  // 1. HTML preview/split/source mutual exclusion + annotate visibility + console error counter + floating composer inset sync
+  const htmlPage = renderWorkbenchHtml({
+    baseUrl: 'http://127.0.0.1:43199',
+    token: 'tok-r5-html',
+    path: '/site/app.html',
+    lang: 'zh-CN',
+  });
+  const htmlEnv = bootRenderedWorkbenchInVm(htmlPage, {
+    onFetch: async (url) => {
+      if (url.includes('/meta')) return { ok: true, async json() { return { ok: true, name: 'app.html', size: 512, mime: 'text/html', textSlice: '<div>ok</div>' }; } };
+      if (url.includes('/sandbox-init')) return { ok: true, async json() { return { ok: true, url: '/sandbox/sub/m1/app.html' }; } };
+      return null;
+    },
+  });
+  await htmlEnv.settle();
+
+  const pPane = htmlEnv.stageEl.querySelector('.wb-sandbox-preview-pane');
+  const sPane = htmlEnv.stageEl.querySelector('.wb-source-pane');
+  const annBtn = htmlEnv.toolsEl.querySelector('[data-testid="wb-annotate-btn"]');
+  const segBtns = htmlEnv.toolsEl.querySelectorAll('.wb-seg-btn');
+  assert.equal(pPane.hidden, false);
+  assert.equal(sPane.hidden, true);
+  assert.equal(annBtn.hidden, false);
+
+  segBtns.find((b) => b.textContent === '对照').click();
+  await htmlEnv.settle();
+  assert.equal(pPane.hidden, false);
+  assert.equal(sPane.hidden, false);
+  assert.equal(annBtn.hidden, false);
+
+  segBtns.find((b) => b.textContent === '源码').click();
+  await htmlEnv.settle();
+  assert.equal(pPane.hidden, true, 'HTML previewPane must hide in source mode');
+  assert.equal(sPane.hidden, false, 'HTML srcPane must show in source mode');
+  assert.equal(annBtn.hidden, true, 'Annotate icon must hide in source mode');
+
+  // Floating composer inset sync via ag-prism-workbench-sync
+  htmlEnv.win.postMessageToSelf({ type: 'ag-prism-workbench-sync', floatingComposerInset: 68 });
+  assert.equal(htmlEnv.htmlEl.style.getPropertyValue('--ag-floating-composer-inset'), '68px');
+
+  // 2. JSON/YAML single-row topbar inline search + tree/source mutual exclusion + hover-only copy icon
+  const jsonPage = renderWorkbenchHtml({
+    baseUrl: 'http://127.0.0.1:43199',
+    token: 'tok-r5-json',
+    path: '/cfg/demo.json',
+    lang: 'zh-CN',
+  });
+  const jsonEnv = bootRenderedWorkbenchInVm(jsonPage, {
+    onFetch: async (url) => {
+      if (url.includes('/meta')) return { ok: true, async json() { return { ok: true, name: 'demo.json', size: 120, mime: 'application/json', textSlice: '{"a":{"b":1}}' }; } };
+      return null;
+    },
+  });
+  await jsonEnv.settle();
+
+  const dataWrap = jsonEnv.stageEl.querySelector('.wb-data-wrap');
+  const dataSrc = jsonEnv.stageEl.querySelector('.wb-source-pane');
+  assert.ok(jsonEnv.toolsEl.querySelector('.wb-data-filter'), 'JSON filter input must live inside single-row topbar');
+  assert.equal(jsonEnv.stageEl.querySelector('.wb-data-bar'), null, 'Second-row .wb-data-bar must be removed');
+  assert.equal(dataWrap.hidden, false);
+  assert.equal(dataSrc.hidden, true);
+  jsonEnv.toolsEl.querySelectorAll('.wb-seg-btn').find((b) => b.textContent === '源码').click();
+  assert.equal(dataWrap.hidden, true, 'JSON treeWrap must hide in source mode');
+  assert.equal(dataSrc.hidden, false, 'JSON sourcePane must show in source mode');
+});
+
+
+test('Round 7: sandbox bridge and workbench page forward non-right pointerdown & Escape as ag-prism-workbench-dismiss', async () => {
+  const srvSrc = fs.readFileSync(path.resolve(__dirname, '../vendor/omni-viewer/omni-server.mjs'), 'utf8');
+  assert.ok(srvSrc.includes('e.button!==2') && srvSrc.includes('ag-prism-sandbox-dismiss'), 'omni-server sandbox bridge must dismiss on non-right pointerdown and Escape');
+
+  const wbPage = renderWorkbenchHtml({
+    baseUrl: 'http://127.0.0.1:43199',
+    token: 'tok-r7-dismiss',
+    path: '/cfg/demo.html',
+    lang: 'en',
+    kind: 'html',
+    rawContent: '<p>hi</p>',
+  });
+  const wbEnv = bootRenderedWorkbenchInVm(wbPage);
+  await wbEnv.settle();
+  wbEnv.parentMessages.length = 0;
+
+  wbEnv.win.dispatchWindowEvent('pointerdown', { button: 2 });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), false, 'Right-click down must NOT self-dismiss menu');
+
+  wbEnv.win.dispatchWindowEvent('pointerdown', { button: 0 });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), true, 'Left pointerdown inside workbench must dismiss menu');
+
+  wbEnv.parentMessages.length = 0;
+  wbEnv.win.dispatchWindowEvent('keydown', { key: 'Escape' });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), true, 'Escape inside workbench must dismiss menu');
 });

@@ -143,6 +143,28 @@ test('CONFIG_SCHEMA is the single source of truth for DEFAULT_CONFIG, VALIDATORS
   assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', true), true);
   assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', 'yes'), false);
   assert.equal(cdp.validateConfigEntry('unknownConfigKey', 'x'), false);
+  assert.equal(cdp.validateConfigEntry('themeId', 'classic'), true);
+  assert.equal(cdp.validateConfigEntry('themeId', 'dlc-cyber-01'), true);
+  assert.equal(cdp.validateConfigEntry('themeId', '-bad'), false);
+  assert.equal(cdp.validateConfigEntry('themeId', 'BadUpper'), false);
+  assert.equal(cdp.validateConfigEntry('themeId', 'a'.repeat(65)), false);
+  assert.equal(cdp.validateConfigEntry('borealisHomePreset', 'terracotta'), true);
+  assert.equal(cdp.validateConfigEntry('borealisHomePreset', 'unknown'), false);
+  assert.equal(cdp.validateConfigEntry('showDownloadableContent', true), true);
+  assert.equal(cdp.validateConfigEntry('hiddenDockTabs', ''), true);
+  assert.equal(cdp.validateConfigEntry('hiddenDockTabs', 'ai,wallpaper'), true);
+  assert.equal(cdp.validateConfigEntry('hiddenDockTabs', 'wallpaper,appearance'), false);
+  assert.equal(cdp.validateConfigEntry('hiddenDockTabs', 'wallpaper,'), false);
+  assert.equal(cdp.validateConfigEntry('prismDockPinned', false), true);
+  assert.equal(cdp.validateConfigEntry('inlineDiff', 'on'), true);
+  assert.equal(cdp.validateConfigEntry('inlineDiff', 'off'), true);
+  assert.equal(cdp.validateConfigEntry('inlineDiff', 'context-only'), false);
+  assert.equal(cdp.validateConfigEntry('strictInputFocus', 'on'), true);
+  assert.equal(cdp.validateConfigEntry('strictInputFocus', 'off'), true);
+  assert.equal(cdp.validateConfigEntry('strictInputFocus', 'auto'), false);
+  assert.equal(cdp.validateConfigEntry('batterySaver', 'off'), true);
+  assert.equal(cdp.validateConfigEntry('batterySaver', 'on'), true);
+  assert.equal(cdp.validateConfigEntry('batterySaver', 'auto'), false);
 
   // reconcileConfigAliases handles legacy aliases cleanly
   const reconciled = cdp.reconcileConfigAliases({
@@ -152,6 +174,9 @@ test('CONFIG_SCHEMA is the single source of truth for DEFAULT_CONFIG, VALIDATORS
     homeMode: 'classic',
     convRipple: true,
     sidebar: 'off',
+    showDownloadableContent: 'off',
+    prismDockPinned: 'on',
+    hiddenDockTabs: 'ai,wallpaper,ai',
   });
   assert.equal(reconciled.palette, 'warm');
   assert.equal(reconciled.language, 'zh-CN');
@@ -162,11 +187,16 @@ test('CONFIG_SCHEMA is the single source of truth for DEFAULT_CONFIG, VALIDATORS
   assert.equal(reconciled.convRipple, 'medium');
   assert.equal(reconciled.sidebarRestyle, false);
   assert.equal(reconciled.sidebar, 'off');
+  assert.equal(reconciled.showDownloadableContent, false);
+  assert.equal(reconciled.prismDockPinned, true);
+  assert.equal(reconciled.hiddenDockTabs, 'wallpaper,ai');
 
-  const strFalse = cdp.reconcileConfigAliases({ homeRipple: 'false', sidebarRestyle: 'FALSE', sidebar: 'FALSE' });
+  const strFalse = cdp.reconcileConfigAliases({ homeRipple: 'false', sidebarRestyle: 'FALSE', sidebar: 'FALSE', inlineDiff: false, strictInputFocus: false });
   assert.equal(strFalse.homeRipple, false);
   assert.equal(strFalse.sidebarRestyle, false);
   assert.equal(strFalse.sidebar, 'off');
+  assert.equal(strFalse.inlineDiff, 'off');
+  assert.equal(strFalse.strictInputFocus, 'off');
 
   const wbSpec = cdp.CHANNEL_REGISTRY.find((c) => c.id === 'workbenchEnhancer');
   assert.ok(wbSpec);
@@ -186,6 +216,7 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     'periodicPicker',
     'settings',
     'mascot',
+    'mascotBond',
     'suggester',
     'homeStudio',
     'telemetry',
@@ -193,6 +224,18 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     'workbenchEnhancer',
     'contextMenu',
     'projectPartitions',
+    'sidePanelVtabs',
+    'customAssets',
+    'prismDock',
+    'visualAccents',
+    'promptEnhancer',
+    'contextGuard',
+    'composerDrafts',
+    'hostPerf',
+    'codexFlow',
+    'sideStage',
+    'nativeSkin',
+    'themePack',
   ];
 
   const descriptors = cdp.getChannelDescriptors();
@@ -254,6 +297,7 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     sidebarStudio: 'off',
     hostLocalization: 'off',
     thoughtTranslate: 'off',
+    inlineDiff: 'off',
     periodicModelPicker: 'off',
     mascot: 'off',
     homeLayout: 'native',
@@ -264,6 +308,15 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     sidebarRestyle: false,
     motionLevel: 'off',
     contextMenu: false,
+    sidePanelVerticalTabs: 'off',
+    customCss: 'off',
+    promptEnhancer: 'off',
+    contextGuard: 'off',
+    composerDrafts: 'off',
+    hostPerf: 'off',
+    codexFlow: 'off',
+    sideStage: 'off',
+    nativeSkin: 'off',
   };
   assert.equal(cdp.findChannel('omni').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('sidebar').shouldEnable(gatedOffCfg), false);
@@ -271,12 +324,19 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
   assert.equal(cdp.findChannel('swarmI18n').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('projectPartitions').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('projectPartitions').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('visualAccents').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('visualAccents').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('thought').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('thought').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('inlineDiff').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('inlineDiff').build(gatedOffCfg), '');
+  assert.ok(cdp.findChannel('inlineDiff').configKeys.includes('inlineDiff'), 'inlineDiff channel must declare inlineDiff configKey');
   assert.equal(cdp.findChannel('periodicPicker').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('periodicPicker').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('mascot').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('mascot').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('mascotBond').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('mascotBond').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('homeStudio').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('homeStudio').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('telemetry').shouldEnable(gatedOffCfg), false);
@@ -287,13 +347,74 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
   assert.equal(cdp.findChannel('workbenchEnhancer').build(gatedOffCfg), '');
   assert.equal(cdp.findChannel('contextMenu').shouldEnable(gatedOffCfg), false);
   assert.equal(cdp.findChannel('contextMenu').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('sidePanelVtabs').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('sidePanelVtabs').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('customAssets').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('customAssets').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('promptEnhancer').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('promptEnhancer').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('contextGuard').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('contextGuard').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('composerDrafts').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('composerDrafts').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('hostPerf').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('hostPerf').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('codexFlow').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('codexFlow').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('sideStage').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('sideStage').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('nativeSkin').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('nativeSkin').build(gatedOffCfg), '');
+  assert.equal(cdp.findChannel('themePack').shouldEnable(gatedOffCfg), false);
+  assert.equal(cdp.findChannel('themePack').build(gatedOffCfg), '');
 
   const offReport = cdp.getChannelBudgetReport(gatedOffCfg, { noDiskCache: true });
   assert.equal(offReport.ok, true);
-  for (const id of ['omni', 'sidebar', 'swarmI18n', 'thought', 'periodicPicker', 'mascot', 'homeStudio', 'telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu', 'projectPartitions']) {
+  for (const id of ['omni', 'sidebar', 'swarmI18n', 'thought', 'inlineDiff', 'periodicPicker', 'mascot', 'mascotBond', 'homeStudio', 'telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu', 'projectPartitions', 'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf', 'codexFlow', 'sideStage', 'nativeSkin', 'themePack']) {
     const row = offReport.channels.find((c) => c.id === id);
     assert.equal(row.enabled, false);
     assert.equal(row.bytes, 0);
+  }
+
+  const newOnCfg = {
+    ...cdp.DEFAULT_CONFIG,
+    mascot: 'crab',
+    sidePanelVerticalTabs: 'on',
+    customCss: 'on',
+    promptEnhancer: 'on',
+    contextGuard: 'on',
+    composerDrafts: 'on',
+    hostPerf: 'on',
+    codexFlow: 'on',
+    sideStage: 'on',
+    nativeSkin: 'on',
+    themeId: 'borealis',
+  };
+  const newOnReport = cdp.getChannelBudgetReport(newOnCfg, { noDiskCache: true });
+  for (const id of ['sidePanelVtabs', 'customAssets', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf', 'codexFlow', 'sideStage', 'nativeSkin', 'themePack']) {
+    const row = newOnReport.channels.find((c) => c.id === id);
+    assert.equal(row.enabled, true, `${id} should be enabled`);
+    let bytes = row.bytes;
+    if (id === 'themePack' && bytes === 0) {
+      const cssText = ':root{--ag-sample-theme:1;}';
+      const cssDigest = require('node:crypto').createHash('sha256').update(cssText, 'utf8').digest('hex');
+      bytes = Buffer.byteLength(cdp.buildThemePackChannel(
+        { ...newOnCfg, themeId: 'sample-ext' },
+        { noDiskCache: true, externalTheme: { id: 'sample-ext', cssText, manifest: { id: 'sample-ext', kind: 'theme', entry: 'theme.css', integrity: { algorithm: 'sha256', files: { 'theme.css': cssDigest } } } } }
+      ), 'utf8');
+    }
+    assert.ok(bytes > 0 && bytes <= row.budgetBytes, `${id} bytes ${bytes} must fit budget ${row.budgetBytes}`);
+  }
+  for (const id of ['mascot', 'mascotBond']) {
+    const borRow = newOnReport.channels.find((c) => c.id === id);
+    assert.equal(borRow.enabled, false, `${id} must be disabled under borealis (supportsMascot: false)`);
+    assert.equal(borRow.bytes, 0, `${id} must compile to 0 B under borealis`);
+  }
+  const classicMascotReport = cdp.getChannelBudgetReport({ ...newOnCfg, themeId: 'classic' }, { noDiskCache: true });
+  for (const id of ['mascot', 'mascotBond']) {
+    const row = classicMascotReport.channels.find((c) => c.id === id);
+    assert.equal(row.enabled, true, `${id} should be enabled under classic theme`);
+    assert.ok(row.bytes > 0 && row.bytes <= row.budgetBytes, `${id} bytes ${row.bytes} must fit budget ${row.budgetBytes}`);
   }
 });
 
@@ -353,9 +474,15 @@ test('Bundle source hash and channel cache automatically invalidate on 1-byte ed
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(path.join(ROOT, part), dst);
     }
-    const omniRel = path.join('vendor', 'omni-viewer', 'omni-client.js');
-    fs.mkdirSync(path.dirname(path.join(tmpDir, omniRel)), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, omniRel), path.join(tmpDir, omniRel));
+    for (const omniRel of [
+      path.join('vendor', 'omni-viewer', 'omni-url-path.js'),
+      path.join('vendor', 'omni-viewer', 'omni-aux-overlay.js'),
+      path.join('vendor', 'omni-viewer', 'omni-client.js'),
+    ]) {
+      const dst = path.join(tmpDir, omniRel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, omniRel), dst);
+    }
 
     const loadIso = () => {
       for (const k of Object.keys(require.cache)) {
@@ -395,16 +522,22 @@ test('Bundle source hash and channel cache automatically invalidate on 1-byte ed
   }
 });
 
-test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zombie exports, install-plugin decouples patch-asar, and teardown cleans all 16 audited globals safely', () => {
+test('Phase 4D: schema.cjs, settings-panel bridge, cdp.js zombie pruning, install-plugin decouples patch-asar, and teardown cleans all audited globals safely', () => {
   const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
   const processProbe = require(path.join(ROOT, 'src', 'platform', 'process-probe.cjs'));
 
-  // 1) settings-panel.js language & mascot enums/defaults aligned with src/config/schema.cjs
-  assert.deepEqual([...settingsPanel.PRISM_SETTINGS_SCHEMA.language.allowed], [...cdp.CONFIG_SCHEMA.language.values]);
-  assert.equal(settingsPanel.PRISM_SETTINGS_SCHEMA.language.default, cdp.CONFIG_SCHEMA.language.default);
-  assert.equal(settingsPanel.getDefaultSettingsPatch().language, 'auto');
-  assert.ok(settingsPanel.PRISM_SETTINGS_SCHEMA.mascot.allowed.includes('minis'), 'mascot enum must include minis');
-  assert.equal(settingsPanel.PRISM_SETTINGS_SCHEMA.mascot.default, cdp.CONFIG_SCHEMA.mascot.default);
+  // 1) schema.cjs language & mascot enums/defaults + settings-panel.js bridge anchors
+  assert.ok(cdp.CONFIG_SCHEMA.language.values.includes('tr'));
+  assert.equal(cdp.CONFIG_SCHEMA.language.default, 'auto');
+  assert.equal(cdp.DEFAULT_CONFIG.language, 'auto');
+  assert.ok(cdp.CONFIG_SCHEMA.mascot.values.includes('minis'), 'mascot enum must include minis');
+  assert.equal(cdp.CONFIG_SCHEMA.mascot.default, 'crab');
+  assert.equal(settingsPanel.SETTINGS_SEC_ID, 'ag-cs-settings-sec');
+  const exp = settingsPanel.buildSanitizedConfigExport({ language: 'zh-CN', apiKey: 'secret-123' }, null, cdp.PLUGIN_VERSION);
+  assert.equal(exp.schema, 'obsidian-prism-config-v1');
+  assert.equal(exp.version, cdp.PLUGIN_VERSION);
+  assert.equal(exp.settings.language, 'zh-CN');
+  assert.equal(Object.prototype.hasOwnProperty.call(exp.settings, 'apiKey'), false);
 
   // 2) PRISM_STORAGE_KEYS + dynamic prefix sweep
   for (const k of [
@@ -490,8 +623,6 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
     '__agPrismSidebarLastStartFallback',
     '__agPrismSidebarLastSendFallback',
     '__agPulseExternalBridge',
-    '__agPulseRuntimeBridge',
-    '__agPulseRuntimeOwner',
     '__agPrismMetricsBridge',
     '__agPrismSvgUtil',
     '__agPrismRipple',
@@ -501,14 +632,20 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
     '__agPrismOmniDisableAutoBoot',
     '__agPrismResolveInlineDiff',
   ];
-  const remWin = { document: remDoc };
+  const remWin = {
+    document: remDoc,
+    __agPulseRuntimeBridge: { dispose() { bridgeDisposed = true; } },
+    __agPulseRuntimeOwner: 'antigravity-pulse',
+  };
   for (const k of auditedGlobals) {
-    remWin[k] = k === '__agPulseRuntimeBridge' ? { dispose() { bridgeDisposed = true; } } : 'active';
+    remWin[k] = 'active';
   }
   remWin.window = remWin;
   remWin.globalThis = remWin;
   vm.runInNewContext(cdp.REMOVE_EXPRESSION, remWin);
-  assert.equal(bridgeDisposed, true, 'REMOVE_EXPRESSION must dispose __agPulseRuntimeBridge when no external Pulse owns it');
+  assert.equal(bridgeDisposed, false, 'REMOVE_EXPRESSION must NEVER dispose external __agPulseRuntimeBridge');
+  assert.ok(remWin.__agPulseRuntimeBridge, 'REMOVE_EXPRESSION must preserve external __agPulseRuntimeBridge');
+  assert.equal(remWin.__agPulseRuntimeOwner, 'antigravity-pulse', 'REMOVE_EXPRESSION must preserve external __agPulseRuntimeOwner');
   for (const k of auditedGlobals) {
     assert.equal(remWin[k], undefined, `REMOVE_EXPRESSION must clean ${k}`);
   }
@@ -516,10 +653,10 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
   assert.equal(rootAttrs.get('data-theme'), 'dark', 'REMOVE_EXPRESSION must NEVER delete host documentElement[data-theme]');
 });
 
-test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 56 keys in src/config/schema.cjs', () => {
+test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 93 keys in src/config/schema.cjs', () => {
   const schema = cdp.CONFIG_SCHEMA;
   const allSchemaKeys = Object.keys(schema).sort();
-  assert.equal(allSchemaKeys.length, 56, 'CONFIG_SCHEMA expected 56 keys');
+  assert.equal(allSchemaKeys.length, 93, 'CONFIG_SCHEMA expected 93 keys');
 
   const canonicalLangs = [...schema.language.values];
   const autoOnOff = ['auto', 'on', 'off'];
@@ -533,7 +670,7 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
   };
 
   const verifyNativeSchema = (label, src, patterns) => {
-    // 1) All 54 schema keys must be explicitly present in native source
+    // 1) All 61 schema keys must be explicitly present in native source
     for (const k of allSchemaKeys) {
       assert.ok(src.includes(`"${k}"`), `${label} missing explicit schema key "${k}"`);
     }
@@ -561,19 +698,22 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
       validators[k] = 'boolean';
     }
     for (const k of parseStringArray(src, patterns.strKeys, `${label} strKeys`)) {
-      defaults[k] = '';
+      defaults[k] = k === 'themeId' ? 'classic' : '';
       validators[k] = 'string';
     }
+    assert.match(src, patterns.themeIdDefault, `${label} must set default themeId = "classic"`);
     assert.match(src, patterns.pollDefault, `${label} must set default pollIntervalMs = 2500`);
+    assert.match(src, patterns.configVersionDefault, `${label} must set default configVersion = 1`);
     defaults.pollIntervalMs = 2500;
+    defaults.configVersion = 1;
 
-    // Bidirectional 1:1 parity for all 52 non-optional keys & defaults and all 51 validators
+    // Bidirectional 1:1 parity for all non-optional keys & defaults and validators
     assert.deepEqual(Object.keys(defaults).sort(), Object.keys(cdp.DEFAULT_CONFIG).sort(), `${label} default keys must match DEFAULT_CONFIG 1:1`);
     assert.deepEqual(defaults, cdp.DEFAULT_CONFIG, `${label} default values must match DEFAULT_CONFIG 100%`);
     assert.deepEqual(Object.keys(validators).sort(), Object.keys(cdp.VALIDATORS).sort(), `${label} validator keys must match VALIDATORS 1:1`);
     assert.deepEqual(validators, cdp.VALIDATORS, `${label} validator rules must match VALIDATORS 100%`);
 
-    // Controlled non-validator keys (pollIntervalMs 500..60000 + 2 optional strictBoolean keys)
+    // Controlled non-validator keys (pollIntervalMs 500..60000 + 2 optional strictBoolean keys + themeId/hiddenDockTabs custom validators)
     for (const token of patterns.controlledTokens) {
       assert.ok(src.includes(token), `${label} missing controlled schema contract token: ${token}`);
     }
@@ -597,7 +737,9 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
     boolTrue: /BoolSchemaDefaultTrueKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
     boolFalse: /BoolSchemaDefaultFalseKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
     strKeys: /StringSchemaKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
+    themeIdDefault: /d\["themeId"\]\s*=\s*"classic";/,
     pollDefault: /d\["pollIntervalMs"\]\s*=\s*2500L;/,
+    configVersionDefault: /d\["configVersion"\]\s*=\s*1L;/,
     strictOn: /StrictOnBoolKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
     notOff: /NotOffBoolKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
     boolToOnOff: /BoolToOnOffKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
@@ -606,6 +748,14 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
       'key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch"',
       'NormalizeMascotConfigValue',
       'SanitizeCustomFont',
+      'IsValidThemeId',
+      'NormalizeHiddenDockTabs',
+      'TryNormalizeFeaturesValue',
+      '"features"',
+      '"dockWidthPx"',
+      '380',
+      '560',
+      'd["themeId"] = "classic";',
       '"cantonese"',
       '"eco"',
     ],
@@ -618,7 +768,9 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
     boolTrue: /boolSchemaDefaultTrueKeys\s*=\s*\[([^\]]+)\]/,
     boolFalse: /boolSchemaDefaultFalseKeys\s*=\s*\[([^\]]+)\]/,
     strKeys: /stringSchemaKeys\s*=\s*\[([^\]]+)\]/,
+    themeIdDefault: /d\["themeId"\]\s*=\s*\.string\("classic"\)/,
     pollDefault: /d\["pollIntervalMs"\]\s*=\s*\.int\(2500\)/,
+    configVersionDefault: /d\["configVersion"\]\s*=\s*\.int\(1\)/,
     strictOn: /strictOnBoolKeys\s*=\s*\[([^\]]+)\]/,
     notOff: /notOffBoolKeys\s*=\s*\[([^\]]+)\]/,
     boolToOnOff: /for k in \[([^\]]+)\] \{\s*\n\s*if let v = out\[k\], case \.bool/,
@@ -627,6 +779,14 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
       'key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch"',
       'normalizeMascotConfigValue',
       'sanitizeCustomFont',
+      'isValidThemeId',
+      'normalizeHiddenDockTabs',
+      'validateFeaturesConfig',
+      '"features"',
+      '"dockWidthPx"',
+      '380',
+      '560',
+      'd["themeId"] = .string("classic")',
       '"cantonese"',
       '"eco"',
     ],
@@ -658,75 +818,267 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
   );
 });
 
-test('settings-panel PRISM_SETTINGS_SCHEMA stays 100% in sync with all 47 user-facing keys in CONFIG_SCHEMA', () => {
-  const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
+test('CONFIG_SCHEMA exclusion metadata stays 100% consistent and Ch9 + Prism Dock replace legacy settings-panel schema', () => {
   const cfgSchema = cdp.CONFIG_SCHEMA;
-  const panelSchema = settingsPanel.PRISM_SETTINGS_SCHEMA;
 
   const INTERNAL_ALIASES = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
-  const DAEMON_ONLY_KEYS = new Set(['pollIntervalMs', 'autoPromptCdpRelaunch', 'autoRelaunchOnBareLaunch']);
+  const DAEMON_ONLY_KEYS = new Set(['pollIntervalMs', 'configVersion', 'autoPromptCdpRelaunch', 'autoRelaunchOnBareLaunch', 'compatSeeded']);
+  const RUNTIME_TOGGLE_KEYS = new Set(['themeOverride', 'themeId', 'showDownloadableContent', 'hiddenDockTabs', 'prismDockPinned']);
+  const DOCK_ONLY_KEYS = new Set([
+    'userBubbleStyle', 'permissionIconTone', 'uiFontSize',
+    'sidePanelVerticalTabs', 'customCss', 'uiFont', 'uiFontCustom',
+    'terminalFont', 'terminalFontCustom', 'promptEnhancer', 'contextGuard',
+    'compactThreshold', 'telemetryMetrics', 'telemetryPassiveQuotaOnly', 'telemetrySpeedCard', 'telemetryCardOrder', 'telemetryVialMode', 'storageGuard', 'hostPerf', 'composerDrafts', 'inlineDiff', 'strictInputFocus', 'batterySaver', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'borealisHomePreset', 'themeAutoUpdate',
+  ]);
+
+  // Verify visualAccents channel tracks themeOverride for hot theme switching
+  const vaSpec = cdp.findChannel('visualAccents');
+  assert.ok(vaSpec && vaSpec.configKeys.includes('themeOverride'), 'visualAccents.configKeys must include themeOverride');
+
+  // Verify settings (Ch9) is tightened to settings-panel.js lightweight bridge
+  const ch9Spec = cdp.findChannel('settings');
+  assert.deepEqual(ch9Spec.files, ['settings-panel.js']);
+  assert.ok(ch9Spec.budgetBytes <= 8 * 1024, `Ch9 budgetBytes must be tightened <= 8192, got ${ch9Spec.budgetBytes}`);
 
   // Verify exclusion sets match schema.cjs metadata exactly
   const actualAliases = Object.entries(cfgSchema).filter(([, s]) => Boolean(s.aliasOf)).map(([k]) => k).sort();
   const actualDaemonOnly = Object.entries(cfgSchema).filter(([, s]) => s.inValidators === false).map(([k]) => k).sort();
+  const actualDockOnly = Object.entries(cfgSchema).filter(([, s]) => Boolean(s.dockOnly)).map(([k]) => k).sort();
   assert.deepEqual(actualAliases, [...INTERNAL_ALIASES].sort(), 'Internal alias exclusion list must match schema.cjs aliasOf keys');
   assert.deepEqual(actualDaemonOnly, [...DAEMON_ONLY_KEYS].sort(), 'Daemon-only exclusion list must match schema.cjs inValidators:false keys');
-
-  for (const excluded of [...INTERNAL_ALIASES, ...DAEMON_ONLY_KEYS]) {
-    assert.equal(
-      Object.prototype.hasOwnProperty.call(panelSchema, excluded),
-      false,
-      `PRISM_SETTINGS_SCHEMA must exclude internal/daemon-only key '${excluded}'`
-    );
-  }
+  assert.deepEqual(actualDockOnly, [...DOCK_ONLY_KEYS].sort(), 'Dock-only exclusion list must match schema.cjs dockOnly:true keys');
 
   const expectedUserFacingKeys = Object.keys(cfgSchema)
-    .filter((k) => !INTERNAL_ALIASES.has(k) && !DAEMON_ONLY_KEYS.has(k))
+    .filter((k) => !INTERNAL_ALIASES.has(k) && !DAEMON_ONLY_KEYS.has(k) && !RUNTIME_TOGGLE_KEYS.has(k) && !DOCK_ONLY_KEYS.has(k))
     .sort();
-  assert.deepEqual(
-    Object.keys(panelSchema).sort(),
-    expectedUserFacingKeys,
-    'PRISM_SETTINGS_SCHEMA keys must match all user-facing keys in CONFIG_SCHEMA 1:1'
-  );
-
   for (const key of expectedUserFacingKeys) {
     const cfgSpec = cfgSchema[key];
-    const panelSpec = panelSchema[key];
-    assert.ok(panelSpec, `PRISM_SETTINGS_SCHEMA missing '${key}'`);
-    assert.equal(panelSpec.default, cfgSpec.default, `PRISM_SETTINGS_SCHEMA.${key}.default must match CONFIG_SCHEMA.${key}.default`);
-
-    if (cfgSpec.type === 'string') {
-      assert.equal(panelSpec.type, 'string', `PRISM_SETTINGS_SCHEMA.${key}.type must be 'string'`);
-      assert.equal(panelSpec.maxLength || 160, cfgSpec.maxLength || 160, `PRISM_SETTINGS_SCHEMA.${key}.maxLength must match CONFIG_SCHEMA`);
-      assert.equal(cdp.validateConfigEntry(key, panelSpec.default), true);
-    } else if (cfgSpec.type === 'boolean') {
-      assert.deepEqual([...panelSpec.allowed].sort(), [false, true], `PRISM_SETTINGS_SCHEMA.${key}.allowed must be boolean [true, false]`);
-      for (const val of panelSpec.allowed) {
+    assert.equal(cdp.validateConfigEntry(key, cfgSpec.default), true, `CONFIG_SCHEMA must accept default for ${key}`);
+    if (cfgSpec.type === 'enum') {
+      assert.ok(Array.isArray(cfgSpec.values) && cfgSpec.values.length > 0);
+      for (const val of cfgSpec.values) {
         assert.equal(cdp.validateConfigEntry(key, val), true, `CONFIG_SCHEMA must accept ${key}=${JSON.stringify(val)}`);
       }
-    } else if (cfgSpec.type === 'enum') {
-      assert.ok(Array.isArray(panelSpec.allowed) && panelSpec.allowed.length > 0, `PRISM_SETTINGS_SCHEMA.${key}.allowed must be non-empty array`);
-      const legacyMap = cfgSpec.legacyMap ? { ...cfgSpec.legacyMap } : {};
-      if (key === 'mascot') legacyMap.dual = 'crab';
-
-      const expectedCanonical = cfgSpec.values.filter((v) => !Object.prototype.hasOwnProperty.call(legacyMap, v)).sort();
-      assert.deepEqual(
-        [...panelSpec.allowed].sort(),
-        expectedCanonical,
-        `PRISM_SETTINGS_SCHEMA.${key}.allowed must match canonical CONFIG_SCHEMA.${key}.values`
-      );
-      for (const [legacyVal, targetVal] of Object.entries(legacyMap)) {
-        assert.equal(
-          panelSpec.aliases?.[legacyVal],
-          targetVal,
-          `PRISM_SETTINGS_SCHEMA.${key}.aliases['${legacyVal}'] must map to '${targetVal}'`
-        );
-      }
-      for (const val of panelSpec.allowed) {
-        assert.equal(cdp.validateConfigEntry(key, val), true, `CONFIG_SCHEMA must accept ${key}=${JSON.stringify(val)}`);
-      }
-    } else {
-      assert.fail(`Unexpected CONFIG_SCHEMA.${key}.type: ${cfgSpec.type}`);
     }
+  }
+});
+
+test('Fresh install configVersion=2 restrained defaults vs legacy minimal config preservation & schema helpers', () => {
+  const schemaMod = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+  const { createConfigStore } = require(path.join(ROOT, 'src', 'config', 'store.cjs'));
+
+  // 1) validateFeaturesConfig retains arbitrary boolean flags & normalizeHiddenDockTabs accepts arrays
+  assert.deepEqual(schemaMod.validateFeaturesConfig({ wallpaper: false, mascot: false, ai: true, dockWidthPx: 440 }), {
+    wallpaper: false, mascot: false, ai: true, dockWidthPx: 440,
+  });
+  assert.equal(schemaMod.normalizeHiddenDockTabs(['ai', 'wallpaper', 'mascot']), 'wallpaper,mascot,ai');
+  assert.equal(schemaMod.reconcileConfigAliases({ hiddenDockTabs: ['mascot', 'ai'] }).hiddenDockTabs, 'mascot,ai');
+  assert.equal(schemaMod.FRESH_INSTALL_CONFIG_VERSION, 2);
+  assert.deepEqual(schemaMod.DEFAULT_FEATURES, { wallpaper: true, mascot: true, ai: true });
+
+  const fresh = schemaMod.createFreshInstallConfig();
+  assert.equal(fresh.configVersion, 2);
+  assert.equal(fresh.compatSeeded, false);
+  assert.equal(fresh.mascot, 'off');
+  assert.equal(fresh.homeGlow, false);
+  assert.equal(fresh.homeRipple, false);
+  assert.equal(fresh.convRipple, 'off');
+  assert.equal(fresh.sidePanelVerticalTabs, 'off');
+  assert.equal(fresh.hiddenDockTabs, 'wallpaper,mascot,ai');
+  assert.deepEqual(fresh.features, { wallpaper: false, mascot: false, ai: false });
+
+  // Ch18 (sidePanelVtabs) factory default must stay 'off' with strictly 0 B compiled output
+  assert.equal(cdp.DEFAULT_CONFIG.sidePanelVerticalTabs, 'off');
+  const ch18 = cdp.findChannel('sidePanelVtabs');
+  assert.ok(ch18, 'Ch18 sidePanelVtabs must be registered');
+  assert.equal(ch18.shouldEnable(cdp.DEFAULT_CONFIG), false);
+  assert.equal(ch18.build(cdp.DEFAULT_CONFIG, { noDiskCache: true }), '');
+  assert.equal(ch18.shouldEnable(fresh), false);
+  assert.equal(ch18.build(fresh, { noDiskCache: true }), '');
+  for (const cfg of [cdp.DEFAULT_CONFIG, fresh]) {
+    const ch18Row = cdp.getChannelBudgetReport(cfg, { noDiskCache: true }).channels.find((c) => c.id === 'sidePanelVtabs');
+    assert.equal(ch18Row?.enabled, false);
+    assert.equal(ch18Row?.bytes, 0);
+  }
+
+  // 2) ensureConfigExists writes configVersion=2 on fresh dir, while existing minimal legacy config preserves legacy defaults
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-fresh-cfg-'));
+  try {
+    const freshStore = createConfigStore({ rootDir: path.join(tmpDir, 'fresh') });
+    const missingRead = freshStore.readConfig();
+    assert.equal(missingRead.configVersion, 1);
+
+    const created = freshStore.ensureConfigExists();
+    assert.equal(created.created, true);
+    assert.equal(created.config.configVersion, 2);
+    assert.equal(created.config.compatSeeded, false);
+    assert.equal(created.config.mascot, 'off');
+    assert.equal(created.config.hiddenDockTabs, 'wallpaper,mascot,ai');
+    assert.deepEqual(created.config.features, { wallpaper: false, mascot: false, ai: false });
+    const secondCall = freshStore.ensureConfigExists();
+    assert.equal(secondCall.created, false);
+    assert.equal(secondCall.config.configVersion, 2);
+    assert.equal(secondCall.config.compatSeeded, false);
+
+    // Existing minimal legacy config.json without configVersion keeps mascot/homeGlow/wallpaper/AI intact
+    const legacyDir = path.join(tmpDir, 'legacy');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, 'config.json'), JSON.stringify({ palette: 'warm' }) + '\n', 'utf8');
+    const legacyStore = createConfigStore({ rootDir: legacyDir });
+    const legacyRes = legacyStore.ensureConfigExists();
+    assert.equal(legacyRes.created, false);
+    assert.equal(legacyRes.config.palette, 'warm');
+    assert.equal(legacyRes.config.configVersion, 1);
+    assert.equal(Object.prototype.hasOwnProperty.call(legacyRes.config, 'compatSeeded'), false);
+    assert.equal(legacyRes.config.mascot, 'crab');
+    assert.equal(legacyRes.config.homeGlow, true);
+    assert.equal(legacyRes.config.hiddenDockTabs, '');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Registry aligns Ch3/Ch20 tiers and allows Ch8 periodicPicker to consume effortMemory when effortSliderModule is off', () => {
+  assert.equal(cdp.findChannel('sidebar').tier, 'addon');
+  assert.equal(cdp.findChannel('prismDock').tier, 'core');
+  const ch8 = cdp.findChannel('periodicPicker');
+  assert.ok(ch8.configKeys.includes('effortMemory'));
+  assert.equal(ch8.cfgSig({ periodicModelPicker: 'standard', effortSliderModule: 'off', effortMemory: 'on' }), 'standard');
+  assert.equal(ch8.cfgSig({ periodicModelPicker: 'standard', effortSliderModule: 'off', effortMemory: 'off' }), 'standard:memOff');
+});
+
+test('Teardown expressions clean all Track 6C DOM nodes/globals and Ch2/Ch3 build(offCfg) short-circuits to empty string', () => {
+  const byIdMap = new Map();
+  const makeNode = (tag, id = '') => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      id,
+      children: [],
+      parentNode: null,
+      parentElement: null,
+      style: { removeProperty() {} },
+      remove() {
+        if (this.id) byIdMap.delete(this.id);
+        if (this.parentNode) {
+          const idx = this.parentNode.children.indexOf(this);
+          if (idx >= 0) this.parentNode.children.splice(idx, 1);
+          this.parentNode = null;
+          this.parentElement = null;
+        }
+      },
+      appendChild(ch) {
+        ch.parentNode = this;
+        ch.parentElement = this;
+        this.children.push(ch);
+        if (ch.id) byIdMap.set(ch.id, ch);
+        return ch;
+      },
+      removeAttribute() {},
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    };
+    return node;
+  };
+  const head = makeNode('head');
+  const body = makeNode('body');
+  const html = makeNode('html');
+  html.appendChild(head);
+  html.appendChild(body);
+  const v101Style = makeNode('style', 'ag-prism-settings-v101-css');
+  const bridgeStyle = makeNode('style', 'ag-prism-settings-bridge-css');
+  head.appendChild(v101Style);
+  head.appendChild(bridgeStyle);
+
+  const doc = {
+    documentElement: html,
+    head,
+    body,
+    getElementById: (id) => byIdMap.get(id) || null,
+    querySelectorAll: () => [],
+    querySelector: () => null,
+  };
+
+  const trackedGlobals = [
+    '__agSettingsReady',
+    '__agOpenSettings',
+    '__agToggleSettings',
+    '__agPrismSettingsPanel',
+    '__agPrismHomeStorage',
+    '__agPrismHomeExpand',
+    '__agPrismHomeModelsChart',
+    '__agCsUsageCore',
+    '__agCsPulseCardLayout',
+    '__agCsTelemetrySpeedCard',
+    '__agPrismDockSystemModules',
+    '__agPrismDockHostTrigger',
+    '__agPrismDockShuttle',
+    '__agStarTavernStage',
+  ];
+
+  const sb = { document: doc };
+  sb.window = sb;
+  sb.globalThis = sb;
+  for (const k of trackedGlobals) sb[k] = { sentinel: k };
+
+  const channelTeardowns = require(path.join(ROOT, 'src', 'channels', 'channel-teardowns.cjs'));
+  const teardownExprs = [
+    channelTeardowns.SETTINGS_REMOVE_EXPRESSION,
+    channelTeardowns.HOME_STUDIO_REMOVE_EXPRESSION,
+    channelTeardowns.TELEMETRY_REMOVE_EXPRESSION,
+    channelTeardowns.PRISM_DOCK_REMOVE_EXPRESSION,
+  ];
+  assert.ok(doc.getElementById('ag-prism-settings-v101-css'), 'precondition: #ag-prism-settings-v101-css must exist');
+  assert.ok(doc.getElementById('ag-prism-settings-bridge-css'), 'precondition: #ag-prism-settings-bridge-css must exist');
+  for (const expr of teardownExprs) {
+    assert.ok(typeof expr === 'string' && expr.length > 0, 'teardown expression must be a non-empty string');
+    vm.runInNewContext(expr, sb);
+  }
+
+  assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null, 'SETTINGS_REMOVE_EXPRESSION must remove #ag-prism-settings-v101-css');
+  assert.equal(doc.getElementById('ag-prism-settings-bridge-css'), null, 'SETTINGS_REMOVE_EXPRESSION must remove #ag-prism-settings-bridge-css');
+  for (const k of trackedGlobals) {
+    assert.equal(sb[k], undefined, `Teardown expressions must delete global ${k}`);
+  }
+
+  // Ch2 omni & Ch3 sidebar build(offCfg) short-circuit to ''
+  assert.equal(
+    cdp.findChannel('omni').build({ ...cdp.DEFAULT_CONFIG, omniModule: 'off' }),
+    '',
+    'Ch2 omni build(offCfg) must short-circuit to empty string'
+  );
+  assert.equal(
+    cdp.findChannel('sidebar').build({ ...cdp.DEFAULT_CONFIG, sidebarStudio: 'off' }),
+    '',
+    'Ch3 sidebar build(offCfg) must short-circuit to empty string'
+  );
+
+  // preAstraPalette schema, legacyMap, and dock-store parity
+  assert.equal(cdp.DEFAULT_CONFIG.preAstraPalette, '');
+  assert.equal(cdp.validateConfigEntry('preAstraPalette', ''), true);
+  assert.equal(cdp.validateConfigEntry('preAstraPalette', 'obsidian'), true);
+  assert.equal(cdp.validateConfigEntry('preAstraPalette', 'warm'), true);
+  assert.equal(cdp.validateConfigEntry('preAstraPalette', 'host'), false);
+  assert.equal(cdp.reconcileConfigAliases({ preAstraPalette: 'claude' }).preAstraPalette, 'warm');
+
+  const storeSb = {};
+  storeSb.window = storeSb;
+  storeSb.globalThis = storeSb;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-store.js'), 'utf8'), vm.createContext(storeSb));
+  assert.equal(storeSb.__agPrismDockStore.DEFAULT_CONFIG.preAstraPalette, '');
+  assert.equal(storeSb.__agPrismDockStore.normCfgVal('preAstraPalette', 'claude'), 'warm');
+});
+
+test('#449: telemetry display preference survives a fresh config store and rejects invalid setting values', (t) => {
+  const { createConfigStore } = require('../src/config/store.cjs');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-vial-mode-'));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const store = createConfigStore({ rootDir });
+  assert.equal(store.readConfig().telemetryVialMode, 'vial');
+  assert.equal(cdp.validateConfigEntry('telemetryVialMode', 'unknown'), false);
+  for (const telemetryVialMode of ['bar', 'vial']) {
+    store.writeConfig({ telemetryVialMode, telemetryCardOrder: 'rate,ctx' });
+    const cfg = createConfigStore({ rootDir }).readConfig();
+    assert.equal(cfg.telemetryVialMode, telemetryVialMode);
+    assert.equal(cfg.telemetryCardOrder, 'rate,ctx');
   }
 });

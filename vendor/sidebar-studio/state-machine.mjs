@@ -1,5 +1,7 @@
 // Obsidian Prism 双极工作台共享纯状态机（零 DOM/IO 纯函数）
 import { TR_GREETING_POOL, TR_HERO_GREETING_POOL } from './greetings-tr.mjs';
+import { VI_GREETING_POOL, VI_HERO_GREETING_POOL } from './greetings-vi.mjs';
+import { PT_BR_GREETING_POOL, PT_BR_HERO_GREETING_POOL } from './greetings-pt-br.mjs';
 
 export const SCHEMA_VERSION = 2;
 
@@ -71,6 +73,8 @@ export const DEFAULT_CHAT_POLICY = Object.freeze({
     imageAndFiles: true,
     keepUserRules: true,
     zeroTools: false,
+    instructionsEnabled: false,
+    instructions: '',
     allowedPlugins: Object.freeze([]),
     allowedMcps: Object.freeze([]),
   }),
@@ -81,6 +85,8 @@ export const DEFAULT_CHAT_POLICY = Object.freeze({
     imageAndFiles: true,
     keepUserRules: true,
     sandbox: true,
+    instructionsEnabled: false,
+    instructions: '',
     allowedPlugins: Object.freeze([]),
     allowedMcps: Object.freeze([]),
   }),
@@ -184,23 +190,16 @@ export const GREETING_POOLS = Object.freeze({
     ]),
   }),
   de: Object.freeze({
-    withUser: Object.freeze([
-      'Hallo, {user}!',
-      'Schön, dass du da bist, {user}!',
-      'Worüber möchtest du heute sprechen, {user}?',
-      'Bereit, wann immer du willst, {user}.',
-    ]),
-    anonymous: Object.freeze([
-      'Hallo!',
-      'Worüber möchtest du heute sprechen?',
-      'Bereit, wann immer du willst.',
-    ]),
+    withUser: Object.freeze(['Hallo, {user}!', 'Schön, dass du da bist, {user}!', 'Worüber möchtest du heute sprechen, {user}?', 'Bereit, wann immer du willst, {user}.']),
+    anonymous: Object.freeze(['Hallo!', 'Worüber möchtest du heute sprechen?', 'Bereit, wann immer du willst.']),
   }),
   tr: TR_GREETING_POOL,
+  vi: VI_GREETING_POOL,
+  'pt-BR': PT_BR_GREETING_POOL,
 });
 
 export function normalizeGreetingLang(rawLang) {
-  const s = String(rawLang || 'zh-CN').trim().toLowerCase();
+  const s = String(rawLang || 'zh-CN').trim().toLowerCase().replace(/_/g, '-');
   if (s === 'zh-tw' || s === 'zh-hk' || s === 'zh-mo' || s === 'zh-hant' || s.startsWith('zh-hant')) return 'zh-TW';
   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
   if (s.startsWith('ja')) return 'ja';
@@ -209,6 +208,8 @@ export function normalizeGreetingLang(rawLang) {
   if (s.startsWith('fr')) return 'fr';
   if (s.startsWith('de')) return 'de';
   if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
+  if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+  if (/^pt(?:$|-)|^portugu[eê]s|^portuguese/.test(s)) return 'pt-BR';
   if (s.startsWith('en')) return 'en';
   return 'zh-CN';
 }
@@ -364,6 +365,8 @@ export const HERO_GREETING_POOLS = Object.freeze({
     ]),
   }),
   tr: TR_HERO_GREETING_POOL,
+  vi: VI_HERO_GREETING_POOL,
+  'pt-BR': PT_BR_HERO_GREETING_POOL,
 });
 
 export function formatHeroGreeting(lang = 'zh-CN', userName = '', seedIndex = 0) {
@@ -485,40 +488,30 @@ function resolveStrictBoolean(rawVal, fallbackVal, defaultVal) {
   return defaultVal;
 }
 
+function sanitizeInstructions(text) {
+  return typeof text === 'string' ? text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').slice(0, 8000) : '';
+}
+
 export function sanitizeChatPolicy(raw, fallback = DEFAULT_CHAT_POLICY) {
   const fb = isPlainObject(fallback) ? fallback : DEFAULT_CHAT_POLICY;
-  const fbPure = isPlainObject(fb.pure) ? fb.pure : DEFAULT_CHAT_POLICY.pure;
-  const fbSpark = isPlainObject(fb.spark) ? fb.spark : DEFAULT_CHAT_POLICY.spark;
   const src = isPlainObject(raw) ? raw : {};
-  const srcPure = isPlainObject(src.pure) ? src.pure : {};
-  const srcSpark = isPlainObject(src.spark) ? src.spark : {};
+  const sanitizeMode = (kind) => {
+    const defaults = DEFAULT_CHAT_POLICY[kind];
+    const input = isPlainObject(src[kind]) ? src[kind] : {};
+    const prior = isPlainObject(fb[kind]) ? fb[kind] : defaults;
+    const mode = {
+      instructions: sanitizeInstructions(typeof input.instructions === 'string' ? input.instructions : prior.instructions),
+      allowedPlugins: sanitizePolicyNameList(Array.isArray(input.allowedPlugins) ? input.allowedPlugins : prior.allowedPlugins),
+      allowedMcps: sanitizePolicyNameList(Array.isArray(input.allowedMcps) ? input.allowedMcps : prior.allowedMcps),
+    };
+    for (const key of Object.keys(defaults)) {
+      if (typeof defaults[key] === 'boolean') mode[key] = resolveStrictBoolean(input[key], prior[key], defaults[key]);
+    }
+    return mode;
+  };
   return {
-    pure: {
-      webSearch: resolveStrictBoolean(srcPure.webSearch, fbPure.webSearch, DEFAULT_CHAT_POLICY.pure.webSearch),
-      imageAndFiles: resolveStrictBoolean(srcPure.imageAndFiles, fbPure.imageAndFiles, DEFAULT_CHAT_POLICY.pure.imageAndFiles),
-      keepUserRules: resolveStrictBoolean(srcPure.keepUserRules, fbPure.keepUserRules, DEFAULT_CHAT_POLICY.pure.keepUserRules),
-      zeroTools: resolveStrictBoolean(srcPure.zeroTools, fbPure.zeroTools, DEFAULT_CHAT_POLICY.pure.zeroTools),
-      allowedPlugins: sanitizePolicyNameList(
-        Array.isArray(srcPure.allowedPlugins) ? srcPure.allowedPlugins : fbPure.allowedPlugins
-      ),
-      allowedMcps: sanitizePolicyNameList(
-        Array.isArray(srcPure.allowedMcps) ? srcPure.allowedMcps : fbPure.allowedMcps
-      ),
-    },
-    spark: {
-      fileAccess: resolveStrictBoolean(srcSpark.fileAccess, fbSpark.fileAccess, DEFAULT_CHAT_POLICY.spark.fileAccess),
-      schedule: resolveStrictBoolean(srcSpark.schedule, fbSpark.schedule, DEFAULT_CHAT_POLICY.spark.schedule),
-      webSearch: resolveStrictBoolean(srcSpark.webSearch, fbSpark.webSearch, DEFAULT_CHAT_POLICY.spark.webSearch),
-      imageAndFiles: resolveStrictBoolean(srcSpark.imageAndFiles, fbSpark.imageAndFiles, DEFAULT_CHAT_POLICY.spark.imageAndFiles),
-      keepUserRules: resolveStrictBoolean(srcSpark.keepUserRules, fbSpark.keepUserRules, DEFAULT_CHAT_POLICY.spark.keepUserRules),
-      sandbox: resolveStrictBoolean(srcSpark.sandbox, fbSpark.sandbox, DEFAULT_CHAT_POLICY.spark.sandbox),
-      allowedPlugins: sanitizePolicyNameList(
-        Array.isArray(srcSpark.allowedPlugins) ? srcSpark.allowedPlugins : fbSpark.allowedPlugins
-      ),
-      allowedMcps: sanitizePolicyNameList(
-        Array.isArray(srcSpark.allowedMcps) ? srcSpark.allowedMcps : fbSpark.allowedMcps
-      ),
-    },
+    pure: sanitizeMode('pure'),
+    spark: sanitizeMode('spark'),
     showTelemetryAboveComposer: resolveStrictBoolean(
       src.showTelemetryAboveComposer,
       fb.showTelemetryAboveComposer,
@@ -960,6 +953,7 @@ export function validateState(raw) {
         }
         const pl = entry.placement;
         const extraMeta = {};
+        if (typeof entry.instructionSnapshot === 'string') extraMeta.instructionSnapshot = sanitizeInstructions(entry.instructionSnapshot);
         if (entry.pinned === true) extraMeta.pinned = true;
         if (entry.archived === true) extraMeta.archived = true;
         if (typeof entry.titleOverride === 'string' && entry.titleOverride.trim() && !hasControlChars(entry.titleOverride)) {
@@ -1359,6 +1353,7 @@ export function selectSnapshot(state, runtime = {}) {
       mode: 'chat',
       placement: cloneJsonSafe(a.placement),
       continuation: a.continuation || 'ready',
+      instructionSnapshot: a.instructionSnapshot ?? '',
       ...(a.pinned ? { pinned: true } : {}),
       ...(a.archived ? { archived: true } : {}),
       ...(a.titleOverride ? { titleOverride: a.titleOverride } : {}),
@@ -2256,6 +2251,7 @@ export function reduce(state, event, facts = {}) {
         mode: 'chat',
         placement: normPlacement,
         continuation: crossProjectMove ? 'needs-rebind' : existing.continuation || 'ready',
+        instructionSnapshot: existing.instructionSnapshot ?? '',
       };
       next.rev = state.rev + 1;
       return {
@@ -2311,10 +2307,13 @@ export function reduce(state, event, facts = {}) {
           : { kind: 'spark', sparkProjectId: placement.sparkProjectId };
 
       const next = cloneState(state);
+      const policy = state.prefs?.chatPolicy?.[placement.kind === 'spark' ? 'spark' : 'pure'];
+      const instructions = policy?.instructionsEnabled === true ? sanitizeInstructions(policy.instructions) : '';
       next.assignments[cid] = {
         mode: 'chat',
         placement: normPlacement,
         continuation: 'ready',
+        instructionSnapshot: instructions.trim() ? instructions : '',
       };
 
       // 仅当 draftRev 仍匹配发起时的草稿版本，才恢复默认 Knowledge 根草稿

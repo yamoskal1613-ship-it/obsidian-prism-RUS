@@ -27,8 +27,8 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   ),
   mkContract(
     'hoverCardPortal', 'optional', 'overlay', '2.34.0',
-    ['style.css', 'ui-runtime.js'],
-    ['[data-radix-popper-content-wrapper], [data-testid="hover-card-content"]', 'Radix 浮层 Portal 或 HoverCard 内容节点'],
+    ['style.css', 'ui-runtime.js', 'vendor/wallpaper/optics-css-surfaces.js'],
+    ['[data-hover-card-popup], [data-radix-popper-content-wrapper], [data-testid="hover-card-content"]', 'Base UI HoverCard 弹层或 Radix 浮层 Portal 内容节点'],
     ['.agy-overlay[role="tooltip"], .agy-popover', '宿主语义浮层类'],
     ['body > div[style*="translate"]', '顶层定位弹层结构兜底']
   ),
@@ -37,20 +37,20 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
     ['ui-runtime.js', 'vendor/periodic-picker/periodic-picker.js', 'vendor/effort-slider/slider-coexist.js'],
     ['[data-testid="model-selector-trigger"]', '模型切换触发按钮稳定锚点'],
     ['button[aria-haspopup="listbox"][aria-label*="model" i], .agy-model-trigger', '模型触发按钮 ARIA/语义类兜底'],
-    ['[data-testid="composer-footer"] button[aria-expanded]', '输入区底栏展开按钮结构兜底']
+    ['.agy-composer-footer button[aria-expanded], [data-testid="composer-footer"] button[aria-expanded]', '输入区底栏展开按钮结构兜底']
   ),
   mkContract(
     'modelSelectorPanel', 'optional', 'overlay', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/periodic-picker/periodic-picker.js'],
-    ['[data-testid="model-selector-panel"]', '模型选择浮层面板稳定锚点'],
+    ['[data-testid="model-selector-panel"]', '模型选择浮层面板稳定锚点（2.38.0 迁移至 Base UI Portal 级联菜单）'],
     ['[role="listbox"][aria-label*="model" i], .agy-fastpick', '模型列表角色或快速选择浮层语义类'],
-    ['[data-radix-popper-content-wrapper] [role="menu"]', 'Radix 弹出菜单结构兜底']
+    ['[data-base-ui-portal] [role="menu"], [data-radix-popper-content-wrapper] [role="menu"]', 'Base UI / Radix 弹出菜单结构兜底']
   ),
   mkContract(
     'composerFooter', 'major', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/effort-slider/slider-coexist.js'],
-    ['[data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入编排器底部操作栏稳定锚点'],
-    ['.agy-composer-footer, [data-testid="agent-input-box"] footer', '输入底栏语义类或 footer 子节点'],
+    ['.agy-composer-footer', '输入编排器底部操作栏稳定锚点（2.37.0 起采用语义类 .agy-composer-footer）'],
+    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入底栏工具条、footer 子节点及已降级的 2.35/2.36 testid 语义兜底'],
     ['[data-testid="agent-input-box"] > div:last-child', '输入框末位子容器结构兜底']
   ),
   mkContract(
@@ -91,16 +91,16 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'stepPlan', 'optional', 'overlay', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/thought-translator/thought-client.js'],
-    ['[data-testid="step-plan"], [data-testid="agent-plan-card"]', '任务计划/思维步骤卡片稳定锚点'],
-    ['[data-testid*="thought"], [data-testid*="plan-step"]', '思考/步骤属性模糊语义兜底'],
+    ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（2.37.0+ 主干）'],
+    ['[data-testid="step-plan"], [data-testid="agent-plan-card"], [data-testid*="thought"], [data-testid*="plan-step"]', '已降级的 2.35/2.36 testid 与思考/步骤属性模糊语义兜底'],
     ['[data-testid="conversation-view"] details', '折叠详情结构标签兜底']
   ),
   mkContract(
     'sideQuestionButton', 'optional', 'overlay', '2.35.0',
     ['context-menu-btw.js', 'ui-runtime.js'],
-    ['[data-testid="side-question-button"], [data-testid="btw-button"]', '侧边追问 (/btw) 原生触发按钮锚点'],
-    ['button[aria-label*="side question" i], button[aria-label*="/btw" i]', '侧边追问 ARIA 标签语义兜底'],
-    ['[data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
+    ['[data-testid="side-question-toolbar-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出）'],
+    ['[data-testid="side-question-button"], [data-testid="btw-button"], button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '已降级的 2.35/2.36 testid 与侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
+    ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
   ),
   mkContract(
     'mainContentBody', 'critical', 'shell', '2.33.0',
@@ -243,17 +243,98 @@ function buildLiveProbeExpression(contracts = HOST_SELECTOR_CONTRACTS, opts = {}
 })()`;
 }
 
-// 跨模块交互与侧栏滚动选择器共享契约（@host-compat，与 ui-runtime / mascot-hop-transition / host-workbench-enhancer 对齐）
+// 跨模块交互、顶栏、右栏/子代理与分屏选择器共享契约（@host-compat，Antigravity 2.37+ 对齐）
 const HOST_INTERACTION_SELECTORS = Object.freeze({
   takeoverCard: '[data-testid="interaction-takeover-card"]',
   takeoverFrame: '.agy-takeover-frame',
   sideQuestionPanel: '[data-testid="side-question-panel"]',
+  inputBoxNotificationCard: '[data-testid="input-box-notification-card"]',
+  inlinePermissionCard: '[data-testid="inline-permission-card"]',
+  computerConfirmationCard: '[data-testid="computer-confirmation-card"]',
+  computerPermissionsCard: '[data-testid="computer-permissions-card"]',
+  composerTopCards: '[data-testid="queued-messages-card"], [data-testid="interaction-takeover-card"], .agy-takeover-frame, [data-testid="input-box-notification-card"], [data-testid="inline-permission-card"], [data-testid="computer-confirmation-card"], [data-testid="computer-permissions-card"]',
   takeoverSurface: '[data-testid="interaction-takeover-card"], .agy-takeover-frame, [data-testid="side-question-panel"]',
   subagentConversation: '[data-testid="subagent-tab-conversation"]',
   sideQuestionTabConversation: '[data-testid="side-question-tab-conversation"]',
   scrollToBottomButton: '.agy-scroll-bottom',
   autoscrollOverlayHost: '[data-autoscroll-overlay-host]',
   auxPaneSplit: '[data-testid="aux-pane-split"]',
+  // Antigravity 2.37 顶栏内层实底、主区头体与右侧辅栏/子代理/分屏稳定锚点
+  titleMenuBar: '[data-testid="title-menu-bar"]',
+  titlebarShellCanvas: '.agy-shell>div.shrink-0.flex>[class*="shell-canvas"], .agy-inset-shell>div.shrink-0.flex>[class*="shell-canvas"]',
+  legacyWindowControlsReserve: '[data-testid="legacy-window-controls-reserve"]',
+  mainContentHeader: '[data-main-content-header="true"]',
+  mainContentBody: '[data-main-content-body="true"]',
+  overviewPanelHostGutter: '[data-testid="overview-panel-host-gutter"]',
+  auxPaneLast: '[data-testid="aux-pane-split"]>div:last-child',
+  sidePanelBody: '[data-side-panel-body]',
+  sidePanelStrip: '[data-side-panel-strip]',
+  sidePanelFocusScope: '[data-side-panel-focus-scope="true"]',
+  sidePanelMaximized: '[data-side-panel-maximized]',
+  subagentTabContent: '[data-testid="subagent-tab-content"]',
+  subagentTabSidebar: '[data-testid="subagent-tab-sidebar"]',
+  subagentTabComposer: '[data-testid="subagent-tab-composer"]',
+  subagentSurface: '[data-testid="subagent-tab-content"], [data-testid="subagent-tab-conversation"], [data-testid="subagent-tab-sidebar"], [data-testid="subagent-tab-composer"]',
+  splitPanes: '[data-split-panes]',
+  tilingPane: '[data-split-panes] [data-tiling-pane]',
+  // Wave O: 左侧栏滚动吸顶、悬浮预览卡、底部触发器与模型弹窗稳定锚点
+  hoverCardPopup: '[data-hover-card-popup]',
+  sidebarConversationList: '[data-testid="conversation-list-sidebar"]',
+  sidebarStickySection: '[data-testid="conversation-list-sidebar"] [data-sidebar-section-drop-id][style*="sticky"]',
+  modelOverlay: '.agy-overlay[data-ag-cs-model-overlay="1"]',
+  modelSubmenu: '[data-ag-cs-model-submenu="1"]',
+  modelSelectorTrigger: '[data-testid="model-selector-trigger"]',
+  composerAttachButton: '.agy-composer-footer>div:nth-child(1)>button[aria-haspopup="menu"]',
+  triggerEffortLabel: '[data-ces-part="trigger-effort"]',
+  orchestratorEffortBar: '[data-testid="orchestrator-effort-bar"]',
+  userMessageBubble: '[data-testid="user-message-bubble"], .agy-user-bubble',
+  permissionsSelectorTrigger: '[data-testid="permissions-selector-trigger"]',
+  permissionsMenu: '[data-testid="permissions-menu"]',
+  permissionsPresetOption: '[data-testid^="permissions-preset-option-"]',
+  permissionsGlobalSettingsOption: '[data-testid="permissions-use-global-settings"], [data-testid="permissions-global-settings-option"]',
+  agySheet: '.agy-sheet',
+  browserHoleActive: '[data-browser-hole]:not([data-browser-hole="false"])',
+  // Ch18 (sidePanelVtabs) 宿主结构与状态指示器选择器收口（@host-compat）
+  agyShell: '.agy-shell',
+  agyInsetShell: '.agy-inset-shell',
+  conversationView: '[data-testid="conversation-view"]',
+  sidebarSplit: '[data-testid="sidebar-split"]',
+  splitSized: '[data-split-sized]',
+  browserHoleContainer: '[data-has-browser-hole="true"]',
+  sidePanelTopClusterButtons: '[data-testid="toggle-aux-sidebar"], [data-testid="toggle-maximize-pane"]',
+  rightClusterFade: '[data-testid="pane-titlebar-toolbar"] > div[aria-hidden="true"].right-full, [data-testid="right-cluster-fade"]',
+  sidePanelNativeTabs: '.agy-aux-tab, [role="tab"]',
+  sidePanelTabTrigger: '[role="tab"], [data-tab-id]',
+  auxTabHoverActions: '.agy-hover-actions',
+  pinnedDockHost: '[data-testid="ag-prism-dock-host"][data-dock-layout="pinned"]',
+  sidePanelMobileLayout: '[data-testid="mobile-layout"]',
+  auxDrawerPopup: '.aux-drawer-popup',
+  auxDrawerBackdrop: '.aux-drawer-backdrop',
+  sideQuestionConversation: '[data-testid="side-question-tab-conversation"], [data-testid="side-question-conversation"]',
+  statusLoadingSpinner: '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]',
+  inputCancelButton: '[data-testid="input-cancel-button"]',
+  tilingFocusedCascade: '[data-tiling-pane][data-focused="true"] [data-cascade-id]',
+  // Antigravity 2.38.0 官方模型图标、级联推理子菜单、自绘窗口控制与冬季雪景彩蛋锚点（@host-compat）
+  modelSelectorIcon: '[data-testid="model-selector-icon"]',
+  modelSelectorEffortGroupRow: '[data-testid="model-selector-effort-group-row"]',
+  modelSelectorEffortHeader: '[data-testid="model-selector-effort-header"]',
+  customWindowControls: '[data-testid="custom-window-controls"]',
+  holidaySnowOverlay: '[data-testid="holiday-snow-overlay"]',
+  holidaySnowRidgeHit: '[data-testid="holiday-snow-ridge-hit"]',
+  holidayFrostOverlay: '[data-testid="holiday-frost-overlay"]',
+  holidayFrostDismissButton: '[data-testid="holiday-frost-dismiss-button"]',
+  conversationNavigator: '[data-testid="conversation-navigator"]',
+  voiceLivePill: '[data-testid="voice-live-pill"]',
+  // W11-U2 strictInputFocus 输入框与发送按钮锚点（@host-compat）
+  composerContainer: '[data-testid="agent-input-box"], [data-testid="composer-editor"], [data-testid="subagent-tab-composer"], .surface-composer-card, .agy-composer, .surface-composer, #antigravity\\.agentSidePanelInputBox',
+  composerInputTargets: '[data-testid="composer-editor"] [contenteditable="true"], [data-testid="composer-editor"] textarea, [data-testid="composer-editor"] input, [data-testid="agent-input-box"] [contenteditable="true"], [data-testid="agent-input-box"] textarea, [data-testid="agent-input-box"] input, [data-testid="subagent-tab-composer"] [contenteditable="true"], [data-testid="subagent-tab-composer"] textarea, [data-testid="subagent-tab-composer"] input, .surface-composer-card [contenteditable="true"], .surface-composer-card textarea, .surface-composer-card input, .agy-composer [contenteditable="true"], .agy-composer textarea, .agy-composer input, .surface-composer [contenteditable="true"], .surface-composer textarea, .surface-composer input, .ProseMirror[contenteditable="true"], #antigravity\\.agentSidePanelInputBox',
+  composerSendButtons: '[data-testid="input-send-button"], [data-testid="send-button"], [data-testid="agent-input-box"] button[type="submit"], [data-testid="composer-editor"] button[type="submit"], [data-testid="subagent-tab-composer"] button[type="submit"], .surface-composer-card button[type="submit"], .agy-composer button[type="submit"], .surface-composer button[type="submit"]',
+  // third-party-guard 宿主交互与消息子树隔离契约（@host-compat）
+  nativeFooterRightButtons: '[data-testid="send-button"],[data-testid="input-send-button"],[data-testid="voice-live-pill"],[data-testid="voice-start-button"],[data-tooltip-id="input-send-button-record-tooltip"],[data-testid="input-cancel-button"],[data-testid="stop-button"]',
+  thirdPartyMainAnchors: '.agy-composer-footer,[data-testid="agent-input-box"],[data-testid="home-greeting"],[data-testid="conversation-view"]',
+  externalPluginSubtreeMirrors: '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay,.surface-glass,[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]',
+  conversationMessageSubtrees: '[data-testid="agent-response"],[data-testid="planner-response-text"],[data-testid="user-message"]',
+  changedFilesCard: '[data-testid="changed-files-card"]',
 });
 
 module.exports = {

@@ -8,6 +8,7 @@ const UNSAFE_VENDOR_SEL_RE = /(?:::?-(?:moz|ms|o)-)/i;
 const PSEUDO_ELEM_RE = /::|:(?:before|after|first-line|first-letter|-webkit-|-moz-|-ms-|-o-)/i;
 const ROOT_PREFIX_START_RE = /^(?:html|:root|body)(?=$|[\s>+~.:[#])/i;
 const ROOT_ANCESTOR_PREFIX_RE = /^(?:html|:root)(?:\[[^\]]*\]|:not\([^)]*\)|:is\([^)]*\)|:where\([^)]*\))*(?:>body(?:\[[^\]]*\]|:not\([^)]*\)|:is\([^)]*\)|:where\([^)]*\))*)?\s+$/i;
+const ANIM_HOT_SEL_RE = /status-loading-spinner|data-agent-state-dot|data-ag-sub-running|data-ag-overview-running|ag-cs-smooth-caret/;
 
 function isUrlStart(s, i) {
   const c0 = s.charCodeAt(i);
@@ -557,6 +558,19 @@ function flattenNestedCss(rawCss, options = null) {
     return expanded;
   };
 
+  const expandLeafNonSubjectIs = (sels) => {
+    if (shouldExpandTopLevelIs || !sels?.length) return sels;
+    let changed = false, compactOut = [];
+    for (let i = 0; i < sels.length; i++) {
+      const sel = sels[i];
+      if (!sel.includes(':is(') || classifySelectorSubject(sel) === 'universal-via-:is') { compactOut.push(sel); continue; }
+      const hot = ANIM_HOT_SEL_RE.test(sel), ex = expandTopLevelIs(sel, 0, 0);
+      if (ex.length > 1 && ex.length <= (hot ? 8 : 2) && ex.join(',').length - sel.length <= (hot ? 260 : 28) && ex.every((x) => classifySelectorSubject(x) !== 'universal-via-:is')) { changed = true; compactOut.push(...ex); }
+      else compactOut.push(sel);
+    }
+    return changed ? compactOut : sels;
+  };
+
   const out = [];
   const n = css.length;
   const walk = (i, sels, sink) => {
@@ -565,7 +579,7 @@ function flattenNestedCss(rawCss, options = null) {
     let decl = '';
     const flush = () => {
       if (decl && sels && sels.length) {
-        sink.push(sels.join(',') + '{' + decl + '}');
+        sink.push(expandLeafNonSubjectIs(sels).join(',') + '{' + decl + '}');
       }
       decl = '';
     };

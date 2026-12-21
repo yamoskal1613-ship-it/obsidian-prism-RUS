@@ -603,7 +603,7 @@ test('prism-rim-canvas 2D 渐变按尺寸/主题缓存复用、切换失效重�
     while (rafs.length) rafs.shift()(now += 16);
     assert.equal(qCv._ctx.counts.linear, 2, '卡片高度变化后线性遮罩应自动失效重建');
 
-    // 2) mirror 卡：保留局部裁剪 210px 柔光（每帧 1 次）同时缓存 240px 外框径向渐变（首帧 2 次，后续每移动仅 +1 次而非 +2 次；切换主题时重建外框缓存）
+    // 2) mirror 卡：局部柔光与 240px 外框双径向渐变全部经 cGrad + ctx.translate 缓存复用（首帧 2 次，后续 5 次移动 0 新增分配；切换主题时自动失效重建 +2）
     const mCv = mirrorCard.querySelector('.ag-cs-prism-rim-cv');
     ctl.onPointerMove({ clientX: 300, clientY: 800, target: mirrorCard });
     while (rafs.length) rafs.shift()(now += 16);
@@ -612,11 +612,11 @@ test('prism-rim-canvas 2D 渐变按尺寸/主题缓存复用、切换失效重�
       ctl.onPointerMove({ clientX: 300 + i * 20, clientY: 800, target: mirrorCard });
       while (rafs.length) rafs.shift()(now += 16);
     }
-    assert.equal(mCv._ctx.counts.radial, 7, 'mirror 卡 5 次移动鼠标外框渐变 100% 命中缓存（仅局部柔光 +5，非 +10）');
+    assert.equal(mCv._ctx.counts.radial, 2, 'mirror 卡 5 次移动鼠标局部柔光与外框渐变均 100% 命中 cGrad 缓存（0 新增径向渐变分配）');
     dark = true;
     ctl.onPointerMove({ clientX: 360, clientY: 800, target: mirrorCard });
     while (rafs.length) rafs.shift()(now += 16);
-    assert.equal(mCv._ctx.counts.radial, 9, 'mirror 卡切换主题后外框径向渐变应自动失效重建（+1 柔光 +1 新外框）');
+    assert.equal(mCv._ctx.counts.radial, 4, 'mirror 卡切换主题后局部柔光与外框径向渐变均自动失效重建（+2）');
   } finally {
     ctl.teardown();
     globalThis.document = prevDoc;

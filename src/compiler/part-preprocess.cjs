@@ -12,6 +12,7 @@ const {
 const { minifyCss, serializeJsValue } = require('./css-pack.cjs');
 const { minifyGlsl } = require('./glsl-minifier.cjs');
 const { JS_KEYWORDS, tokenizeJs } = require('./js-tokenizer.cjs');
+const { buildGuardProvidersTable } = require('../compat/third-party-compat.cjs');
 const {
   serializeTokens,
   decodeSimpleJsString,
@@ -38,9 +39,14 @@ const DEFERRED_ROOT_MODULES = [
 const RUNTIME_PARTS = [
   'src/runtime/dom-bus.js',
   'src/runtime/reduced-motion-guard.js',
+  'src/runtime/markdown-single-tilde-guard.js',
   'src/runtime/font-customizer.js',
   'src/runtime/titlebar-overlay.js',
+  'src/runtime/holiday-snow-enhancer.js',
   'src/runtime/ripple-worker.js',
+  'src/runtime/strict-input-focus.js',
+  'src/runtime/battery-power-guard.js',
+  'src/runtime/third-party-guard.js',
   'i18n-core.js',
   'animated-icons.js',
   'motion-engine.js',
@@ -176,17 +182,151 @@ function stripJsFunctionsByName(src, replacementsByName) {
   return serializeTokens(out);
 }
 
+const UPSTREAM_DEAD_VARS = new Set([
+  'SET_TITLE_I18N',
+  'SET_HEAD_I18N',
+  'SETTINGS_SCHEMA',
+  'SETTINGS_VERSION',
+  '_S_K',
+  '_tr',
+  '_SAN_HOME_RE',
+  'FILL_RADIUS_CSS',
+  'TRACK_HEIGHT',
+  'BASE_SPEEDUP',
+  'MIN_HEIGHT_SLOTS',
+  'CLAUDE_ROWS',
+  'CLAUDE_KNOB_W',
+  'CLAUDE_KNOB_H',
+  'CLAUDE_KNOB_R',
+  'TRACE_CAPACITY',
+  'traceRingBuffer',
+]);
+
+const UPSTREAM_DEAD_CALLS = new Set(['tracePush']);
+
+function stripUpstreamDeadVarsAndCalls(src) {
+  const tokens = tokenizeJs(src);
+  const out = [];
+  const nextSig = (idx) => {
+    for (let j = idx; j < tokens.length; j++) {
+      if (tokens[j].type !== 'ws' && tokens[j].type !== 'nl') return j;
+    }
+    return -1;
+  };
+  const prevSig = (list) => {
+    for (let k = list.length - 1; k >= 0; k--) {
+      if (list[k].type !== 'ws' && list[k].type !== 'nl') return list[k];
+    }
+    return null;
+  };
+  const findMatchingParen = (openIdx) => {
+    let depth = 0;
+    for (let j = openIdx; j < tokens.length; j++) {
+      const t = tokens[j];
+      if (t.type === 'punc' && t.val === '(') depth++;
+      else if (t.type === 'punc' && t.val === ')') {
+        depth--;
+        if (depth === 0) return j;
+      }
+    }
+    return -1;
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    const prev = prevSig(out);
+
+    // 1) Strip non-declaration calls like tracePush(...) with balanced parens across multiline/nested args
+    if (tk.type === 'id' && UPSTREAM_DEAD_CALLS.has(tk.val)) {
+      const isDeclOrMember = prev && (prev.val === 'function' || prev.val === '.' || prev.val === '?.');
+      const parenStart = !isDeclOrMember ? nextSig(i + 1) : -1;
+      if (parenStart >= 0 && tokens[parenStart].type === 'punc' && tokens[parenStart].val === '(') {
+        const parenEnd = findMatchingParen(parenStart);
+        if (parenEnd >= 0) {
+          const after = nextSig(parenEnd + 1);
+          const hasSemi = after >= 0 && tokens[after].type === 'punc' && tokens[after].val === ';';
+          const isStmtStart = !prev || prev.val === ';' || prev.val === '{' || prev.val === '}';
+          const isControlBody = prev && (prev.val === ')' || prev.val === 'else' || prev.val === 'do');
+          if (isStmtStart) {
+            i = hasSemi ? after : parenEnd;
+            continue;
+          }
+          if (isControlBody) {
+            out.push({ type: 'punc', val: ';' });
+            i = hasSemi ? after : parenEnd;
+            continue;
+          }
+          out.push({ type: 'id', val: 'void' }, { type: 'ws', val: ' ' }, { type: 'lit', val: '0' });
+          i = parenEnd;
+          continue;
+        }
+      }
+    }
+
+    // 2) Strip dead var declarations (including nested objects and comma-separated declarators, preserving LEGACY_SETTINGS_KEY)
+    if (tk.type === 'id' && tk.val === 'var' && (!prev || prev.val === ';' || prev.val === '}' || prev.val === '{')) {
+      const decls = [];
+      let bd = 0, pd = 0, brd = 0, semiIdx = -1, curStart = i + 1;
+      for (let j = i + 1; j < tokens.length; j++) {
+        const t = tokens[j];
+        if (t.type === 'lit' && t.val.endsWith('${')) bd++;
+        else if (t.type === 'punc') {
+          if (t.val === '{') bd++;
+          else if (t.val === '}') bd--;
+          else if (t.val === '(') pd++;
+          else if (t.val === ')') pd--;
+          else if (t.val === '[') brd++;
+          else if (t.val === ']') brd--;
+          else if (bd === 0 && pd === 0 && brd === 0) {
+            if (t.val === ',') {
+              decls.push([curStart, j - 1]);
+              curStart = j + 1;
+            } else if (t.val === ';') {
+              decls.push([curStart, j - 1]);
+              semiIdx = j;
+              break;
+            }
+          }
+        }
+      }
+      if (semiIdx >= 0 && decls.length > 0) {
+        const parsed = decls.map(([sIdx, eIdx]) => {
+          const nIdx = nextSig(sIdx);
+          const name = nIdx >= 0 && nIdx <= eIdx && tokens[nIdx].type === 'id' ? tokens[nIdx].val : '';
+          return { sIdx, eIdx, dead: Boolean(name && UPSTREAM_DEAD_VARS.has(name)) };
+        });
+        if (parsed.some((d) => d.dead)) {
+          const kept = parsed.filter((d) => !d.dead);
+          if (kept.length > 0) {
+            out.push({ type: 'id', val: 'var' }, { type: 'ws', val: ' ' });
+            kept.forEach((d, kIdx) => {
+              if (kIdx > 0) out.push({ type: 'punc', val: ',' });
+              for (let k = d.sIdx; k <= d.eIdx; k++) out.push(tokens[k]);
+            });
+            out.push({ type: 'punc', val: ';' });
+          } else if (prev && prev.val !== ';' && prev.val !== '{' && prev.val !== '}') {
+            out.push({ type: 'punc', val: ';' });
+          }
+          i = semiIdx;
+          continue;
+        }
+      }
+    }
+
+    out.push(tk);
+  }
+  return serializeTokens(out);
+}
+
 function stripUnusedUpstreamMenuObserver(src) {
-  const preCleaned = src
-    .replace(/\bvar\s+(?:SET_TITLE_I18N|SET_HEAD_I18N|FILL_RADIUS_CSS|TRACK_HEIGHT|BASE_SPEEDUP|MIN_HEIGHT_SLOTS|CLAUDE_ROWS|CLAUDE_KNOB_[WHR]|TRACE_CAPACITY|traceRingBuffer)\s*=\s*(?:\{[^{}]*\}|[^;\n]+);?/g, '')
-    .replace(/\bvar\s+SETTINGS_SCHEMA\s*=\s*_F\(\[[\s\S]*?(?=\r?\nfunction\s+schemaDefaults\b)/, '')
-    .replace(/,\s*(?:label|hint|labelEn|hintEn)\s*:\s*"[^"]*"/g, '')
-    .replace(/(?<!function\s)\btracePush\([^\n;]*\);?/g, '')
+  const preCleaned = stripUpstreamDeadVarsAndCalls(src)
     .replace(/if\s*\(\s*typeof\s+window\s*!==\s*"undefined"\s*&&[\s\S]*?(?=\nreturn\s*\{)/, '')
     .replace(/(var\s+SLIDER_CSS\s*=\s*)("(?:\\.|[^"\\])*")/, (full, p1, lit) => {
       try {
         const rawCss = JSON.parse(lit);
-        const cleaned = rawCss.replace(/\.ces-set[^{}]*\{[^{}]*\}/g, '');
+        const cleaned = rawCss
+          .replace(/(?<=^|\})[^{}]*\.ces-set[^{}]*\{[^{}]*\}/g, '')
+          .replace(/\.ces-panel-shaking,\s*/g, '');
         return p1 + serializeJsValue(minifyCss(cleaned));
       } catch {
         return full;
@@ -200,7 +340,10 @@ function stripUnusedUpstreamMenuObserver(src) {
     installSettingsUi: 'function installSettingsUi(){return{stop:function(){}};}',
     findInferenceRow: '',
     traceClear: '',
-    tracePush: 'function tracePush(){}',
+    tracePush: '',
+    _getSlI18n: '',
+    _isZhLang: '',
+    _sanTr: '',
     findSeatEffort: 'function findSeatEffort(){return null;}',
     starCountFor: '',
     resetSettings: '',
@@ -211,8 +354,24 @@ function stripUnusedUpstreamMenuObserver(src) {
   });
 }
 
-function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dirname, '..', '..')) {
-  const glslCleaned = minifyEmbeddedGlslTemplates(rawSource);
+function stripBrowserRuntimeCjsWrappers(rawSource) {
+  if (typeof rawSource !== 'string' || !rawSource) return rawSource;
+  const lines = rawSource.split(/\r?\n/);
+  const n = lines.length;
+  const cleanOuter = (seg) => seg
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*['"]object['"]\s*(?:&&\s*module\s*)?&&\s*(?:typeof\s+)?module\.exports(?:\s*===\s*['"]object['"])?\s*\)\s*(?:\{[^}]*\}|[^\n;]+;)\s*\r?\n?\s*else\b\s*/g, '')
+    .replace(/\belse\s+if\s*\(\s*typeof\s+module\s*===\s*['"]object['"]\s*&&\s*module\.exports\s*\)\s*(?:\{\s*module\.exports\s*=\s*[^;{}]+;\s*\}|module\.exports\s*=\s*[^;]+;?)/g, '')
+    .replace(/\bif\s*\(\s*typeof\s+module\s*===\s*['"]object['"]\s*(?:&&\s*module\s*)?&&\s*(?:typeof\s+)?module\.exports(?:\s*===\s*['"]object['"])?\s*\)\s*(?:\{\s*module\.exports\s*=\s*[^;{}]+;\s*\}|module\.exports\s*=\s*[^;]+;?)/g, '')
+    .replace(/\btypeof\s+module\s*<\s*['"]u['"]\s*&&\s*\(\s*module\.exports\s*=\s*[^)]+\)\s*;?/g, '')
+    .replace(/\bif\s*\(\s*typeof\s+window\s*(?:!==\s*['"]undefined['"]|<\s*['"]u['"])\s*&&\s*window\s*(?:&&\s*window\s*)?!==\s*(?:root|r)\s*\)\s*(?:\{[^}]*\}|[^;\n]+;)/g, '')
+    .replace(/typeof\s+globalThis\s*(?:!==\s*['"]undefined['"]|<\s*['"]u['"])\s*\?\s*globalThis\s*:\s*(?:typeof\s+window\s*(?:!==\s*['"]undefined['"]|<\s*['"]u['"])\s*\?\s*window\s*:\s*(?:this|null)|window|this|null)/g, 'globalThis');
+  if (n <= 60) return cleanOuter(rawSource);
+  return `${cleanOuter(lines.slice(0, 30).join('\n'))}\n${lines.slice(30, n - 20).join('\n')}\n${cleanOuter(lines.slice(n - 20).join('\n'))}`;
+}
+
+function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dirname, '..', '..'), opts = {}) {
+  const baseSource = opts?.stripBrowserCjs ? stripBrowserRuntimeCjsWrappers(rawSource) : rawSource;
+  const glslCleaned = minifyEmbeddedGlslTemplates(baseSource);
   if (
     partName === 'pulse-vial-bridge.js' ||
     partName === 'settings-panel.js' ||
@@ -227,7 +386,8 @@ function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dir
   if (partName === 'vendor/effort-slider/slider-coexist.js') {
     const upstreamPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
     if (fs.existsSync(upstreamPath) && !glslCleaned.includes('AntigravityCodexEffortSlider = exportsObj')) {
-      const upstreamRaw = stripUnusedUpstreamMenuObserver(fs.readFileSync(upstreamPath, 'utf8'));
+      let upstreamRaw = stripUnusedUpstreamMenuObserver(fs.readFileSync(upstreamPath, 'utf8'));
+      if (opts?.stripBrowserCjs) upstreamRaw = stripBrowserRuntimeCjsWrappers(upstreamRaw);
       return [
         {
           key: 'vendor/effort-slider/upstream-client.js',
@@ -238,6 +398,19 @@ function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dir
         { key: partName, src: glslCleaned, prefix: '' },
       ];
     }
+  }
+  if (partName === 'src/runtime/third-party-guard.js') {
+    const toJs = (v) =>
+      Array.isArray(v)
+        ? `[${v.map(toJs).join(',')}]`
+        : v && typeof v === 'object'
+          ? `{${Object.entries(v).map(([k, val]) => `${k}:${toJs(val)}`).join(',')}}`
+          : JSON.stringify(v);
+    const ssotReplaced = glslCleaned.replace(
+      /\/\*\s*@ssot:providers-start\s*\*\/[\s\S]*?\/\*\s*@ssot:providers-end\s*\*\//,
+      () => toJs(buildGuardProvidersTable())
+    );
+    return [{ key: partName, src: ssotReplaced, prefix: '' }];
   }
   return [{ key: partName, src: glslCleaned, prefix: '' }];
 }
@@ -531,6 +704,7 @@ module.exports = {
   minifyEmbeddedGlslTemplates,
   stripJsFunctionsByName,
   stripUnusedUpstreamMenuObserver,
+  stripBrowserRuntimeCjsWrappers,
   preprocessPartToUnits,
   desugarInterpolatedTemplateTokens,
   foldStaticCssConstTokens,

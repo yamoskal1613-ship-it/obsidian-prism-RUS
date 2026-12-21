@@ -17,6 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 const installPluginMod = require(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'));
 
 function runBin(binPath, args, timeoutMs = 20000) {
@@ -93,15 +94,28 @@ function createMockCdpServer() {
             value: { ok: true, status: 'mounted' },
           },
         };
+      } else if (expr.includes('const targetHash =') && expr.includes('__agPrismInlineDiff')) {
+        result = {
+          result: {
+            type: 'object',
+            value: { ok: true, status: 'mounted' },
+          },
+        };
       } else if (
-        expr.includes('const targetHash =') &&
-        (expr.includes('__agPrismInlineDiff') ||
-          expr.includes('__agPrismThoughtSettingsUi') ||
-          expr.includes('__agPrismTelemetry') ||
-          expr.includes('__agPrismEffortSlider') ||
-          expr.includes('__agPrismHostEnhancer') ||
-          expr.includes('__agPrismContextMenu'))
+        !expr.includes('globalThis.__agCsUiMain') &&
+        !expr.includes('"codeHash":') &&
+        (expr.includes("channel: 'telemetry'") ||
+          expr.includes("channel: 'effortSlider'") ||
+          expr.includes("channel: 'workbenchEnhancer'") ||
+          expr.includes("channel: 'contextMenu'"))
       ) {
+        result = {
+          result: {
+            type: 'object',
+            value: { ok: true, status: 'mounted' },
+          },
+        };
+      } else if (expr.includes('const targetHash =') && expr.includes('__agPrismThoughtSettingsUi')) {
         result = {
           result: {
             type: 'object',
@@ -622,8 +636,7 @@ test(
       assert.ok(fs.existsSync(path.join(installDir, 'manifest.json')));
       assert.ok(fs.existsSync(path.join(installDir, '.watch.pid')));
 
-      const activeCfgPath = path.join(ROOT_DIR, 'config.example.json');
-      const expectedCfg = fs.readFileSync(activeCfgPath, 'utf8');
+      const expectedCfg = JSON.stringify(createFreshInstallConfig(), null, 2) + '\n';
       assert.equal(fs.readFileSync(path.join(installDir, 'config.json'), 'utf8'), expectedCfg);
 
       // Verify exact CDP sequence & valid JS payload
@@ -1263,6 +1276,8 @@ test('macOS Cold-start event-driven Launch Guard (default-on with opt-out): Laun
   assert.ok(setupSwift.includes('"--auto-relaunch"') && setupSwift.includes('"--no-auto-relaunch"'), 'Setup supports --auto-relaunch / --no-auto-relaunch');
   assert.ok(setupSwift.includes('CdpHelper.buildWatcherWatchArgs('), 'Setup uses shared buildWatcherWatchArgs helper');
   assert.match(setupSwift, /<key>LimitLoadToSessionType<\/key>\s*<string>Aqua<\/string>/, 'LaunchAgent limits load to Aqua GUI session');
+  assert.ok(cdpSwift.includes('static func createFreshInstallConfig()'), 'CdpClient.swift defines createFreshInstallConfig()');
+  assert.match(cdpSwift, /!FileManager\.default\.fileExists\(atPath:\s*cfgPath\)\s*\{\s*return createFreshInstallConfig\(\)/, 'CdpClient.swift readConfig returns createFreshInstallConfig() when config.json is missing');
   assert.match(setupSwift, /<key>ProcessType<\/key>\s*<string>Background<\/string>/, 'LaunchAgent sets ProcessType to Background');
 
   // 6) build-macos.mjs compiles LaunchGuard.swift into watcher & setup and links AppKit for Universal Watcher binary
@@ -1357,4 +1372,246 @@ print(before, try pipeCount())
   const counts = execFileSync(binary, { encoding: 'utf8', timeout: 15000 }).trim();
   const [before, after] = counts.split(/\s+/).map(Number);
   assert.equal(after, before, 'open pipe descriptors before and after repeated queries: ' + counts);
+});
+
+test('macOS Watcher listPages reuses shared URLSession and drains watchloop autoreleasepool', () => {
+  const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  const watcherSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift'), 'utf8');
+
+  // 1) listPages reuses a shared ephemeral URLSession with proxy and URLCache disabled
+  const sessionMatch = cdpSwift.match(/private static let listPagesSession:\s*URLSession\s*=\s*\{[\s\S]*?\n    \}\(\)/);
+  assert.ok(sessionMatch, 'CdpClient.swift must define shared private static let listPagesSession: URLSession');
+  assert.ok(sessionMatch[0].includes('URLSessionConfiguration.ephemeral'), 'listPagesSession must use ephemeral configuration');
+  assert.ok(sessionMatch[0].includes('cfg.connectionProxyDictionary = [:]'), 'listPagesSession must bypass system proxy');
+  assert.ok(sessionMatch[0].includes('cfg.urlCache = nil'), 'listPagesSession must disable URLCache');
+  assert.ok(
+    sessionMatch[0].includes('cfg.requestCachePolicy = .reloadIgnoringLocalCacheData'),
+    'listPagesSession must ignore local cache data'
+  );
+
+  const listPagesMatch = cdpSwift.match(/static func listPages\(port: Int\) throws -> \[CdpPageInfo\] \{[\s\S]*?\n    \}/);
+  assert.ok(listPagesMatch, 'CdpClient.swift must define static func listPages(port: Int)');
+  assert.ok(listPagesMatch[0].includes('listPagesSession.dataTask('), 'listPages must reuse listPagesSession');
+  assert.ok(!listPagesMatch[0].includes('URLSession(configuration:'), 'listPages must not allocate a new URLSession per call');
+  assert.ok(!listPagesMatch[0].includes('finishTasksAndInvalidate'), 'listPages must not invalidate shared listPagesSession');
+
+  // 2) Watcher main watch loop wraps each iteration in autoreleasepool
+  const loopMatch = watcherSwift.match(/let runMainWatchLoop:\s*\(\)\s*->\s*Void\s*=\s*\{[\s\S]*?while !isExiting\(\)\s*\{[\s\S]{0,200}autoreleasepool\s*\{/);
+  assert.ok(loopMatch, 'Watcher/main.swift runMainWatchLoop must wrap each while !isExiting() iteration in autoreleasepool');
+});
+
+test('macOS Watcher repeated listPages probes do not leak Mach ports', { skip: process.platform !== 'darwin' }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-port-leak-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  // Allocate and close an ephemeral loopback port so probes fail fast with ECONNREFUSED
+  const closedPort = await new Promise((resolve, reject) => {
+    const srv = http.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+    srv.on('error', reject);
+  });
+
+  const common = path.join(ROOT_DIR, 'installer/macos/Common');
+  const sources = ['MiniJson', 'CdpClient', 'LaunchGuard', 'RuntimeChannels']
+    .map(name => path.join(common, name + '.swift'));
+  const driver = path.join(dir, 'main.swift');
+  const binary = path.join(dir, 'probe');
+  fs.writeFileSync(driver, `
+import Foundation
+import Darwin
+
+func machPortCount() -> Int {
+    var names: mach_port_name_array_t?
+    var namesCount: mach_msg_type_number_t = 0
+    var types: mach_port_type_array_t?
+    var typesCount: mach_msg_type_number_t = 0
+    let kr = mach_port_names(mach_task_self_, &names, &namesCount, &types, &typesCount)
+    precondition(kr == KERN_SUCCESS)
+    if let names = names {
+        vm_deallocate(mach_task_self_, vm_address_t(bitPattern: names), vm_size_t(namesCount) * vm_size_t(MemoryLayout<mach_port_name_t>.size))
+    }
+    if let types = types {
+        vm_deallocate(mach_task_self_, vm_address_t(bitPattern: types), vm_size_t(typesCount) * vm_size_t(MemoryLayout<mach_port_type_t>.size))
+    }
+    return Int(namesCount)
+}
+
+let port = ${closedPort}
+let q = DispatchQueue(label: "test.watchloop")
+let done = DispatchSemaphore(value: 0)
+var before = 0
+var after = 0
+
+q.async {
+    // Warm up the shared URLSession before measuring steady-state port count.
+    autoreleasepool { _ = try? CdpHelper.listPages(port: port) }
+    Thread.sleep(forTimeInterval: 0.2)
+    before = machPortCount()
+    for _ in 0..<60 {
+        autoreleasepool {
+            _ = try? CdpHelper.listPages(port: port)
+        }
+    }
+    Thread.sleep(forTimeInterval: 0.2)
+    after = machPortCount()
+    done.signal()
+}
+
+done.wait()
+print(before, after)
+`);
+  execFileSync('xcrun', ['swiftc', '-swift-version', '5', ...sources, driver, '-o', binary]);
+  const counts = execFileSync(binary, { encoding: 'utf8', timeout: 20000 }).trim();
+  const [before, after] = counts.split(/\s+/).map(Number);
+  assert.ok(
+    after - before <= 10,
+    `Mach ports grew excessively after 60 listPages probes: before=${before}, after=${after}`
+  );
+});
+
+test('macOS CdpSession retain-cycle cleanup, Watcher onClose session.close(), and Swift array hiddenDockTabs/telemetry list normalization', () => {
+  const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  const watcherSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift'), 'utf8');
+
+  assert.equal(cdpSwift.includes('\r\n'), false, 'CdpClient.swift must use pure LF');
+  assert.equal(watcherSwift.includes('\r\n'), false, 'Watcher/main.swift must use pure LF');
+  assert.ok(
+    Buffer.byteLength(cdpSwift, 'utf8') <= 121111,
+    `CdpClient.swift exceeded 121111 byte budget: ${Buffer.byteLength(cdpSwift, 'utf8')}`
+  );
+
+  // 1) CdpSession markClosed breaks URLSession delegate retain cycle and clears listeners/callbacks
+  const markClosedMatch = cdpSwift.match(/private func markClosed\(\)\s*\{[\s\S]*?\n    \}/);
+  assert.ok(markClosedMatch, 'CdpClient.swift must define private func markClosed()');
+  const markClosedBody = markClosedMatch[0];
+  assert.ok(markClosedBody.includes('invalidateAndCancel()'), 'markClosed() must call invalidateAndCancel()');
+  assert.ok(markClosedBody.includes('urlSession = nil'), 'markClosed() must clear urlSession = nil');
+  assert.ok(markClosedBody.includes('wsTask = nil'), 'markClosed() must clear wsTask = nil');
+  assert.ok(markClosedBody.includes('listeners.removeAll()'), 'markClosed() must clear listeners.removeAll()');
+  assert.ok(markClosedBody.includes('onClose = nil'), 'markClosed() must clear onClose = nil');
+  assert.match(cdpSwift, /func close\(\)\s*\{\s*markClosed\(\)\s*\}/, 'close() delegates cleanly to markClosed()');
+
+  // 2) Watcher s.onClose calls removed.session.close()
+  const onCloseMatch = watcherSwift.match(/s\.onClose\s*=\s*\{[\s\S]*?\n                \}/);
+  assert.ok(onCloseMatch, 'Watcher/main.swift must assign s.onClose');
+  assert.ok(onCloseMatch[0].includes('removed.session.close()'), 'Watcher s.onClose must call removed.session.close()');
+
+  // 3) Swift normalizeHiddenDockTabs & normListStr handle array hiddenDockTabs and telemetryMetrics/telemetryCardOrder
+  const normTabsMatch = cdpSwift.match(/static func normalizeHiddenDockTabs\(_ raw: JsonValue\) -> String\?\s*\{[\s\S]*?\n    \}/);
+  assert.ok(normTabsMatch, 'CdpClient.swift must define normalizeHiddenDockTabs(_ raw: JsonValue) -> String?');
+  assert.ok(normTabsMatch[0].includes('raw.arrayValue') && normTabsMatch[0].includes('a.count <= 16'), 'normalizeHiddenDockTabs must validate array input (<=16 items)');
+  assert.ok(normTabsMatch[0].includes('utf16.count > 64'), 'normalizeHiddenDockTabs must enforce <=64 UTF-16 length per item');
+
+  const normListMatch = cdpSwift.match(/private static func normListStr\(_ v: JsonValue\) -> String\s*\{[\s\S]*?\n    \}/);
+  assert.ok(normListMatch, 'CdpClient.swift must define normListStr(_ v: JsonValue) -> String');
+  assert.ok(normListMatch[0].includes('v.arrayValue') && normListMatch[0].includes('sanitizeCustomFont('), 'normListStr must convert arrays and apply 160-char/control-char sanitization');
+
+  const reconcileMatch = cdpSwift.match(/static func reconcileConfigAliases\([\s\S]*?\n    \}/);
+  assert.ok(reconcileMatch, 'CdpClient.swift must define reconcileConfigAliases');
+  assert.ok(
+    reconcileMatch[0].includes('"telemetryMetrics"') &&
+      reconcileMatch[0].includes('"telemetryCardOrder"') &&
+      reconcileMatch[0].includes('normListStr('),
+    'reconcileConfigAliases must normalize telemetryMetrics and telemetryCardOrder via normListStr'
+  );
+  assert.ok(
+    reconcileMatch[0].includes('out["hiddenDockTabs"], let nt = normalizeHiddenDockTabs(ht)'),
+    'reconcileConfigAliases must pass raw JsonValue for hiddenDockTabs to normalizeHiddenDockTabs'
+  );
+  assert.ok(
+    cdpSwift.includes('if key == "hiddenDockTabs" { return normalizeHiddenDockTabs(value) != nil }'),
+    'validateConfigEntry must pass raw JsonValue for hiddenDockTabs to normalizeHiddenDockTabs'
+  );
+});
+
+test('macOS P0-2: Watcher setting-resolve ack protocol, clientEpoch plumbing & CdpClient __ackEpoch refresh', () => {
+  const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  const watcherSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift'), 'utf8');
+
+  // 1) CdpClient.buildConfigRefreshExpression accepts ackEpoch and injects __ackEpoch only when positive
+  const refreshFnMatch = cdpSwift.match(/static func buildConfigRefreshExpression\([\s\S]*?\n    \}/);
+  assert.ok(refreshFnMatch, 'CdpClient.swift must define buildConfigRefreshExpression');
+  const refreshFn = refreshFnMatch[0];
+  assert.ok(
+    refreshFn.startsWith('static func buildConfigRefreshExpression(baseDir: String, manifest: PluginManifest, ackEpoch: Int64 = 0) -> String {'),
+    'buildConfigRefreshExpression must accept ackEpoch: Int64 = 0'
+  );
+  assert.ok(
+    refreshFn.includes('if ackEpoch > 0 { nextCfg["__ackEpoch"] = .int(ackEpoch) }'),
+    'buildConfigRefreshExpression must inject __ackEpoch when ackEpoch > 0'
+  );
+  assert.ok(
+    refreshFn.includes("effectiveCfg.thoughtTranslate !== 'off'") &&
+      refreshFn.includes("removeAttribute('data-ag-prism-thought-view')"),
+    'thoughtView off removal contracts must stay intact'
+  );
+  assert.ok(
+    cdpSwift.includes('static func extractSchemaInteger(_ value: JsonValue) -> Int64? {') &&
+      !cdpSwift.includes('private static func extractSchemaInteger'),
+    'extractSchemaInteger must be module-visible for the Watcher'
+  );
+
+  // 2) AttachedEntry buffers clientEpoch acks behind ctxLock
+  const entryMatch = watcherSwift.match(/final class AttachedEntry \{[\s\S]*?\n\}/);
+  assert.ok(entryMatch, 'Watcher must define AttachedEntry');
+  const entryBlock = entryMatch[0];
+  assert.ok(entryBlock.includes('private var pendingAckEpoch: Int64 = 0'), 'AttachedEntry must store pendingAckEpoch');
+  assert.ok(entryBlock.includes('func updatePendingAckEpoch(_ epoch: Int64)'), 'AttachedEntry must expose updatePendingAckEpoch');
+  assert.ok(entryBlock.includes('guard epoch > 0 else { return }'), 'updatePendingAckEpoch must ignore non-positive epochs');
+  assert.ok(entryBlock.includes('pendingAckEpoch = max(pendingAckEpoch, epoch)'), 'updatePendingAckEpoch must keep the max epoch');
+  assert.ok(entryBlock.includes('func takePendingAckEpoch() -> Int64'), 'AttachedEntry must expose takePendingAckEpoch');
+  assert.ok(entryBlock.includes('pendingAckEpoch = 0'), 'takePendingAckEpoch must reset the buffered epoch');
+
+  // 3) Runtime.bindingCalled parses id/clientEpoch and asynchronously resolves via window.__agPrismSettingResolve
+  const bindingMatch = watcherSwift.match(/s\.on\("Runtime\.bindingCalled"\)[\s\S]*?\n                \}/);
+  assert.ok(bindingMatch, 'Watcher must register Runtime.bindingCalled');
+  const bindingBlock = bindingMatch[0];
+  for (const needle of [
+    'kv["id"].flatMap',
+    'if case .int(let n) = v { return "\\(n)" }',
+    'if case .double(let d) = v { return "\\(Int64(d))" }',
+    'MiniJson.stringifyString(sv)',
+    'kv["clientEpoch"].flatMap { CdpHelper.extractSchemaInteger($0) }',
+    'params["executionContextId"]?.intValue',
+    'func sendResolve(_ ok: Bool, _ err: String?)',
+    '"config": ok ? .object(CdpHelper.readConfig(baseDir: self.baseDir, manifest: manifestSnap)) : .null',
+    'if clientEpoch > 0 { res["epoch"] = .int(clientEpoch) }',
+    'res["error"] = .string(err ?? "config_write_failed")',
+    'window.__agPrismSettingResolve?.(\\(idJ),',
+    'DispatchQueue.global(qos: .userInitiated).async { _ = try? s.send("Runtime.evaluate", params: rp) }',
+    'rp["contextId"] = .int(Int64(c))',
+    'entry.updatePendingAckEpoch(clientEpoch)',
+    'sendResolve(true, nil)',
+    'sendResolve(false, "config_write_failed")',
+  ]) {
+    assert.ok(bindingBlock.includes(needle), `Runtime.bindingCalled must include ${needle}`);
+  }
+
+  // 4) performReload passes each entry's pending ack epoch into the fast config refresh
+  assert.ok(watcherSwift.includes('let entryAck = entry.takePendingAckEpoch()'), 'performReload must take pending ack per entry');
+  assert.ok(
+    watcherSwift.includes('CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest, ackEpoch: entryAck)'),
+    'performReload must build the fast refresh expression with the per-entry ack epoch'
+  );
+  assert.ok(
+    watcherSwift.includes('if !fastRefreshed && entryAck > 0 { entry.updatePendingAckEpoch(entryAck) }'),
+    'performReload must restore the ack epoch when the fast refresh throws or reports refreshed:false'
+  );
+
+  // 5) Byte budgets, pure LF and no BOM
+  assert.equal(cdpSwift.includes('\r\n'), false, 'CdpClient.swift must use pure LF');
+  assert.equal(watcherSwift.includes('\r\n'), false, 'Watcher/main.swift must use pure LF');
+  assert.equal(cdpSwift.startsWith('﻿'), false, 'CdpClient.swift must not contain UTF-8 BOM');
+  assert.equal(watcherSwift.startsWith('﻿'), false, 'Watcher/main.swift must not contain UTF-8 BOM');
+  assert.ok(
+    Buffer.byteLength(cdpSwift, 'utf8') <= 121111,
+    `CdpClient.swift exceeded 121111 byte budget: ${Buffer.byteLength(cdpSwift, 'utf8')}`
+  );
+  assert.ok(
+    Buffer.byteLength(watcherSwift, 'utf8') <= 73129,
+    `Watcher/main.swift exceeded 73129 byte budget: ${Buffer.byteLength(watcherSwift, 'utf8')}`
+  );
 });

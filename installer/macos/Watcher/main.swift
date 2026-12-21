@@ -21,37 +21,25 @@ final class AttachedEntry {
     var mainFrameId: String = ""
     var hasFrameTree: Bool = false
     var contextFrames: [Int: FrameContextMeta] = [:]
+    private var pendingAckEpoch: Int64 = 0
 
     init(session: CdpSession, scriptId: String? = nil, omniScriptId: String? = nil, thoughtScriptId: String? = nil, inlineDiffScriptId: String? = nil, title: String) {
-        self.session = session
-        self.scriptId = scriptId
-        self.omniScriptId = omniScriptId
-        self.thoughtScriptId = thoughtScriptId
-        self.inlineDiffScriptId = inlineDiffScriptId
-        self.title = title
+        self.session = session; self.scriptId = scriptId; self.omniScriptId = omniScriptId; self.thoughtScriptId = thoughtScriptId; self.inlineDiffScriptId = inlineDiffScriptId; self.title = title
     }
 
     func setMainFrame(_ id: String) { guard !id.isEmpty else { return }; ctxLock.lock(); mainFrameId = id; hasFrameTree = true; ctxLock.unlock() }
     func recordContext(id: Int, meta: FrameContextMeta) { ctxLock.lock(); contextFrames[id] = meta; ctxLock.unlock() }
     func removeContext(id: Int) { ctxLock.lock(); contextFrames.removeValue(forKey: id); ctxLock.unlock() }
     func clearContexts() { ctxLock.lock(); contextFrames.removeAll(); ctxLock.unlock() }
+    func updatePendingAckEpoch(_ epoch: Int64) { guard epoch > 0 else { return }; ctxLock.lock(); pendingAckEpoch = max(pendingAckEpoch, epoch); ctxLock.unlock() }
+    func takePendingAckEpoch() -> Int64 { ctxLock.lock(); let v = pendingAckEpoch; pendingAckEpoch = 0; ctxLock.unlock(); return v }
 
     func isTrustedMainFrameBinding(_ params: [String: JsonValue]) -> Bool {
-        ctxLock.lock()
-        defer { ctxLock.unlock() }
-        if let ctxId = params["executionContextId"]?.intValue,
-           let meta = contextFrames[ctxId] {
-            if !meta.isDefault { return false }
-            if !meta.contextType.isEmpty && meta.contextType != "default" { return false }
-            if !mainFrameId.isEmpty && !meta.frameId.isEmpty && meta.frameId != mainFrameId {
-                return false
-            }
-            return true
+        ctxLock.lock(); defer { ctxLock.unlock() }
+        if let ctxId = params["executionContextId"]?.intValue, let meta = contextFrames[ctxId] {
+            return meta.isDefault && (meta.contextType.isEmpty || meta.contextType == "default") && (mainFrameId.isEmpty || meta.frameId.isEmpty || meta.frameId == mainFrameId)
         }
-        if hasFrameTree {
-            if params["executionContextId"]?.intValue == nil { return false }
-            if !contextFrames.isEmpty { return false }
-        }
+        if hasFrameTree { return params["executionContextId"]?.intValue != nil && contextFrames.isEmpty }
         return true
     }
 }
@@ -84,12 +72,9 @@ final class WatcherApp {
 
     func log(_ line: String) {
         guard isWatch else { return }
-        logLock.lock()
-        defer { logLock.unlock() }
+        logLock.lock(); defer { logLock.unlock() }
         let fm = FileManager.default
-        if let attrs = try? fm.attributesOfItem(atPath: logFile),
-           let size = attrs[.size] as? NSNumber,
-           size.int64Value > 1024 * 1024 {
+        if let attrs = try? fm.attributesOfItem(atPath: logFile), let size = attrs[.size] as? NSNumber, size.int64Value > 1024 * 1024 {
             try? "".write(toFile: logFile, atomically: false, encoding: .utf8)
         }
         let fmt = ISO8601DateFormatter()
@@ -109,10 +94,7 @@ final class WatcherApp {
 
     static func writeResult(outFile: String?, ok: Bool, message: String, pages: [String]?) {
         guard let outFile = outFile, !outFile.isEmpty else { return }
-        var obj: [String: JsonValue] = [
-            "ok": .bool(ok),
-            "message": .string(message)
-        ]
+        var obj: [String: JsonValue] = ["ok": .bool(ok), "message": .string(message)]
         if let pages = pages {
             obj["pages"] = .array(pages.map { .string($0) })
         }
@@ -121,8 +103,7 @@ final class WatcherApp {
     }
 
     private func readPidFile() -> Int32? {
-        guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8) else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8) else { return nil }; let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let pid = Int32(trimmed), pid > 0 { return pid }
         return nil
     }
@@ -171,13 +152,9 @@ final class WatcherApp {
     }
 
     func runRemove(overridePort: Int?, outFile: String?) -> Int32 {
-        let manifest = try? PluginManifest.load(baseDir: baseDir)
-        stopRunningWatcherInDir()
+        let manifest = try? PluginManifest.load(baseDir: baseDir); stopRunningWatcherInDir()
         var cleaned: [String] = []
-        if let port = CdpHelper.readPort(overridePort: overridePort),
-           let removeExpr = manifest?.removeExpression,
-           !removeExpr.isEmpty,
-           let pages = try? CdpHelper.listPages(port: port) {
+        if let port = CdpHelper.readPort(overridePort: overridePort), let removeExpr = manifest?.removeExpression, !removeExpr.isEmpty, let pages = try? CdpHelper.listPages(port: port) {
             for page in pages {
                 if let session = try? CdpSession.connect(wsUrl: page.webSocketDebuggerUrl, timeoutMs: 3000) {
                     defer { session.close() }
@@ -278,33 +255,24 @@ final class WatcherApp {
         do {
             manifest = try PluginManifest.load(baseDir: baseDir)
         } catch {
-            log(InstallerI18n.tr(
-                "[!] 初始化加载失败: \(error.localizedDescription)",
-                "[!] Failed to initialize: \(error.localizedDescription)"
-            ))
+            log(InstallerI18n.tr("[!] 初始化加载失败: \(error.localizedDescription)", "[!] Failed to initialize: \(error.localizedDescription)"))
             releasePidFile(selfPid: selfPid)
             flock(lockFd, LOCK_UN)
             close(lockFd)
             return 1
         }
 
-        log(InstallerI18n.tr(
-            "[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID \(selfPid))，每 2 秒检查一次窗口",
-            "[*] Obsidian Prism (obsidian-prism) watcher started (PID \(selfPid)), polling windows every 2s"
-        ))
+        log(InstallerI18n.tr("[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID \(selfPid))，每 2 秒检查一次窗口", "[*] Obsidian Prism (obsidian-prism) watcher started (PID \(selfPid)), polling windows every 2s"))
 
         let stateLock = NSLock()
         var attached: [String: AttachedEntry] = [:]
         var attaching: Set<String> = []
         var lastDirStamp: [String: String] = [:]
 
-        // 懒加载兜底脚本：仅在确认原生 Daemon 离线、由 Watcher 接管时才读取拼接
+        // Lazy-load fallback scripts when native Daemon is offline
         let ensureFallbackScriptsLoaded: () -> Void = {
-            stateLock.lock()
-            if fallbackScriptsLoaded { stateLock.unlock(); return }
-            stateLock.unlock()
-            guard let m = try? PluginManifest.load(baseDir: self.baseDir),
-                  let expr = try? CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: m) else { return }
+            stateLock.lock(); if fallbackScriptsLoaded { stateLock.unlock(); return }; stateLock.unlock()
+            guard let m = try? PluginManifest.load(baseDir: self.baseDir), let expr = try? CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: m) else { return }
             let cfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: m)
             let omni = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: m)
             let thought = CdpHelper.shouldEnableThought(cfg) ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: cfg) : ""
@@ -368,12 +336,10 @@ final class WatcherApp {
             }
             entry.omniScriptId = replaceDocScript(entry.session, entry.omniScriptId, omniExprToUse)
             if !omniExprToUse.isEmpty { _ = try? entry.session.evaluate(omniExprToUse, awaitPromise: false) }
-            let hadThought = (entry.thoughtScriptId?.isEmpty == false)
-            entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, thoughtExprToUse)
+            let hadThought = (entry.thoughtScriptId?.isEmpty == false); entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, thoughtExprToUse)
             if !thoughtExprToUse.isEmpty { _ = try? entry.session.evaluate(thoughtExprToUse, awaitPromise: false) }
             else if hadThought { _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false) }
-            let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false)
-            entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, inlineDiffExprToUse)
+            let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false); entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, inlineDiffExprToUse)
             if !inlineDiffExprToUse.isEmpty { _ = try? entry.session.evaluate(inlineDiffExprToUse, awaitPromise: false) }
             else if hadInlineDiff { _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false) }
             let prevRuntimeIds = RuntimeChannelFallback.syncNewDocScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds, enabledExprs: runtimeChannelsToUse)
@@ -402,10 +368,8 @@ final class WatcherApp {
                     let removed = attached.removeValue(forKey: page.id)
                     stateLock.unlock()
                     if let removed = removed {
-                        self.log(InstallerI18n.tr(
-                            "[-] 窗口已关闭: \(removed.title)",
-                            "[-] Window closed: \(removed.title)"
-                        ))
+                        removed.session.close()
+                        self.log(InstallerI18n.tr("[-] 窗口已关闭: \(removed.title)", "[-] Window closed: \(removed.title)"))
                     }
                 }
 
@@ -436,48 +400,49 @@ final class WatcherApp {
                 }
 
                 _ = try s.send("Page.enable", params: nil, timeoutMs: 5000)
-                if let ftRes = try? s.send("Page.getFrameTree", params: nil, timeoutMs: 3000),
-                   let topId = ftRes["frameTree"]?.objectValue?["frame"]?.objectValue?["id"]?.stringValue,
-                   !topId.isEmpty {
+                if let ftRes = try? s.send("Page.getFrameTree", params: nil, timeoutMs: 3000), let topId = ftRes["frameTree"]?.objectValue?["frame"]?.objectValue?["id"]?.stringValue, !topId.isEmpty {
                     entry.setMainFrame(topId)
                 }
                 s.on("Runtime.bindingCalled") { params in
-                    guard entry.isTrustedMainFrameBinding(params) else { return }
-                    guard let name = params["name"]?.stringValue,
-                          let payloadStr = params["payload"]?.stringValue else { return }
-                    stateLock.lock()
-                    let manifestSnap = manifest
-                    stateLock.unlock()
-                    guard name == manifestSnap.settingBinding || name == "__agClaudeStyleSetting" else { return }
-                    guard let kv = try? MiniJson.parseObject(payloadStr) else { return }
-
-                    if kv["action"]?.stringValue == "patch-batch",
-                       let entriesObj = kv["entries"]?.objectValue {
-                        if CdpHelper.updateConfigBatch(baseDir: self.baseDir, manifest: manifestSnap, entries: entriesObj) {
-                            if !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) {
-                                _ = CdpHelper.updateConfigBatch(baseDir: self.pluginDir, manifest: manifestSnap, entries: entriesObj)
-                            }
-                            self.log(InstallerI18n.tr(
-                                "[⚙] 批量设置已保存 (\(entriesObj.count) 项)",
-                                "[⚙] Batch settings saved (\(entriesObj.count) items)"
-                            ))
-                        }
-                        return
+                    guard entry.isTrustedMainFrameBinding(params), let name = params["name"]?.stringValue, let payloadStr = params["payload"]?.stringValue else { return }
+                    stateLock.lock(); let manifestSnap = manifest; stateLock.unlock()
+                    guard name == manifestSnap.settingBinding || name == "__agClaudeStyleSetting", let kv = try? MiniJson.parseObject(payloadStr) else { return }
+                    let idJson: String? = kv["id"].flatMap { v in
+                        if case .int(let n) = v { return "\(n)" }
+                        if case .double(let d) = v { return "\(Int64(d))" }
+                        let sv = v.stringValue ?? ""
+                        return sv.isEmpty ? nil : MiniJson.stringifyString(sv)
                     }
-
-                    if let key = kv["key"]?.stringValue,
-                       let value = kv["value"] {
-                        if CdpHelper.updateConfigSetting(baseDir: self.baseDir, manifest: manifestSnap, key: key, value: value) {
-                            if !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) {
-                                _ = CdpHelper.updateConfigSetting(baseDir: self.pluginDir, manifest: manifestSnap, key: key, value: value)
-                            }
+                    let clientEpoch = max(0, kv["clientEpoch"].flatMap { CdpHelper.extractSchemaInteger($0) } ?? 0)
+                    let ctxId = params["executionContextId"]?.intValue
+                    func sendResolve(_ ok: Bool, _ err: String?) {
+                        guard let idJ = idJson else { return }
+                        var res: [String: JsonValue] = ["ok": .bool(ok), "config": ok ? .object(CdpHelper.readConfig(baseDir: self.baseDir, manifest: manifestSnap)) : .null]
+                        if clientEpoch > 0 { res["epoch"] = .int(clientEpoch) }; if !ok { res["error"] = .string(err ?? "config_write_failed") }
+                        var rp: [String: JsonValue] = ["expression": .string("window.__agPrismSettingResolve?.(\(idJ),\(MiniJson.stringify(.object(res), pretty: false)))"), "returnByValue": .bool(true), "awaitPromise": .bool(false)]
+                        if let c = ctxId { rp["contextId"] = .int(Int64(c)) }
+                        DispatchQueue.global(qos: .userInitiated).async { _ = try? s.send("Runtime.evaluate", params: rp) }
+                    }
+                    func upd(_ d: String, _ b: [String: JsonValue]?, _ k: String, _ v: JsonValue) -> Bool {
+                        b.map { CdpHelper.updateConfigBatch(baseDir: d, manifest: manifestSnap, entries: $0) } ?? CdpHelper.updateConfigSetting(baseDir: d, manifest: manifestSnap, key: k, value: v)
+                    }
+                    func write(_ b: [String: JsonValue]?, _ k: String, _ v: JsonValue) -> Bool {
+                        let ok = upd(self.baseDir, b, k, v); if ok && !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) { _ = upd(self.pluginDir, b, k, v) }; return ok
+                    }
+                    if kv["action"]?.stringValue == "patch-batch", let entries = kv["entries"]?.objectValue {
+                        if write(entries, "", .null) {
+                            if clientEpoch > 0 { entry.updatePendingAckEpoch(clientEpoch) }
+                            self.log(InstallerI18n.tr("[⚙] 批量设置已保存 (\(entries.count) 项)", "[⚙] Batch settings saved (\(entries.count) items)"))
+                            sendResolve(true, nil)
+                        } else { sendResolve(false, "config_write_failed") }
+                    } else if let key = kv["key"]?.stringValue, let value = kv["value"] {
+                        if write(nil, key, value) {
+                            if clientEpoch > 0 { entry.updatePendingAckEpoch(clientEpoch) }
                             let valStr = MiniJson.stringify(value, pretty: false)
-                            self.log(InstallerI18n.tr(
-                                "[⚙] 设置已保存: \(key) = \(valStr)",
-                                "[⚙] Setting saved: \(key) = \(valStr)"
-                            ))
-                        }
-                    }
+                            self.log(InstallerI18n.tr("[⚙] 设置已保存: \(key) = \(valStr)", "[⚙] Setting saved: \(key) = \(valStr)"))
+                            sendResolve(true, nil)
+                        } else { sendResolve(false, "config_write_failed") }
+                    } else { sendResolve(false, "config_write_failed") }
                 }
 
                 _ = try s.send("Runtime.enable", params: nil, timeoutMs: 5000)
@@ -503,10 +468,7 @@ final class WatcherApp {
 
                 let evalVal = try applyToEntry(entry, exprSnap, omniSnap, thoughtSnap, inlineDiffSnap, runtimeChannelsSnap)
                 let status = evalVal.objectValue?["status"]?.stringValue ?? "ok"
-                self.log(InstallerI18n.tr(
-                    "[✓] 已注入 obsidian-prism: \(title) (\(status))",
-                    "[✓] Injected obsidian-prism: \(title) (\(status))"
-                ))
+                self.log(InstallerI18n.tr("[✓] 已注入 obsidian-prism: \(title) (\(status))", "[✓] Injected obsidian-prism: \(title) (\(status))"))
             } catch {
                 stateLock.lock()
                 attaching.remove(page.id)
@@ -515,10 +477,7 @@ final class WatcherApp {
                 removed?.session.close()
                 session?.close()
                 let pageTitle = CdpHelper.shortTitle(page)
-                self.log(InstallerI18n.tr(
-                    "[!] 注入失败，稍后重试: \(pageTitle) — \(error.localizedDescription)",
-                    "[!] Injection failed, will retry: \(pageTitle) — \(error.localizedDescription)"
-                ))
+                self.log(InstallerI18n.tr("[!] 注入失败，稍后重试: \(pageTitle) — \(error.localizedDescription)", "[!] Injection failed, will retry: \(pageTitle) — \(error.localizedDescription)"))
             }
         }
 
@@ -527,83 +486,40 @@ final class WatcherApp {
         var pendingChangedHint: String?
 
         let performReload: (String?) -> Void = { hintName in
-            pendingReloadWork?.cancel()
-            pendingReloadWork = nil
-            pendingChangedHint = nil
-
+            pendingReloadWork?.cancel(); pendingReloadWork = nil; pendingChangedHint = nil
             let currentStamp = self.computeDirStamp()
-            stateLock.lock()
-            let detectedChange = self.firstChangedFile(oldStamp: lastDirStamp, newStamp: currentStamp)
-            if detectedChange == nil {
-                stateLock.unlock()
-                return
-            }
-            lastDirStamp = currentStamp
-            stateLock.unlock()
-
+            stateLock.lock(); let detectedChange = self.firstChangedFile(oldStamp: lastDirStamp, newStamp: currentStamp); if detectedChange == nil { stateLock.unlock(); return }
+            lastDirStamp = currentStamp; stateLock.unlock()
             let changedName = detectedChange ?? hintName ?? "config.json"
             do {
                 let nextManifest = try PluginManifest.load(baseDir: self.baseDir)
-                let nextCfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: nextManifest)
-                let nextExpr = try CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: nextManifest)
-                let nextOmniExpr = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: nextManifest)
-                let nextThoughtExpr = CdpHelper.shouldEnableThought(nextCfg)
-                    ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: nextCfg)
-                    : ""
-                let nextInlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: self.baseDir, cfg: nextCfg)
-                let nextRuntimeChannels = RuntimeChannelFallback.loadEnabledExpressions(baseDir: self.baseDir, cfg: nextCfg)
-                let fastCfgExpr: String? = ((changedName as NSString).lastPathComponent.caseInsensitiveCompare("config.json") == .orderedSame)
-                    ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest)
-                    : nil
-                stateLock.lock()
-                let prevThoughtExpr = currentThoughtExpr
-                let prevInlineDiffExpr = currentInlineDiffExpr
-                let prevRuntimeChannels = currentRuntimeChannels
-                manifest = nextManifest
-                currentExpr = nextExpr
-                currentOmniExpr = nextOmniExpr
-                currentThoughtExpr = nextThoughtExpr
-                currentInlineDiffExpr = nextInlineDiffExpr
-                currentRuntimeChannels = nextRuntimeChannels
-                fallbackScriptsLoaded = true
-                let entries = Array(attached.values)
-                stateLock.unlock()
-
-                var n = 0
-                for entry in entries {
+                let nextCfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: nextManifest); let nextExpr = try CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: nextManifest)
+                let nextOmniExpr = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: nextManifest); let nextInlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: self.baseDir, cfg: nextCfg)
+                let nextThoughtExpr = CdpHelper.shouldEnableThought(nextCfg) ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: nextCfg) : ""; let nextRuntimeChannels = RuntimeChannelFallback.loadEnabledExpressions(baseDir: self.baseDir, cfg: nextCfg)
+                let fastCfgExpr: String? = (changedName as NSString).lastPathComponent.caseInsensitiveCompare("config.json") == .orderedSame ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest) : nil
+                stateLock.lock(); let prevThoughtExpr = currentThoughtExpr, prevInlineDiffExpr = currentInlineDiffExpr, prevRuntimeChannels = currentRuntimeChannels
+                manifest = nextManifest; currentExpr = nextExpr; currentOmniExpr = nextOmniExpr; currentThoughtExpr = nextThoughtExpr; currentInlineDiffExpr = nextInlineDiffExpr; currentRuntimeChannels = nextRuntimeChannels
+                fallbackScriptsLoaded = true; let entries = Array(attached.values); stateLock.unlock()
+                var n = 0; for entry in entries {
                     if let fastExpr = fastCfgExpr {
-                        entry.scriptId = replaceDocScript(entry.session, entry.scriptId, nextExpr)
-                        entry.omniScriptId = replaceDocScript(entry.session, entry.omniScriptId, nextOmniExpr)
-                        let hadThought = (entry.thoughtScriptId?.isEmpty == false) || !prevThoughtExpr.isEmpty
-                        entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, nextThoughtExpr)
-                        let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false) || !prevInlineDiffExpr.isEmpty
-                        entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, nextInlineDiffExpr)
-                        var prevRuntimeIds = RuntimeChannelFallback.syncNewDocScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds, enabledExprs: nextRuntimeChannels)
-                        for k in prevRuntimeChannels.keys { prevRuntimeIds.insert(k) }
-                        let fastRefreshed = (try? entry.session.evaluate(fastExpr, awaitPromise: false))?.objectValue?["refreshed"]?.boolValue == true
+                        entry.scriptId = replaceDocScript(entry.session, entry.scriptId, nextExpr); entry.omniScriptId = replaceDocScript(entry.session, entry.omniScriptId, nextOmniExpr)
+                        let hadThought = (entry.thoughtScriptId?.isEmpty == false) || !prevThoughtExpr.isEmpty; entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, nextThoughtExpr)
+                        let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false) || !prevInlineDiffExpr.isEmpty; entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, nextInlineDiffExpr)
+                        var prevRuntimeIds = RuntimeChannelFallback.syncNewDocScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds, enabledExprs: nextRuntimeChannels); for k in prevRuntimeChannels.keys { prevRuntimeIds.insert(k) }
+                        let entryAck = entry.takePendingAckEpoch(); let entryFastExpr = entryAck > 0 ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest, ackEpoch: entryAck) : fastExpr
+                        let fastRes = try? entry.session.evaluate(entryFastExpr, awaitPromise: false); let fastRefreshed = fastRes?.objectValue?["refreshed"]?.boolValue == true; if !fastRefreshed && entryAck > 0 { entry.updatePendingAckEpoch(entryAck) }
                         let mainOk = fastRefreshed || ((try? entry.session.evaluate(nextExpr, awaitPromise: false)) != nil)
                         if mainOk {
                             if !nextOmniExpr.isEmpty { _ = try? entry.session.evaluate(nextOmniExpr, awaitPromise: false) }
-                            if !nextThoughtExpr.isEmpty { _ = try? entry.session.evaluate(nextThoughtExpr, awaitPromise: false) }
-                            else if hadThought { _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false) }
-                            if !nextInlineDiffExpr.isEmpty { _ = try? entry.session.evaluate(nextInlineDiffExpr, awaitPromise: false) }
-                            else if hadInlineDiff { _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false) }
-                            RuntimeChannelFallback.evaluateSynced(entry.session, baseDir: self.baseDir, enabledExprs: nextRuntimeChannels, previouslyMounted: prevRuntimeIds)
-                            n += 1
+                            if !nextThoughtExpr.isEmpty { _ = try? entry.session.evaluate(nextThoughtExpr, awaitPromise: false) } else if hadThought { _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false) }
+                            if !nextInlineDiffExpr.isEmpty { _ = try? entry.session.evaluate(nextInlineDiffExpr, awaitPromise: false) } else if hadInlineDiff { _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false) }
+                            RuntimeChannelFallback.evaluateSynced(entry.session, baseDir: self.baseDir, enabledExprs: nextRuntimeChannels, previouslyMounted: prevRuntimeIds); n += 1
                         }
-                    } else if (try? applyToEntry(entry, nextExpr, nextOmniExpr, nextThoughtExpr, nextInlineDiffExpr, nextRuntimeChannels)) != nil {
-                        n += 1
-                    }
+                    } else if (try? applyToEntry(entry, nextExpr, nextOmniExpr, nextThoughtExpr, nextInlineDiffExpr, nextRuntimeChannels)) != nil { n += 1 }
                 }
-                self.log(InstallerI18n.tr(
-                    "[↻] \(changedName) 已变更，已热更新 \(n) 个窗口",
-                    "[↻] \(changedName) changed, hot-reloaded \(n) window(s)"
-                ))
+                self.log(InstallerI18n.tr("[↻] \(changedName) 已变更，已热更新 \(n) 个窗口", "[↻] \(changedName) changed, hot-reloaded \(n) window(s)"))
             } catch {
-                self.log(InstallerI18n.tr(
-                    "[!] 读取文件失败: \(error.localizedDescription)",
-                    "[!] Failed to read file: \(error.localizedDescription)"
-                ))
+                self.log(InstallerI18n.tr("[!] 读取文件失败: \(error.localizedDescription)", "[!] Failed to read file: \(error.localizedDescription)"))
             }
         }
 
@@ -655,11 +571,7 @@ final class WatcherApp {
                 try? fm.copyItem(atPath: pluginCfg, toPath: baseCfg)
                 return
             }
-            if let pAttrs = try? fm.attributesOfItem(atPath: pluginCfg),
-               let bAttrs = try? fm.attributesOfItem(atPath: baseCfg),
-               let pMtime = pAttrs[.modificationDate] as? Date,
-               let bMtime = bAttrs[.modificationDate] as? Date,
-               pMtime.timeIntervalSince(bMtime) > 0.25 {
+            if let pAttrs = try? fm.attributesOfItem(atPath: pluginCfg), let bAttrs = try? fm.attributesOfItem(atPath: baseCfg), let pMtime = pAttrs[.modificationDate] as? Date, let bMtime = bAttrs[.modificationDate] as? Date, pMtime.timeIntervalSince(bMtime) > 0.25 {
                 try? fm.removeItem(atPath: baseCfg)
                 try? fm.copyItem(atPath: pluginCfg, toPath: baseCfg)
             }
@@ -691,6 +603,8 @@ final class WatcherApp {
 
         let runMainWatchLoop: () -> Void = { [self] in
             while !isExiting() {
+            // Drain autoreleased objects each iteration.
+            autoreleasepool {
             stateLock.lock()
             var isManualInFlight = manualArchiveInFlight
             stateLock.unlock()
@@ -724,14 +638,13 @@ final class WatcherApp {
                         livePages = probed
                     }
                 }
-                if !noNativeDaemon && !pluginDir.isEmpty && !self.shouldSuppressNativeDaemonRespawn(manualInFlight: isManualInFlight) {
-                    if let activeLivePort = livePort,
-                       Date().timeIntervalSince(lastDaemonSpawnAttempt) >= 6.0 {
+                if !noNativeDaemon && !pluginDir.isEmpty && !self.shouldSuppressNativeDaemonRespawn(pluginDir: pluginDir, manualInFlight: isManualInFlight) {
+                    if let activeLivePort = livePort, Date().timeIntervalSince(lastDaemonSpawnAttempt) >= 6.0 {
                         lastDaemonSpawnAttempt = Date()
                         if CdpHelper.ensureNativeDaemonRunning(pluginDir: pluginDir, cdpPort: activeLivePort, log: { msg in
                             self.log("[+] \(msg)")
                         }) {
-                            // 1.5s 避让窗口等待原生 Daemon 落锁接管，防未压缩 codeHash 抢注引发二次全量重注
+                            // Wait up to 1.5s for native Daemon lock
                             for _ in 0..<10 where !isExiting() {
                                 if CdpHelper.isNativeDaemonAlive(pluginDir: pluginDir) { break }
                                 _ = exitSem.wait(timeout: .now() + .milliseconds(150))
@@ -742,9 +655,7 @@ final class WatcherApp {
                 }
             }
             if nativeAlive {
-                if !hadLiveHost,
-                   let rp = CdpHelper.readPort(overridePort: overridePort),
-                   (try? CdpHelper.listPages(port: rp)) != nil {
+                if !hadLiveHost, let rp = CdpHelper.readPort(overridePort: overridePort), (try? CdpHelper.listPages(port: rp)) != nil {
                     hadLiveHost = true
                 }
                 syncNewerPluginConfigToBase()
@@ -754,24 +665,18 @@ final class WatcherApp {
                     lastLoggedStalePort = nil
                     if !yieldingToDaemon {
                         yieldingToDaemon = true
-                        log(InstallerI18n.tr(
-                            "[~] 检测到原生 Sidecar Daemon 运行中，Watcher 进入热备避让态",
-                            "[~] Native Sidecar Daemon is active; Watcher entering standby mode"
-                        ))
+                        log(InstallerI18n.tr("[~] 检测到原生 Sidecar Daemon 运行中，Watcher 进入热备避让态", "[~] Native Sidecar Daemon is active; Watcher entering standby mode"))
                     }
                 }
                 _ = exitSem.wait(timeout: .now() + .milliseconds(750))
-                continue
+                return
             }
             if yieldingToDaemon {
                 yieldingToDaemon = false
-                log(InstallerI18n.tr(
-                    "[+] 原生 Sidecar Daemon 已离线，Watcher 接管实时注入",
-                    "[+] Native Sidecar Daemon went offline; Watcher taking over live injection"
-                ))
+                log(InstallerI18n.tr("[+] 原生 Sidecar Daemon 已离线，Watcher 接管实时注入", "[+] Native Sidecar Daemon went offline; Watcher taking over live injection"))
             }
 
-            // DispatchSource 已监听目录变更；仅在 dirSource 不可用且进入兜底态时才降级扫描
+            // Fallback scan when dirSource is unavailable
             if dirSource == nil && fallbackScriptsLoaded {
                 reloadQueue.sync { performReload(nil) }
             }
@@ -779,10 +684,7 @@ final class WatcherApp {
             if let stalePort = rawPort, livePort == nil {
                 if lastLoggedStalePort != stalePort {
                     lastLoggedStalePort = stalePort
-                    log(InstallerI18n.tr(
-                        "[!] 检测到残留无效调试端口 \(stalePort)（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测",
-                        "[!] Detected stale debug port \(stalePort) (connection refused/timed out); treating as inactive and checking for bare host recovery"
-                    ))
+                    log(InstallerI18n.tr("[!] 检测到残留无效调试端口 \(stalePort)（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测", "[!] Detected stale debug port \(stalePort) (connection refused/timed out); treating as inactive and checking for bare host recovery"))
                 }
                 _ = closeAllAttached()
                 lastPort = nil
@@ -833,9 +735,7 @@ final class WatcherApp {
                         else if let s = autoVal.stringValue?.lowercased(), (s == "off" || s == "false") { allowPrompt = false }
                     }
                 }
-                if allowPrompt,
-                   let bare = CdpHelper.findBareAntigravityMainProcess(),
-                   bare.uptimeMs >= 8000 {
+                if allowPrompt, let bare = CdpHelper.findBareAntigravityMainProcess(), bare.uptimeMs >= 8000 {
                     let hostVersion = self.readHostAppVersion(appPath: bare.appPath)
                     if !self.hasPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion) {
                         self.recordPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion, decision: "prompted")
@@ -843,10 +743,7 @@ final class WatcherApp {
                         self.recordPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion, decision: confirmed ? "yes" : "no")
                         if confirmed {
                             let verLabel = hostVersion.isEmpty ? "unknown" : hostVersion
-                            log(InstallerI18n.tr(
-                                "[*] 用户确认带 --remote-debugging-port=0 重新打开 Antigravity (旧 PID \(bare.pid), ver=\(verLabel))",
-                                "[*] User confirmed relaunching Antigravity with --remote-debugging-port=0 (old PID \(bare.pid), ver=\(verLabel))"
-                            ))
+                            log(InstallerI18n.tr("[*] 用户确认带 --remote-debugging-port=0 重新打开 Antigravity (旧 PID \(bare.pid), ver=\(verLabel))", "[*] User confirmed relaunching Antigravity with --remote-debugging-port=0 (old PID \(bare.pid), ver=\(verLabel))"))
                             _ = CdpHelper.relaunchAntigravityWithCdp(host: bare, waitExitMs: 15000) { m in self.log("[+] \(m)") }
                         }
                     }
@@ -859,10 +756,7 @@ final class WatcherApp {
                 hadLiveHost = true
                 if lastPort != port {
                     _ = closeAllAttached()
-                    log(InstallerI18n.tr(
-                        "[+] 连接到调试端口 \(port)",
-                        "[+] Connected to debug port \(port)"
-                    ))
+                    log(InstallerI18n.tr("[+] 连接到调试端口 \(port)", "[+] Connected to debug port \(port)"))
                     lastPort = port
                 }
 
@@ -883,6 +777,7 @@ final class WatcherApp {
             }
 
             _ = exitSem.wait(timeout: .now() + .seconds(2))
+            }
             }
         }
 
@@ -1011,7 +906,7 @@ final class WatcherApp {
             }
             return parsedRows == 0
         } catch {
-            // 进程查询失败一律 fail-closed，绝不冒险移动文件
+            // Fail-closed on process query error
             return true
         }
     }
@@ -1058,8 +953,18 @@ final class WatcherApp {
         return ageSec >= -15.0 && ageSec < 120.0
     }
 
-    private func shouldSuppressNativeDaemonRespawn(manualInFlight: Bool) -> Bool {
-        return manualInFlight || hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore()
+    private func hasSidecarManifest(pluginDir: String) -> Bool {
+        guard !pluginDir.isEmpty else { return false }
+        let s = (pluginDir as NSString).appendingPathComponent("sidecars")
+        let d = (s as NSString).appendingPathComponent("daemon")
+        let f = (d as NSString).appendingPathComponent("sidecar.json")
+        guard ![s, d, f].contains(where: CdpHelper.isSymbolicLinkOrUnsafePath) else { return false }
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: f, isDirectory: &isDir) && !isDir.boolValue
+    }
+
+    private func shouldSuppressNativeDaemonRespawn(pluginDir: String, manualInFlight: Bool) -> Bool {
+        return hasSidecarManifest(pluginDir: pluginDir) || manualInFlight || hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore()
     }
 
     private func tryClaimPendingArchiveTask() -> String? {
@@ -1117,15 +1022,9 @@ final class WatcherApp {
 
     private func runClaimedArchiveTask(claimedPath: String, isExiting: () -> Bool) {
         guard let scriptPath = resolveConversationArchiveScriptPath() else { return }
-        log(InstallerI18n.tr(
-            "[storage-guard] Watcher 已接管离线归档/还原任务",
-            "[storage-guard] Watcher claimed offline archive/restore task"
-        ))
+        log(InstallerI18n.tr("[storage-guard] Watcher 已接管离线归档/还原任务", "[storage-guard] Watcher claimed offline archive/restore task"))
         if let code = runConversationArchiveScript(arguments: [scriptPath, "--run-task=\(claimedPath)"], timeoutSec: 180.0, isExiting: isExiting) {
-            log(InstallerI18n.tr(
-                "[storage-guard] Watcher 接管离线归档/还原任务完成 (exitCode=\(code))",
-                "[storage-guard] Watcher archive/restore handoff finished (exitCode=\(code))"
-            ))
+            log(InstallerI18n.tr("[storage-guard] Watcher 接管离线归档/还原任务完成 (exitCode=\(code))", "[storage-guard] Watcher archive/restore handoff finished (exitCode=\(code))"))
         }
     }
 
@@ -1206,10 +1105,7 @@ final class WatcherApp {
         if hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore() { return }
         guard let scriptPath = resolveConversationArchiveScriptPath() else { return }
         if let code = runConversationArchiveScript(arguments: [scriptPath, "--archive", "--subagent-hours=2"], timeoutSec: 60.0, isExiting: isExiting) {
-            log(InstallerI18n.tr(
-                "[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode=\(code))",
-                "[storage-guard] Watcher auto-archive on exit finished (exitCode=\(code))"
-            ))
+            log(InstallerI18n.tr("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode=\(code))", "[storage-guard] Watcher auto-archive on exit finished (exitCode=\(code))"))
         }
     }
 
@@ -1231,7 +1127,7 @@ final class WatcherApp {
     }
 
     private func stateObjMatchesCurrentHost(_ obj: [String: JsonValue], pid: Int32, startTimeMs: Int64, hostVersion: String) -> Bool {
-        // 跨版本更新自动复位：若宿主版本发生变化，旧版本的“稍后”决定不再静音新版本
+        // Reset stale "later" on host version change
         let savedVersion = (obj["hostVersion"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !hostVersion.isEmpty && !savedVersion.isEmpty && savedVersion != hostVersion {
             return false
@@ -1330,15 +1226,12 @@ final class WatcherApp {
                 matched = true
                 rememberPromptedInMemory(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
             } else {
-                // 新进程 PID 或新版本出现时自动复位旧的跳过记录，防止旧“稍后”永久静音
+                // Reset stale skip record on new PID/version
                 try? fm.removeItem(atPath: statePath)
                 if !resetLogged {
                     resetLogged = true
                     let verLabel = hostVersion.isEmpty ? "unknown" : hostVersion
-                    log(InstallerI18n.tr(
-                        "[~] 检测到 Antigravity 新进程或版本更新 (PID \(bare.pid), ver=\(verLabel))，已自动复位重开提示状态",
-                        "[~] Detected new Antigravity process or version update (PID \(bare.pid), ver=\(verLabel)); reset relaunch prompt state"
-                    ))
+                    log(InstallerI18n.tr("[~] 检测到 Antigravity 新进程或版本更新 (PID \(bare.pid), ver=\(verLabel))，已自动复位重开提示状态", "[~] Detected new Antigravity process or version update (PID \(bare.pid), ver=\(verLabel)); reset relaunch prompt state"))
                 }
             }
         }
@@ -1347,7 +1240,7 @@ final class WatcherApp {
 
     private func recordPromptedForHostWithVersion(bare: BareHostAppInfo, hostVersion: String, decision: String) {
         guard bare.pid > 0 else { return }
-        // 先记入进程内 Set<String> 兜底，即使磁盘只读/满或写盘失败也绝不每 2s 无限弹窗
+        // Cache in-memory first to avoid repeat prompts on write failure
         rememberPromptedInMemory(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
         let hostKey = makePromptHostKey(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -1369,7 +1262,7 @@ final class WatcherApp {
             do {
                 try fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: nil)
                 try payload.write(toFile: tmpPath, atomically: true, encoding: .utf8)
-                // 写盘前无条件移除旧路径（含 lstat 存在但目标失效的悬空软链，避免 fileExists 为 false 导致 moveItem 报 EEXIST）
+                // Remove stale path/dangling symlink before rename
                 removePathIncludingDanglingSymlink(statePath)
                 try? fm.removeItem(atPath: statePath)
                 #if canImport(Darwin)

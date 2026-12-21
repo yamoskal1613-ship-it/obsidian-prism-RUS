@@ -323,6 +323,7 @@ function createMiniDom() {
 // ── 1. model-glyph-crystal.js: #2a effortSliderModule='off' + #8b palette='host' ──
 test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans orchestrator-effort-bar & crystal loop, and light palette="host" avoids alabaster warm tint', () => {
   const src = fs.readFileSync(path.join(ROOT, 'model-glyph-crystal.js'), 'utf8');
+  const ocpSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'orch-crystal-panel.js'), 'utf8');
   const clock = makeFakeClock(1000);
   const { doc, html, body, makeEl } = createMiniDom();
 
@@ -348,6 +349,7 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   };
   sb.window = sb;
   sb.globalThis = sb;
+  vm.runInNewContext(ocpSrc, sb);
   vm.runInNewContext(src, sb);
 
   let mountCount = 0;
@@ -392,7 +394,7 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   assert.equal(panel.querySelector('[data-testid="orchestrator-effort-bar"]'), null, 'off attr must block orchestrator-effort-bar mount');
   assert.equal(mountCount, 0, 'off attr must mount 0 crystal instances');
   assert.equal(ctl.getActiveCrystalTrack(), null);
-  assert.ok(panel.querySelectorAll('.ag-cs-panel-row-glyph').length >= 1, 'Model row brand glyphs must remain mounted');
+  assert.equal(panel.querySelectorAll('.ag-cs-panel-row-glyph').length, 0, 'Retired legacy panel row glyphs must stay absent');
 
   // 1b) getCfg().effortSliderModule === 'off' also blocks mount even when html attr is absent
   html.removeAttribute('data-ag-cs-effort-slider');
@@ -443,7 +445,28 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   clock.flushRafs(16);
   assert.ok(panel.querySelector('[data-testid="orchestrator-effort-bar"]'));
   assert.equal(mountCount, 2);
+
+  // 1f) #432 regression: normal panel close detaches pooled canvas with 0 dispose/loseContext, and reopen reuses same canvas & instance
+  const firstCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.ok(firstCanvas, 'Expected crystal canvas inside effort bar');
+  panel.remove();
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(disposeCount, 1, 'Normal panel close must NOT call crystal dispose() / loseContext()');
+  assert.equal(clock.rafs.size, 0, 'Closed panel must pause crystal rAF loop at 0fps');
+  assert.equal(ctl.getLifecycleState?.(), 'parked');
+
+  body.appendChild(panel);
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  const reopenedCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.equal(mountCount, 2, 'Reopening panel must NOT recompile WebGL2 program / mount new crystal instance');
+  assert.equal(disposeCount, 1, 'Reopening panel must keep 0 extra disposes');
+  assert.equal(reopenedCanvas, firstCanvas, 'Reopened panel must reuse pooled crystal canvas node');
+  assert.equal(ctl.getLifecycleState?.(), 'mounted');
+
   ctl.teardownCrystalMount();
+  assert.equal(disposeCount, 2, 'Explicit teardownCrystalMount() without { park: true } must dispose pooled instance');
+  assert.equal(ctl.getLifecycleState?.(), 'disposed');
 });
 
 // ── 2. vendor/effort-slider/slider-coexist.js: #2b 'on' vs 'auto' + 'off' hide CSS ──
@@ -586,13 +609,14 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
 
   let gapMs = 0;
   let isDark = true;
+  let accentTone = 'follow';
   const ctl = sb.__agPrismRimCanvas.createPrismRimCanvasController({
     isDestroyed: () => false,
     isDarkTheme: () => isDark,
     motionReduced: () => false,
     getMinFrameGapMs: () => gapMs,
     getAmbientIntensity: () => 1,
-    getAccentTone: () => 'follow',
+    getAccentTone: () => accentTone,
     canMountRealCanvas: () => true,
     setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
     runGuardedMut: (fn) => fn(),
@@ -608,40 +632,40 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   }
   assert.equal(strokeCount, 4, 'native targetFps (0ms) must draw every 240Hz frame without 16ms cap');
 
-  // 3b) 180Hz (gap=4.8ms): 3.5ms skips via setTimeout (0 idle rAF spin), next +2ms (5.5ms total) draws
+  // 3b) 180Hz (gap=4.8ms): 3.5ms skips via native rAF alignment (0 setTimeout double-hop), next +2ms (5.5ms total) draws
   gapMs = 4.8;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(3.5);
   assert.equal(strokeCount, 0, '180Hz (4.8ms) must throttle 3.5ms interval');
-  assert.equal(clock.rafs.size, 0, 'Throttled wait must use setTimeout instead of spinning rAF');
-  clock.advanceTimers(2.0);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, 'Throttled wait must align cleanly via native rAF without setTimeout double-hop');
+  assert.equal(clock.timers.size, 0, 'Throttled wait must not arm setTimeout double-hop timer');
+  clock.flushRafs(2.0);
   assert.equal(strokeCount, 1, '180Hz (4.8ms) must draw once 5.5ms elapsed');
 
-  // 3c) 120Hz (gap=7.5ms): 6ms skips via setTimeout, +2.5ms (8.5ms total) draws
+  // 3c) 120Hz (gap=7.5ms): 6ms skips via native rAF alignment, +2.5ms (8.5ms total) draws
   gapMs = 7.5;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(6.0);
   assert.equal(strokeCount, 0, '120Hz (7.5ms) must throttle 6ms interval');
-  assert.equal(clock.rafs.size, 0, '120Hz throttle must not spin empty rAF');
-  clock.advanceTimers(2.5);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, '120Hz throttle must align via native rAF');
+  assert.equal(clock.timers.size, 0, '120Hz throttle must not arm setTimeout');
+  clock.flushRafs(2.5);
   assert.equal(strokeCount, 1, '120Hz (7.5ms) must draw once 8.5ms elapsed');
 
-  // 3d) 60Hz (gap=15.2ms): 10ms skips via setTimeout, +6ms (16ms total) draws
+  // 3d) 60Hz (gap=15.2ms): 10ms skips via native rAF alignment, +6ms (16ms total) draws
   gapMs = 15.2;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(10.0);
   assert.equal(strokeCount, 0, '60Hz (15.2ms) must throttle 10ms interval');
-  assert.equal(clock.rafs.size, 0, '60Hz throttle must not spin empty rAF');
-  clock.advanceTimers(6.0);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, '60Hz throttle must align via native rAF');
+  assert.equal(clock.timers.size, 0, '60Hz throttle must not arm setTimeout');
+  clock.flushRafs(6.0);
   assert.equal(strokeCount, 1, '60Hz (15.2ms) must draw once 16ms elapsed');
 
   // 3e) < 0.5px micro-jitter skips redraw while 1.0px fine move draws smoothly under native (0ms)
@@ -655,8 +679,9 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   assert.equal(strokeCount, 1, '1.0px fine move must trigger crisp rim redraw');
   px += 1.3;
 
-  // 3f) #8b Light mode palette='host' vs 'obsidian' vs 'warm' under alabaster preset
+  // 3f) Daytime Optical Crystal Prism RIM_PALETTES.*.light: crisp chromatic dispersion on light surfaces (0 pure white)
   isDark = false;
+  accentTone = 'follow';
   html.setAttribute('data-ag-cs-accent', 'follow');
   html.setAttribute('data-ag-cs-light-preset', 'alabaster');
 
@@ -664,26 +689,52 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#9A3412', 'Light obsidian + alabaster must use warm rim stops');
+  assert.equal(lastGradientStops[0][1], '#F59E0B', 'Light obsidian + alabaster must start with sunlit amber core #F59E0B');
+  assert.equal(lastGradientStops[1][1], '#D97706', 'Light obsidian + alabaster must carry burnished amber stop 1');
+  assert.equal(lastGradientStops[2][1], '#EA580C', 'Light obsidian + alabaster must carry warm caramel stop 2');
 
   html.setAttribute('data-ag-cs-palette', 'host');
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#2563EB', 'Light host + alabaster must stay default blue rim stops');
+  assert.equal(lastGradientStops[0][1], '#0EA5E9', 'Light host + alabaster must stay default crystal sky core #0EA5E9');
+  assert.equal(lastGradientStops[1][1], '#2563EB', 'Light host + alabaster must carry sapphire cobalt stop 1');
+  assert.equal(lastGradientStops[2][1], '#7C3AED', 'Light host + alabaster must carry iris violet stop 2');
 
   html.setAttribute('data-ag-cs-palette', 'warm');
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#9A3412', 'Light warm palette must keep warm rim stops');
+  assert.equal(lastGradientStops[0][1], '#F59E0B', 'Light warm palette must start with sunlit amber core #F59E0B');
+  assert.equal(lastGradientStops[1][1], '#D97706', 'Light warm palette must carry burnished amber stop 1');
+  assert.equal(lastGradientStops[2][1], '#EA580C', 'Light warm palette must carry warm caramel stop 2');
 
-  // 3g) Idle VRAM reclaim after 1800ms when pointer leaves box range
+  for (const [tone, s0, s1, s2] of [
+    ['cobalt', '#0EA5E9', '#0284C7', '#2563EB'],
+    ['iris', '#8B5CF6', '#7C3AED', '#9333EA'],
+    ['amber', '#F59E0B', '#D97706', '#EA580C'],
+    ['mono', '#334155', '#475569', '#64748B'],
+  ]) {
+    accentTone = tone;
+    html.setAttribute('data-ag-cs-accent', tone);
+    px += 12;
+    ctl.onPointerMove({ clientX: px, clientY: 140 });
+    clock.flushRafs(5);
+    assert.equal(lastGradientStops[0][1], s0, `Light ${tone} must use crisp core ${s0} (0 pure white)`);
+    assert.equal(lastGradientStops[1][1], s1, `Light ${tone} must carry mid tone ${s1} at stop 1`);
+    assert.equal(lastGradientStops[2][1], s2, `Light ${tone} must carry dispersion hue ${s2} at stop 2`);
+  }
+  accentTone = 'follow';
+  html.setAttribute('data-ag-cs-accent', 'follow');
+
+  // 3g) Warm texture reuse at 1850ms, then idle VRAM reclaim after 15000ms when pointer leaves box range
   assert.ok(createdCanvases[0].width > 0);
   ctl.onPointerMove({ clientX: 900, clientY: 900 });
   clock.flushRafs(5);
   clock.advanceTimers(1850);
-  assert.equal(createdCanvases[0].width, 0, 'Cleared rim canvas must zero VRAM after 1800ms idle');
+  assert.ok(createdCanvases[0].width > 0, 'Cleared rim canvas must keep warm texture during short 1.8s pause');
+  clock.advanceTimers(13200);
+  assert.equal(createdCanvases[0].width, 0, 'Cleared rim canvas must zero VRAM after 15000ms idle');
   assert.equal(createdCanvases[0].height, 0);
 
   ctl.teardown();
@@ -863,22 +914,22 @@ test('home-ripple-host (#4, 1A, #8b): ambient=0 blocks click disturb/rAF, active
   clock.flushRafs(6.0);
   assert.equal(fieldDrawCalls, 1);
 
-  // 4d) Low-energy / afterglow tail (waveActive=false, fieldBusy=true) still keeps 33ms power-saving cadence
+  // 4d) Low-energy / afterglow tail (waveActive=false, fieldBusy=true) still keeps 33ms power-saving cadence via native rAF alignment (0 setTimeout)
   waveActive = false;
   fieldBusy = true;
   gapMs = 0;
   fieldDrawCalls = 0;
   clock.flushRafs(3.3);
   assert.equal(fieldDrawCalls, 0, 'Low-energy tail must retain 33ms power-saving floor even when rawGap=0');
-  assert.equal(clock.rafs.size, 0);
-  assert.equal(clock.timers.size, 1, 'Low-energy 300Hz frame should align via setTimeout');
+  assert.equal(clock.rafs.size, 1, 'Low-energy 300Hz frame must align via native rAF');
+  assert.equal(clock.timers.size, 0, 'Low-energy 300Hz frame must NOT arm setTimeout double-hop timer');
 
   // And when fieldBusy settles, returns cleanly to 0fps idle sleep
   fieldBusy = false;
-  clock.advanceTimers(40);
-  clock.flushRafs(4);
+  clock.flushRafs(34);
   assert.equal(m.sleeping, true);
   assert.equal(clock.rafs.size, 0);
+  assert.equal(clock.timers.size, 0);
   ctl.unmount();
 });
 
@@ -968,4 +1019,151 @@ test('omni-client (#7c): sync({ omniModule: "off" }) disconnects rootAttrObserve
 
   client.destroy();
   assert.equal(activeObservers.size, 0);
+});
+
+test('A8 / #432 regression: controller replacement & slider off dispose window geom listener + real crystal-prism-core isContextLost triggers pool disposal', () => {
+  const coreSrc = fs.readFileSync(path.join(ROOT, 'crystal-prism-core.js'), 'utf8');
+  const ocpSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'orch-crystal-panel.js'), 'utf8');
+  const mgcSrc = fs.readFileSync(path.join(ROOT, 'model-glyph-crystal.js'), 'utf8');
+  const clock = makeFakeClock(2000);
+  const { doc, html, body, makeEl } = createMiniDom();
+
+  let glLost = false;
+  let glCreates = 0;
+  let glDisposes = 0;
+  const geomListeners = new Set();
+  const canvasListeners = new WeakMap();
+
+  const mockGl = {
+    VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, COLOR_BUFFER_BIT: 0x4000, TRIANGLE_STRIP: 0x0005,
+    createShader: (type) => ({ type }), shaderSource: () => {}, compileShader: () => {},
+    getShaderParameter: () => true, getShaderInfoLog: () => '', deleteShader: () => {},
+    createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
+    getProgramParameter: () => true, getProgramInfoLog: () => '', deleteProgram: () => { glDisposes += 1; },
+    createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {}, deleteBuffer: () => {},
+    enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, getUniformLocation: () => ({}),
+    viewport: () => {}, clearColor: () => {}, clear: () => {}, useProgram: () => {},
+    uniform1f: () => {}, uniform2f: () => {}, uniform4f: () => {}, drawArrays: () => {},
+    isContextLost: () => glLost,
+    getExtension: () => ({ loseContext() {} }),
+  };
+
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const el = origCreate(tag);
+    el.getBoundingClientRect = () => ({ left: 100, top: 200, width: 248, height: 28, right: 348, bottom: 228 });
+    if (String(tag).toLowerCase() === 'canvas') {
+      const evMap = new Map();
+      canvasListeners.set(el, evMap);
+      el.addEventListener = (type, fn) => {
+        if (!evMap.has(type)) evMap.set(type, new Set());
+        evMap.get(type).add(fn);
+      };
+      el.removeEventListener = (type, fn) => {
+        evMap.get(type)?.delete(fn);
+      };
+      el.dispatchCanvasEvent = (type) => {
+        for (const fn of [...(evMap.get(type) || [])]) fn({ preventDefault() {} });
+      };
+      el.getContext = (kind) => {
+        if (kind !== 'webgl2') return null;
+        glCreates += 1;
+        return mockGl;
+      };
+    }
+    return el;
+  };
+
+  const panel = makeEl('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+  const orchRow = makeEl('button');
+  orchRow.setAttribute('role', 'menuitem');
+  orchRow.setAttribute('data-selected', 'true');
+  orchRow.textContent = 'Orchestrator';
+  panel.appendChild(orchRow);
+  body.appendChild(panel);
+  html.setAttribute('data-ag-cs-effort-slider', 'auto');
+
+  const sb = {
+    document: doc,
+    devicePixelRatio: 1,
+    performance: clock.performance,
+    requestAnimationFrame: clock.requestAnimationFrame,
+    cancelAnimationFrame: clock.cancelAnimationFrame,
+    addEventListener(type, fn) { if (type === 'ag-prism-composer-geom-dirty') geomListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'ag-prism-composer-geom-dirty') geomListeners.delete(fn); },
+    Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, RegExp,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(coreSrc, sb);
+  vm.runInNewContext(ocpSrc, sb);
+  vm.runInNewContext(mgcSrc, sb);
+
+  const deps = {
+    animatedIcons: null,
+    crystalPrismCore: sb.__agCrystalPrismCore,
+    isDestroyed: () => false,
+    isComposerRestyleEnabled: () => true,
+    isZh: () => false,
+    isDarkTheme: () => true,
+    motionReduced: () => false,
+    getMinFrameGapMs: () => 0,
+    canMountRealCanvas: () => true,
+    getLastPointerPos: () => ({ x: 180, y: 214 }),
+    setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+    getCfg: () => ({ effortSliderModule: 'auto' }),
+  };
+
+  // (a) Mount real WebGL2 bar -> 1 geom listener on window, 1 GL program
+  const ctl1 = sb.__agPrismModelGlyphCrystal.createModelGlyphCrystalController(deps);
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  assert.equal(glCreates, 1);
+  assert.equal(glDisposes, 0);
+  assert.equal(geomListeners.size, 1, 'Mounted crystal core must attach 1 window geometry listener');
+  const pooledCv = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.ok(pooledCv);
+
+  // (b) Park on panel close -> keeps 1 GL instance, then slider OFF while already parked MUST dispose pool & remove window listener
+  panel.remove();
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 0, 'Park on panel close must preserve pooled GL instance');
+  assert.equal(geomListeners.size, 1);
+  html.setAttribute('data-ag-cs-effort-slider', 'off');
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 1, 'Turning slider off while parked must explicitly dispose pool');
+  assert.equal(geomListeners.size, 0, 'Pool disposal must remove window geometry listener');
+
+  // Re-enable & mount via ctl1, then simulate panel-controller replacement inside ensurePanelCtl() (model-glyph-crystal.js:148)
+  html.setAttribute('data-ag-cs-effort-slider', 'auto');
+  body.appendChild(panel);
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  assert.equal(glCreates, 2);
+  assert.equal(geomListeners.size, 1);
+
+  const origOcp = sb.__agOrchCrystalPanel;
+  sb.__agOrchCrystalPanel = { createOrchCrystalPanelController: (o) => origOcp.createOrchCrystalPanelController(o) };
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 2, 'Controller replacement in ensurePanelCtl must dispose old WebGL pool');
+  clock.flushRafs(16);
+  assert.equal(glCreates, 3, 'New controller must mount a fresh WebGL pool after old pool disposal');
+  assert.equal(geomListeners.size, 1, 'Controller replacement must leave only 1 active window geometry listener (0 leaks from old controller)');
+
+  // (c) Direct isContextLost() test + step/sync triggering pool disposal on real webglcontextlost
+  const cv2 = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  const directInst = sb.__agCrystalPrismCore.mountCrystalPrismBar(doc.createElement('canvas'), { reduceMotion: false, getState: () => ({}) });
+  assert.equal(directInst.isContextLost(), false);
+  glLost = true;
+  assert.equal(directInst.isContextLost(), true, 'isContextLost() must reflect gl.isContextLost() === true');
+  glLost = false;
+  directInst.dispose();
+
+  // Trigger webglcontextlost event on pooled canvas -> next stepCrystalLoop disposes pool & removes window listener
+  cv2.dispatchCanvasEvent('webglcontextlost');
+  clock.flushRafs(16);
+  assert.equal(geomListeners.size, 0, 'Lost WebGL context in stepCrystalLoop must trigger pool disposal & remove window listener');
+  ctl1.teardownCrystalMount();
 });

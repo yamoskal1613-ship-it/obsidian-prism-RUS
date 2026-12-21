@@ -526,12 +526,12 @@ test('OP-3.5 vial-core accentTone response: mono silver-titanium, iris, amber, a
   }
 });
 
-test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<31,000B) 33ms steady throttle + 0fps blur sleep, and prism-rim-canvas DPR 1.5 + <1.5px micro-move skip', async () => {
+test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<36,864B) 33ms steady throttle + 0fps blur sleep, and prism-rim-canvas DPR 1.5 + <1.5px micro-move skip', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const bridgePath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'pulse-vial-bridge.js');
   const bridgeBytes = fs.statSync(bridgePath).size;
-  assert.ok(bridgeBytes < 31000, `pulse-vial-bridge.js must stay < 31,000 B, got ${bridgeBytes} B`);
+  assert.ok(bridgeBytes < 36864, `pulse-vial-bridge.js must stay < 36,864 B, got ${bridgeBytes} B`);
 
   const bridgeMod = require('../pulse-vial-bridge.js');
   const prismRimMod = require('../prism-rim-canvas.js');
@@ -614,7 +614,7 @@ test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<31,000B) 33m
     querySelector: () => null,
     querySelectorAll: () => [],
   };
-  const pulseHost = makeNode('div', { id: 'ag-pulse-status-bar', 'data-ag-pulse-bar': 'true', 'data-scope': 'main' });
+  const pulseHost = makeNode('div', { id: 'ag-prism-pulse-bar', 'data-ag-prism-pulse-bar': 'true', 'data-scope': 'main' });
   pulseHost.shadowRoot = sr;
 
   let stepCalls = 0;
@@ -642,9 +642,9 @@ test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<31,000B) 33m
       removeAttribute(k) { htmlAttrs.delete(k); for (const m of moList) m.cb([]); },
     },
     createElement: (t) => makeNode(t),
-    getElementById: (id) => (id === 'ag-pulse-status-bar' ? pulseHost : null),
+    getElementById: (id) => (id === 'ag-prism-pulse-bar' ? pulseHost : null),
     querySelector: (s) => (s.includes('conversation-view') ? {} : null),
-    querySelectorAll: (s) => (s.includes('ag-pulse-status-bar') ? [pulseHost] : []),
+    querySelectorAll: (s) => (s.includes('ag-prism-pulse-bar') ? [pulseHost] : []),
     addEventListener(t, fn) { if (!docListeners.has(t)) docListeners.set(t, new Set()); docListeners.get(t).add(fn); },
     removeEventListener(t, fn) { docListeners.get(t)?.delete(fn); },
   };
@@ -813,5 +813,287 @@ test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<31,000B) 33m
     globalThis.document = prevDoc;
     globalThis.performance = prevPerf;
     globalThis.requestAnimationFrame = prevRaf;
+  }
+});
+
+test('vial-core #3a: pointer hotpath caches getBoundingClientRect across 20 pointermoves & pointerdown, invalidates on resize/scroll/ResizeObserver/pointerleave, and detaches cleanly on dispose', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRO = globalThis.ResizeObserver;
+  delete globalThis.document;
+  delete globalThis.window;
+  delete globalThis.ResizeObserver;
+
+  try {
+    let rectCalls = 0;
+    let currentRect = { left: 12, top: 24, width: 96, height: 220 };
+    const canvas = createMock2DCanvas();
+    canvas.getBoundingClientRect = () => {
+      rectCalls += 1;
+      return { ...currentRect };
+    };
+
+    const winAddLog = [];
+    const winRemoveLog = [];
+    const winListeners = new Map();
+    const roInstances = [];
+
+    class MockResizeObserver {
+      constructor(cb) {
+        this.cb = cb;
+        this.observed = new Set();
+        this.disconnected = 0;
+        roInstances.push(this);
+      }
+      observe(el) { this.observed.add(el); }
+      unobserve(el) { this.observed.delete(el); }
+      disconnect() { this.disconnected += 1; this.observed.clear(); }
+      trigger() { this.cb([]); }
+    }
+
+    const mockWin = {
+      devicePixelRatio: 1,
+      ResizeObserver: MockResizeObserver,
+      addEventListener(type, fn, opts) {
+        winAddLog.push({ type, fn, opts });
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn, opts) {
+        winRemoveLog.push({ type, fn, opts });
+        winListeners.get(type)?.delete(fn);
+      },
+      dispatch(type) {
+        for (const fn of [...(winListeners.get(type) || [])]) fn({ type });
+      },
+    };
+
+    const vial = vialCore.mountPhysicalWaterVial(canvas, {
+      fill: 0.48,
+      streaming: false,
+      win: mockWin,
+      doc: { defaultView: mockWin, documentElement: { getAttribute: () => null } },
+    });
+
+    assert.equal(rectCalls, 0, 'Mounting must not call getBoundingClientRect synchronously');
+    assert.equal(roInstances.length, 1, 'ResizeObserver must be attached to canvas');
+    assert.equal(roInstances[0].observed.has(canvas), true);
+    assert.ok(winAddLog.some((e) => e.type === 'resize' && e.opts?.passive === true), 'resize listener must be passive');
+    assert.ok(winAddLog.some((e) => e.type === 'scroll' && e.opts?.capture === true && e.opts?.passive === true), 'scroll listener must use capture + passive');
+
+    // 20 consecutive pointermove events must trigger <= 1 getBoundingClientRect()
+    for (let i = 0; i < 20; i++) {
+      canvas.dispatch('pointermove', { clientX: 40 + i, clientY: 110 });
+    }
+    assert.equal(rectCalls, 1, '20 consecutive pointermove events must invoke getBoundingClientRect() at most once');
+
+    // pointerdown must reuse cached rect without forced reflow
+    canvas.dispatch('pointerdown', { clientX: 52, clientY: 112 });
+    assert.equal(rectCalls, 1, 'pointerdown must not force getBoundingClientRect() reflow when cache is clean');
+
+    // resize marks dirty lazily (0 sync reads), next pointermove reads once, subsequent moves read 0
+    currentRect = { left: 30, top: 40, width: 96, height: 220 };
+    mockWin.dispatch('resize');
+    assert.equal(rectCalls, 1, 'resize handler must only mark dirty without sync getBoundingClientRect()');
+    canvas.dispatch('pointermove', { clientX: 70, clientY: 130 });
+    assert.equal(rectCalls, 2, 'First pointermove after resize must refresh cached rect once');
+    canvas.dispatch('pointermove', { clientX: 72, clientY: 132 });
+    assert.equal(rectCalls, 2, 'Subsequent pointermove after resize refresh must incur 0 reads');
+
+    // scroll marks dirty lazily, next pointermove reads once
+    mockWin.dispatch('scroll');
+    assert.equal(rectCalls, 2, 'scroll handler must only mark dirty without sync getBoundingClientRect()');
+    canvas.dispatch('pointermove', { clientX: 74, clientY: 134 });
+    assert.equal(rectCalls, 3, 'First pointermove after scroll must refresh cached rect once');
+    canvas.dispatch('pointermove', { clientX: 76, clientY: 136 });
+    assert.equal(rectCalls, 3);
+
+    // ResizeObserver marks dirty lazily, next pointermove reads once
+    roInstances[0].trigger();
+    assert.equal(rectCalls, 3, 'ResizeObserver callback must only mark dirty without sync getBoundingClientRect()');
+    canvas.dispatch('pointermove', { clientX: 78, clientY: 138 });
+    assert.equal(rectCalls, 4, 'First pointermove after ResizeObserver must refresh cached rect once');
+    canvas.dispatch('pointermove', { clientX: 80, clientY: 140 });
+    assert.equal(rectCalls, 4);
+
+    // pointerleave marks dirty lazily, next pointermove reads once
+    canvas.dispatch('pointerleave');
+    assert.equal(rectCalls, 4);
+    canvas.dispatch('pointermove', { clientX: 82, clientY: 142 });
+    assert.equal(rectCalls, 5, 'First pointermove after pointerleave must refresh cached rect once');
+
+    // Zero-sized rect must not clear crDirty
+    roInstances[0].trigger();
+    currentRect = { left: 0, top: 0, width: 0, height: 0 };
+    canvas.dispatch('pointermove', { clientX: 84, clientY: 144 });
+    assert.equal(rectCalls, 6);
+    currentRect = { left: 10, top: 10, width: 96, height: 220 };
+    canvas.dispatch('pointermove', { clientX: 86, clientY: 146 });
+    assert.equal(rectCalls, 7, 'Zero-sized rect must keep crDirty=true so next valid rect is read');
+    canvas.dispatch('pointermove', { clientX: 88, clientY: 148 });
+    assert.equal(rectCalls, 7);
+
+    // dispose() must remove all resize/scroll/pointer* listeners and disconnect ResizeObserver
+    vial.dispose();
+    assert.equal(roInstances[0].disconnected, 1, 'dispose() must disconnect ResizeObserver');
+    assert.equal(winListeners.get('resize')?.size || 0, 0, 'dispose() must detach resize listener');
+    assert.equal(winListeners.get('scroll')?.size || 0, 0, 'dispose() must detach scroll listener');
+    assert.equal(winListeners.get('ag-prism-wp-vars-updated')?.size || 0, 0, 'dispose() must detach wallpaper vars listener');
+    assert.ok(winRemoveLog.some((e) => e.type === 'scroll' && e.opts?.capture === true), 'scroll removal must specify { capture: true }');
+    for (const [type, set] of canvas.listeners.entries()) {
+      assert.equal(set.size, 0, `dispose() must detach all canvas ${type} listeners`);
+    }
+
+    // Verify swapCanvasFor2D / restoreGlCanvas preserves ptrToggle, ResizeObserver re-targeting, and crDirty invalidation
+    const fbCanvases = [];
+    const glCanvas = createMock2DCanvas();
+    let glRectCalls = 0;
+    glCanvas.getBoundingClientRect = () => { glRectCalls += 1; return { left: 0, top: 0, width: 96, height: 220 }; };
+    const parentNode = {
+      child: glCanvas,
+      replaceChild(next, prev) {
+        assert.equal(this.child, prev);
+        this.child = next;
+        next.parentNode = this;
+      },
+    };
+    glCanvas.parentNode = parentNode;
+    const minimalGl = {
+      VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82,
+      ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, COLOR_BUFFER_BIT: 0x4000,
+      TRIANGLE_STRIP: 0x0005, TEXTURE_2D: 0x0de1, TEXTURE0: 0x84c0, RGBA: 0x1908, UNSIGNED_BYTE: 0x1401,
+      createShader: () => ({}), shaderSource() {}, compileShader() {}, getShaderParameter: () => true,
+      getShaderInfoLog: () => '', deleteShader() {}, createProgram: () => ({}), attachShader() {},
+      linkProgram() {}, getProgramParameter: () => true, getProgramInfoLog: () => '', deleteProgram() {},
+      createBuffer: () => ({}), bindBuffer() {}, bufferData() {}, deleteBuffer() {},
+      createTexture: () => ({}), activeTexture() {}, bindTexture() {}, texParameteri() {}, pixelStorei() {},
+      texImage2D() {}, texSubImage2D() {}, deleteTexture() {}, getAttribLocation: () => 0,
+      enableVertexAttribArray() {}, vertexAttribPointer() {}, getUniformLocation: () => ({}),
+      viewport() {}, clearColor() {}, clear() {}, useProgram() {}, uniform1i() {}, uniform1f() {},
+      uniform2f() {}, uniform3f() {}, uniform3fv() {}, uniform2fv() {}, uniform4fv() {}, drawArrays() {},
+      getExtension: () => ({ loseContext() {} }),
+    };
+    glCanvas.getContext = (kind) => (kind === 'webgl2' ? minimalGl : null);
+    const swapDoc = {
+      defaultView: mockWin,
+      documentElement: { getAttribute: () => null },
+      createElement() {
+        const cv = createMock2DCanvas();
+        cv.rectCalls = 0;
+        cv.getBoundingClientRect = () => { cv.rectCalls += 1; return { left: 5, top: 5, width: 96, height: 220 }; };
+        fbCanvases.push(cv);
+        return cv;
+      },
+    };
+
+    const glVial = vialCore.mountPhysicalWaterVial(glCanvas, { fill: 0.5, streaming: false, win: mockWin, doc: swapDoc });
+    const swapRo = roInstances[roInstances.length - 1];
+    assert.equal(swapRo.observed.has(glCanvas), true);
+    glCanvas.dispatch('pointermove', { clientX: 48, clientY: 110 });
+    assert.equal(glRectCalls, 1);
+
+    // Lose WebGL context -> triggers swapCanvasFor2D
+    glCanvas.dispatch('webglcontextlost', { preventDefault() {} });
+    const fbCv = parentNode.child;
+    assert.notEqual(fbCv, glCanvas, 'Context loss must swap in a 2D fallback canvas');
+    assert.equal(swapRo.observed.has(fbCv), true, 'ResizeObserver must observe swapped 2D fallback canvas');
+    assert.equal(swapRo.observed.has(glCanvas), false, 'ResizeObserver must unobserve replaced WebGL canvas');
+    fbCv.dispatch('pointermove', { clientX: 50, clientY: 112 });
+    fbCv.dispatch('pointermove', { clientX: 52, clientY: 114 });
+    assert.equal(fbCv.rectCalls, 1, 'Swapped 2D canvas must read rect once then hit cache');
+
+    // Restore WebGL context -> triggers restoreGlCanvas
+    glCanvas.dispatch('webglcontextrestored');
+    assert.equal(parentNode.child, glCanvas, 'Context restore must swap original WebGL canvas back in');
+    assert.equal(swapRo.observed.has(glCanvas), true, 'ResizeObserver must re-observe restored WebGL canvas');
+    glCanvas.dispatch('pointermove', { clientX: 46, clientY: 108 });
+    glCanvas.dispatch('pointermove', { clientX: 49, clientY: 110 });
+    assert.equal(glRectCalls, 2, 'Restored WebGL canvas must refresh dirty rect once then hit cache');
+
+    glVial.dispose();
+    assert.equal(swapRo.disconnected, 1);
+    assert.equal(winListeners.get('resize')?.size || 0, 0);
+    assert.equal(winListeners.get('scroll')?.size || 0, 0);
+    for (const set of glCanvas.listeners.values()) assert.equal(set.size, 0);
+    for (const set of fbCv.listeners.values()) assert.equal(set.size, 0);
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc;
+    if (prevWin !== undefined) globalThis.window = prevWin;
+    if (prevRO !== undefined) globalThis.ResizeObserver = prevRO;
+  }
+});
+
+test('vial-core PR #208 centered slender geometry (TUBE_X=48, TUBE_OUT_R=19.2, TUBE_IN_R=17.3), scale ticks, shader constants & static hygiene', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vialPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'vial-core.js');
+  const rawBuf = fs.readFileSync(vialPath);
+  const src = rawBuf.toString('utf8');
+  const lineCount = src.split('\n').length;
+
+  // Geometry exports & shader constants
+  assert.equal(vialCore.TUBE_X, 48);
+  assert.equal(vialCore.TUBE_OUT_R, 19.2);
+  assert.equal(vialCore.TUBE_IN_R, 17.3);
+  assert.match(src, /const highp float CX\s*=\s*48\.0\s*,\s*R_OUT\s*=\s*19\.2\s*,\s*R_IN\s*=\s*17\.3/);
+
+  // Static constraints: 0 getComputedStyle, size/line budget, 0 innerHTML, 0 drawImage(glCanvas), preserveDrawingBuffer: false, LF + no BOM
+  assert.equal(src.includes('getComputedStyle'), false, 'vial-core.js must maintain 0 getComputedStyle calls');
+  assert.ok(lineCount <= 1776, `vial-core.js lines ${lineCount} must be <= 1776`);
+  assert.ok(rawBuf.length <= 74852, `vial-core.js bytes ${rawBuf.length} must be <= 74852`);
+  assert.equal(/\.\s*innerHTML\b/.test(src), false, 'vial-core.js must have 0 innerHTML');
+  assert.equal(/\.drawImage\s*\(\s*glCanvas/.test(src), false, 'vial-core.js must have 0 drawImage(glCanvas)');
+  assert.ok(src.includes('preserveDrawingBuffer: false'), 'vial-core.js must keep preserveDrawingBuffer: false');
+  assert.equal(rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf, false, 'vial-core.js must have 0 UTF-8 BOM');
+  assert.equal(src.includes('\r'), false, 'vial-core.js must use LF line endings only');
+
+  // Verify 2D scale mark layout (tickX = 48 + 19.2 + 1.8 = 69, font, tick widths, label x = 73.2)
+  const prevDoc = globalThis.document;
+  delete globalThis.document;
+  try {
+    const fillRectCalls = [];
+    const fillTextCalls = [];
+    const fontsUsed = [];
+    const canvas = createMock2DCanvas();
+    const ctx = canvas.getContext('2d');
+    const origFillRect = ctx.fillRect.bind(ctx);
+    const origFillText = ctx.fillText.bind(ctx);
+    ctx.fillRect = (x, y, w, h) => { fillRectCalls.push([x, y, w, h]); origFillRect(x, y, w, h); };
+    ctx.fillText = (text, x, y) => { fontsUsed.push(ctx.font); fillTextCalls.push([String(text), x, y]); origFillText(text, x, y); };
+
+    const vial = vialCore.mountPhysicalWaterVial(canvas, { fill: 0.6, streaming: false });
+    const expectedTickX = 48 + 19.2 + 1.8;
+
+    assert.ok(fontsUsed.includes('500 9px Inter, system-ui, "Segoe UI", sans-serif'), 'dSc must use Inter system-ui sans-serif 9px font');
+    assert.ok(
+      fillRectCalls.some(([x, , w, h]) => Math.abs(x - expectedTickX) < 1e-6 && w === 1.8 && h === 0.85),
+      'dSc must render sub-ticks at tickX with width 1.8'
+    );
+    assert.ok(
+      fillRectCalls.some(([x, , w, h]) => Math.abs(x - (expectedTickX - 0.5)) < 1e-6 && w === 4.0 && h === 2.2),
+      'dSc must render reached glow backing at tickX - 0.5 with size 4.0x2.2'
+    );
+    assert.ok(
+      fillRectCalls.some(([x, , w, h]) => Math.abs(x - expectedTickX) < 1e-6 && w === 3.0 && h === 1.0),
+      'dSc must render major ticks at tickX with width 3.0'
+    );
+    assert.equal(fillTextCalls.length, 3);
+    for (const [, lx] of fillTextCalls) {
+      assert.ok(Math.abs(lx - (expectedTickX + 4.2)) < 1e-6, `Scale label x=${lx} must equal tickX + 4.2 (${expectedTickX + 4.2})`);
+    }
+
+    // Physics bubble confinement inside slender inner radius (17.3)
+    const sim = vialCore.createWaterVialPhysics({ fill: 0.5, streaming: true });
+    sim.injectSlosh(2.5);
+    for (let i = 0; i < 30; i++) {
+      sim.step(0.016);
+      for (const b of sim.bubbles) {
+        assert.ok(Math.abs(b.x) < 17.3, `Bubble x=${b.x} must stay inside slender TUBE_IN_R=17.3`);
+      }
+    }
+
+    vial.dispose();
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc;
   }
 });

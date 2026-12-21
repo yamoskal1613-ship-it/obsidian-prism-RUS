@@ -32,6 +32,8 @@ import {
   scanConversationStorageAsync,
   saveCatalogIndex,
 } from '../sidecars/daemon/conversation-archive.mjs';
+import { buildPeriodic3dZip } from '../scripts/build-dlc-pack.mjs';
+import { importOfflineZip } from '../src/dlc/dlc-manager.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -260,6 +262,9 @@ test('Wave3 P1-6b & P2-7a: Channel 2~5 share .bundle-cache.json, detect same-len
   const snap = await createIsolatedPlugin('prism-w3-ch25-cache-');
   const cacheDir = path.join(snap.rootTmp, 'shared-cache');
   const cachePath = path.join(cacheDir, '.bundle-cache.json');
+  const dlcDir = path.join(snap.rootTmp, 'dlc');
+  const built3d = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(snap.rootTmp, 'dlc-out') });
+  assert.equal(importOfflineZip(built3d.zipPath, { dlcDir }).ok, true);
   const prevEnv = process.env.AG_PRISM_BUNDLE_CACHE_PATH;
   try {
     delete process.env.AG_PRISM_BUNDLE_CACHE_PATH;
@@ -304,7 +309,7 @@ test('Wave3 P1-6b & P2-7a: Channel 2~5 share .bundle-cache.json, detect same-len
     );
     const periodicPickerCold = cdpCold.buildPeriodicPickerExpression(
       { ...cdpCold.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d' },
-      { cachePath, deferCacheWrite: true }
+      { cachePath, deferCacheWrite: true, dlcDir }
     );
     const settingsCold = cdpCold.buildSettingsChannelExpression(null, {
       cachePath,
@@ -380,7 +385,7 @@ test('Wave3 P1-6b & P2-7a: Channel 2~5 share .bundle-cache.json, detect same-len
       hostI18nHit = cdpHit.buildHostI18nExpression({ ...cdpHit.DEFAULT_CONFIG, hostLocalization: 'on' }, null, { cachePath });
       thoughtHit = cdpHit.buildThoughtExpression({ ...cdpHit.DEFAULT_CONFIG, thoughtTranslate: 'ai' }, { cachePath });
       inlineDiffHit = cdpHit.buildInlineDiffInjectExpression(cdpHit.DEFAULT_CONFIG, { cachePath });
-      periodicPickerHit = cdpHit.buildPeriodicPickerExpression({ ...cdpHit.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d' }, { cachePath });
+      periodicPickerHit = cdpHit.buildPeriodicPickerExpression({ ...cdpHit.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d' }, { cachePath, dlcDir });
       settingsHit = cdpHit.buildSettingsChannelExpression(null, { cachePath });
       mascotHit = cdpHit.buildMascotChannelExpression({ ...cdpHit.DEFAULT_CONFIG, mascot: 'crab' }, { cachePath });
       homeStudioHit = cdpHit.buildHomeStudioChannelExpression({ ...cdpHit.DEFAULT_CONFIG, homeLayout: 'studio' }, { cachePath });
@@ -407,7 +412,7 @@ test('Wave3 P1-6b & P2-7a: Channel 2~5 share .bundle-cache.json, detect same-len
     assert.equal(hitStats.compileUnifiedRuns, 0);
     assert.equal(hitStats.channelDiskHits, 9);
     assert.equal(hitStats.channelCompileRuns, 0);
-    assert.deepEqual(hitStats.channelHitsByName, { omni: 1, sidebar: 1, hostI18n: 1, swarmI18n: 0, thought: 1, inlineDiff: 1, wallpaper: 0, periodicPicker: 1, settings: 1, mascot: 1, suggester: 0, homeStudio: 1, telemetry: 0, effortSlider: 0, workbenchEnhancer: 0, contextMenu: 0, projectPartitions: 0 });
+    assert.deepEqual(hitStats.channelHitsByName, { omni: 1, sidebar: 1, hostI18n: 1, swarmI18n: 0, thought: 1, inlineDiff: 1, wallpaper: 0, periodicPicker: 1, settings: 1, mascot: 1, mascotBond: 0, suggester: 0, homeStudio: 1, telemetry: 0, effortSlider: 0, workbenchEnhancer: 0, contextMenu: 0, projectPartitions: 0, sidePanelVtabs: 0, customAssets: 0, prismDock: 0, visualAccents: 0, promptEnhancer: 0, contextGuard: 0, composerDrafts: 0, hostPerf: 0, codexFlow: 0, sideStage: 0, nativeSkin: 0, themePack: 0 });
     assert.ok(hitMs < coldMs, `Expected Channel 2~6 + 8~10 + 12 cache hit (${hitMs.toFixed(1)}ms) faster than cold compile (${coldMs.toFixed(1)}ms)`);
 
     // 3) P2-7a: Repeated warm-base-hit config updates defer 676KB exprSha256 until actual flush

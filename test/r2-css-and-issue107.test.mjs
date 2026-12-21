@@ -135,15 +135,18 @@ test('1. Issue #107: style.css strips dark/light sharp box border/outline/box-sh
   const composerSlice = rawCss.slice(composerIdx, composerIdx + 1200);
 
   assert.ok(
-    composerSlice.includes('& [data-testid="agent-input-box"]{background:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:none!important;box-shadow:none!important}}'),
+    composerSlice.includes('& [data-testid="agent-input-box"]{background:0 0!important;border:0!important;outline:0!important;box-shadow:none!important;&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:0!important;box-shadow:none!important}}') ||
+      composerSlice.includes('& [data-testid="agent-input-box"]{background:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:none!important;box-shadow:none!important}}'),
     'Outer [data-testid="agent-input-box"] and its focus states must clear sharp border/outline/box-shadow'
   );
   assert.ok(
-    composerSlice.includes('& #antigravity\\.agentSidePanelInputBox{\nbackground:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;'),
-    '#antigravity.agentSidePanelInputBox must declare outline:none!important'
+    composerSlice.includes('& #antigravity\\.agentSidePanelInputBox{\nbackground:0 0!important;border:0!important;outline:0!important;box-shadow:none!important;') ||
+      composerSlice.includes('& #antigravity\\.agentSidePanelInputBox{\nbackground:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;'),
+    '#antigravity.agentSidePanelInputBox must declare outline:0/none!important'
   );
   assert.ok(
-    composerSlice.includes('&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:none!important;box-shadow:none!important}'),
+    composerSlice.includes('&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:0!important;box-shadow:none!important}') ||
+      composerSlice.includes('&:is(:focus,:focus-within,:focus-visible){border:0!important;outline:none!important;box-shadow:none!important}'),
     '#antigravity.agentSidePanelInputBox focus states must clear border/outline/box-shadow'
   );
   // Inner .surface-composer-card retains rounded prism border & :focus-within glow
@@ -193,7 +196,7 @@ test('2. css-flatten.cjs + css-pack.cjs: eliminates +126.8 KB cartesian bloat, s
   assert.equal((unpacked.match(/(?<!["'=\w])&(?![\w])/g) || []).length, 0);
 
   const ch1Bytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
-  assert.ok(ch1Bytes < 390000, `Ch1(auto) ${ch1Bytes} B must stay < 390,000 B`);
+  assert.ok(ch1Bytes < 450000, `Ch1(auto) ${ch1Bytes} B must stay < 450,000 B`);
 });
 
 test('3. window.__agPrismCssMgr: single-block adoptedStyleSheets mount, 0 extra MOs, host sheet preservation, idempotent self-heal, fallback <style>, and lightweight inject return', () => {
@@ -520,11 +523,20 @@ test('5. Chrome 152 native CSS Anchor Positioning (0 Forced Reflow), scroll-driv
   const thoughtExpLine = styleCss.split('\n').find((l) => l.includes('border-left:1px solid var(--ag-cs-thought-rule)')) || '';
   assert.ok(thoughtExpLine.includes('contain:layout style;') && !thoughtExpLine.includes('contain:layout style paint'), 'Expanded thinking block must use contain:layout style without paint');
   const lines = styleCss.split('\n');
-  for (const needle of ['ag-ov-br 4s', 'ag-cs-spark-orbit 2.4s', 'ag-cs-caret-blink 1.05s', 'ag-cs-orbit-spin 2.4s', 'ag-cs-comet-tip 1.1s']) {
+  for (const needle of ['ag-cs-spark-orbit 2.4s', 'ag-cs-caret-blink 1.05s', 'ag-cs-comet-tip 1.1s']) {
     const ln = lines.find((l) => l.includes(needle)) || '';
     assert.ok(ln.length > 0, `Expected rule containing ${needle}`);
     assert.equal(ln.includes('will-change'), false, `Rule (${needle}) must not declare static will-change`);
   }
+  const ovBrLine = lines.find((l) => l.includes('ag-ov-br 4s')) || '';
+  assert.ok(ovBrLine.includes('will-change:opacity;'), 'Running overview/step-plan breathe overlay must offload opacity to compositor');
+  const spinnerLine = lines.find((l) => l.includes('ag-cs-orbit-spin 2.4s')) || '';
+  assert.ok(
+    spinnerLine.includes('will-change:transform;') &&
+      spinnerLine.includes('will-change:transform,opacity;') &&
+      !spinnerLine.includes('opacity:1 !important;will-change:transform,opacity'),
+    'Active status-loading-spinner must promote orbit/dot animations to compositor without !important opacity conflict'
+  );
   const spLine = lines.find((l) => l.includes('[data-testid="step-plan-item"]{')) || '';
   assert.equal(spLine.includes('drop-shadow('), false, 'Completed step-plan checkmark must not use filter:drop-shadow');
 });

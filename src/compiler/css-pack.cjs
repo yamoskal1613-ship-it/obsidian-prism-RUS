@@ -161,7 +161,7 @@ function packLzssJsExpr(text, protectFirstList = []) {
   if (typeof text !== 'string' || text.length < 1024) return null;
   const n = text.length, usedLow = new Uint8Array(2048);
   for (let i = 0; i < n; i++) { const cc = text.charCodeAt(i); if (cc >= 0x00a1 && cc < 0x0800) usedLow[cc] = 1; }
-  // 寻找 0x00A1..0x07FF（全部 2 字节 UTF-8、无转义、无代理项）内空闲区间（支持 Cyrillic 等分割时的双区间拼接）
+  // 寻找 0x00A1..0x07FF（全部 2 字节 UTF-8、无转义、无代理项）内最长空闲区间（Cyrillic 等双区间时合并前二）
   const runs = [];
   let curStart = -1;
   for (let cc = 0x00a1; cc <= 0x0800; cc++) {

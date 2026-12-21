@@ -12,6 +12,9 @@ const ROOT_DIR = path.resolve(path.dirname(__filename), '..');
 export const DEFAULT_DURATION_MS = 3000;
 export const MIN_DURATION_MS = 500;
 export const MAX_DURATION_MS = 30000;
+export const LIVENESS_PROBE_TIMEOUT_MS = 600;
+export const LIVENESS_PROBE_EXPRESSION =
+  '(() => ({ ok: (1 + 1) === 2, hidden: typeof document !== "undefined" ? Boolean(document.hidden) : false, ready: typeof document !== "undefined" ? String(document.readyState || "") : "" }))()';
 
 export function parseCliArgs(argv = []) {
   const args = {
@@ -20,6 +23,7 @@ export function parseCliArgs(argv = []) {
     port: 0,
     durationMs: DEFAULT_DURATION_MS,
     targetIndex: 0,
+    targetExplicit: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = String(argv[i] || '');
@@ -29,8 +33,9 @@ export function parseCliArgs(argv = []) {
     else if ((a === '--duration' || a === '-d') && argv[i + 1]) {
       const n = Number(argv[++i]);
       if (Number.isFinite(n)) args.durationMs = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, Math.round(n)));
-    } else if (a === '--target' && argv[i + 1]) {
+    } else if ((a === '--target' || a === '--target-index') && argv[i + 1]) {
       args.targetIndex = Math.max(0, Number(argv[++i]) | 0);
+      args.targetExplicit = true;
     }
   }
   return args;
@@ -44,11 +49,11 @@ export function getHelpText() {
     '  node scripts/profile-live-perf.mjs [选项]',
     '',
     '选项:',
-    '  -h, --help            显示本帮助信息并退出',
-    '  --port <端口号>        显式指定本机 Antigravity CDP 端口（默认自动探测）',
-    '  -d, --duration <ms>   采样窗口时长，范围 500..30000 ms（默认 3000）',
-    '  --target <索引>        选择第 N 个可用主窗口目标（默认 0）',
-    '  --json                以 JSON 格式输出结果',
+    '  -h, --help                 显示本帮助信息并退出',
+    '  --port <端口号>             显式指定本机 Antigravity CDP 端口（默认自动探测）',
+    '  -d, --duration <ms>        采样窗口时长，范围 500..30000 ms（默认 3000）',
+    '  --target, --target-index <索引>  锁定第 N 个可用主窗口目标（默认按序 600ms 1+1 探活选活跃页）',
+    '  --json                     以 JSON 格式输出结果',
     '',
     '安全说明:',
     '  仅通过白名单 Runtime.evaluate 读取浏览器原生 performance / rAF / LongTask / DOM 快照，',
@@ -71,14 +76,14 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     const longTasks = [];
     let ltSupported = false;
     let obs = null;
+    const collectTasks = (entries) => {
+      for (const ent of entries) longTasks.push(Number(ent.duration) || 0);
+    };
 
-    if (typeof PerformanceObserver === 'function') {
+    if (typeof PerformanceObserver === 'function' &&
+        (!PerformanceObserver.supportedEntryTypes || PerformanceObserver.supportedEntryTypes.includes('longtask'))) {
       try {
-        obs = new PerformanceObserver((list) => {
-          for (const ent of list.getEntries()) {
-            longTasks.push(Number(ent.duration) || 0);
-          }
-        });
+        obs = new PerformanceObserver((list) => collectTasks(list.getEntries()));
         obs.observe({ type: 'longtask', buffered: false });
         ltSupported = true;
       } catch {
@@ -87,28 +92,33 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     }
 
     let rafId = 0;
-    let startTs = 0;
+    let startTs = null;
     let lastTs = 0;
     let actualMs = 0;
+    let timedOut = false;
+    let wasHidden = Boolean(doc?.hidden);
+    const trackVisibility = () => { if (doc?.hidden) wasHidden = true; };
 
     try {
+      doc?.addEventListener?.('visibilitychange', trackVisibility);
       await new Promise((resolve) => {
         const startWall = nowFn();
         const hardTimer = setTimeout(() => {
           if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
           rafId = 0;
-          actualMs = Math.max(1, nowFn() - (startTs || startWall));
+          timedOut = true;
+          actualMs = Math.max(1, nowFn() - (startTs ?? startWall));
           resolve();
         }, durMs + 250);
 
         const step = (ts) => {
           const t = typeof ts === 'number' ? ts : nowFn();
-          if (!startTs) {
+          if (startTs === null) {
             startTs = t;
             lastTs = t;
           } else {
             const dt = t - lastTs;
-            if (dt > 0 && dt < 2000) frameDeltas.push(dt);
+            if (dt > 0) frameDeltas.push(dt);
             lastTs = t;
           }
           if (t - startTs >= durMs) {
@@ -130,8 +140,11 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
         }
       });
     } finally {
+      doc?.removeEventListener?.('visibilitychange', trackVisibility);
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       if (obs) {
+        // The last task can still be queued when the final animation frame resolves.
+        try { collectTasks(obs.takeRecords()); } catch {}
         try { obs.disconnect(); } catch {}
       }
     }
@@ -185,8 +198,10 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     return {
       sampledAt: new Date().toISOString(),
       hidden: Boolean(doc && doc.hidden),
+      wasHidden,
       fps: {
         frames,
+        timedOut,
         durationMs: +actualMs.toFixed(1),
         avgFps,
         p50FrameMs: +pct(0.5).toFixed(2),
@@ -210,8 +225,10 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
         targetFps: ga('data-ag-cs-target-fps') || 'unknown',
         isHome: Boolean(doc && doc.querySelector && doc.querySelector('.agy-home')),
         isConv: Boolean(doc && doc.querySelector && doc.querySelector('[data-testid="conversation-view"]')),
-        rippleSleeping: Boolean(doc && doc.querySelector && doc.querySelector('.ag-cs-ripple-host[data-ripple-sleep="1"]')),
-        auraSleeping: Boolean(doc && doc.querySelector && doc.querySelector('.ag-cs-conv-aura-host[data-aura-sleep="1"]')),
+        rippleSleeping: (() => { const h = doc && doc.querySelector && doc.querySelector('.ag-cs-ripple-host'); return !h || h.getAttribute?.('data-ripple-sleep') === '1'; })(),
+        auraSleeping: (() => { const h = doc && doc.querySelector && doc.querySelector('.ag-cs-conv-aura-host'); return !h || h.getAttribute?.('data-aura-sleep') === '1'; })(),
+        rippleMounted: Boolean(doc && doc.querySelector && doc.querySelector('.ag-cs-ripple-host')),
+        auraMounted: Boolean(doc && doc.querySelector && doc.querySelector('.ag-cs-conv-aura-host')),
         resizing: ga('data-ag-cs-resizing') === '1',
       },
       worker: workerStats,
@@ -236,6 +253,15 @@ function fetchLoopbackJson(port, urlPath, timeoutMs = 2500) {
 export function evaluateHealthWarnings(sample) {
   const warnings = [];
   if (!sample) return ['missing-sample'];
+  if (sample.wasHidden || sample.hidden) warnings.push('采样期间窗口曾隐藏，无法评估前台帧率');
+  if (sample.fps?.timedOut) warnings.push('帧采样超时，未覆盖完整采样窗口');
+  if (!sample.fps?.frames) warnings.push('未采集到有效帧间隔');
+  // A single stall as long as the liveness timeout can disappear from the p95.
+  if (sample.fps?.maxFrameMs >= LIVENESS_PROBE_TIMEOUT_MS) {
+    warnings.push(`采样期间出现长时间停顿 (${sample.fps.maxFrameMs} ms)`);
+  } else if (sample.longTasks?.maxDurationMs >= LIVENESS_PROBE_TIMEOUT_MS) {
+    warnings.push(`单次长任务达到探活超时时长 (${sample.longTasks.maxDurationMs} ms)`);
+  }
   if (sample.fps?.p95FrameMs > 28) warnings.push(`p95 帧间隔偏高 (${sample.fps.p95FrameMs} ms)`);
   if (sample.longTasks?.count > 5) warnings.push(`采样窗内 LongTask 过多 (${sample.longTasks.count} 次, TBT=${sample.longTasks.totalBlockingMs} ms)`);
   if (sample.dom?.canvasCount > 16) warnings.push(`页面 Canvas 数量偏多 (${sample.dom.canvasCount})`);
@@ -244,18 +270,105 @@ export function evaluateHealthWarnings(sample) {
   return warnings;
 }
 
+export async function probeTargetLiveness(session, timeoutMs = LIVENESS_PROBE_TIMEOUT_MS) {
+  const ms = Math.max(50, Math.round(Number(timeoutMs) || LIVENESS_PROBE_TIMEOUT_MS));
+  let timer = null;
+  try {
+    const res = await Promise.race([
+      Promise.resolve().then(() => session.evaluate(LIVENESS_PROBE_EXPRESSION, false, ms)),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`liveness probe timeout (${ms}ms)`)), ms);
+      }),
+    ]);
+    const ok = res === 2 || Boolean(res && res.ok === true);
+    if (!ok) return { alive: false, timedOut: false, reason: 'unexpected-probe-result' };
+    return {
+      alive: true,
+      timedOut: false,
+      hidden: Boolean(res && typeof res === 'object' && res.hidden),
+      ready: res && typeof res === 'object' ? String(res.ready || '') : '',
+    };
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    return { alive: false, timedOut: /timeout/i.test(msg), reason: msg || 'probe-error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function selectLivePerfTarget(eligible, opts = {}) {
+  if (!Array.isArray(eligible) || !eligible.length) {
+    throw new Error('未发现可采样的 Antigravity 主窗口');
+  }
+  const connect = opts.connect;
+  if (typeof connect !== 'function') throw new Error('selectLivePerfTarget requires connect(wsUrl)');
+  const probeTimeoutMs = Math.max(50, Math.round(Number(opts.probeTimeoutMs) || LIVENESS_PROBE_TIMEOUT_MS));
+  const explicitIdx = Math.min(eligible.length - 1, Math.max(0, Number(opts.targetIndex) || 0));
+  const candidates = opts.targetExplicit ? [eligible[explicitIdx]] : eligible;
+  const closeQuiet = (s) => { try { s?.close?.(); } catch {} };
+
+  let hiddenFallback = null;
+  let connectedCount = 0;
+  let v8TimeoutCount = 0;
+
+  try {
+    for (const target of candidates) {
+      let session = null;
+      try {
+        session = await connect(target.webSocketDebuggerUrl);
+      } catch {
+        continue;
+      }
+      connectedCount += 1;
+      const probe = await probeTargetLiveness(session, probeTimeoutMs);
+      if (probe.alive) {
+        if (!probe.hidden) {
+          if (hiddenFallback) {
+            closeQuiet(hiddenFallback.session);
+            hiddenFallback = null;
+          }
+          return { target, session, probe };
+        }
+        if (!hiddenFallback) hiddenFallback = { target, session, probe };
+        else closeQuiet(session);
+      } else {
+        if (probe.timedOut) v8TimeoutCount += 1;
+        closeQuiet(session);
+      }
+    }
+  } catch (err) {
+    if (hiddenFallback) closeQuiet(hiddenFallback.session);
+    throw err;
+  }
+
+  if (hiddenFallback) return hiddenFallback;
+
+  if (connectedCount > 0 && v8TimeoutCount > 0) {
+    throw new Error(
+      `WebSocket IO 握手成功但所有候选页面 V8 主线程阻塞/挂起（${v8TimeoutCount}/${candidates.length} 个目标在 ${probeTimeoutMs}ms 1+1 探活超时）`
+    );
+  }
+  if (connectedCount > 0) {
+    throw new Error(`WebSocket IO 握手成功但所有候选页面（${connectedCount}/${candidates.length}）探活失败`);
+  }
+  throw new Error(`所有候选页面（${candidates.length}）CDP WebSocket 连接失败`);
+}
+
 export async function runLivePerfProfile(opts = {}) {
-  const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+  const cdp = opts.cdp || require(path.join(ROOT_DIR, 'cdp.js'));
   const port = opts.port || cdp.readPort();
   if (!port) throw new Error(`未发现本机 Antigravity CDP 调试端口（检查 ${cdp.PORT_FILE}）`);
-  const versionInfo = await fetchLoopbackJson(port, '/json/version');
+  const versionInfo = opts.versionInfo !== undefined ? opts.versionInfo : await fetchLoopbackJson(port, '/json/version');
   const pages = await cdp.listPages(port);
   const eligible = pages.filter((p) => cdp.isEligibleTarget(p));
   if (!eligible.length) throw new Error(`端口 ${port} 未发现可采样的 Antigravity 主窗口`);
-  const idx = Math.min(eligible.length - 1, Math.max(0, Number(opts.targetIndex) || 0));
-  const target = eligible[idx];
   const durationMs = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, Math.round(Number(opts.durationMs) || DEFAULT_DURATION_MS)));
-  const session = await cdp.CdpSession.connect(target.webSocketDebuggerUrl);
+  const { target, session } = await selectLivePerfTarget(eligible, {
+    connect: (url) => cdp.CdpSession.connect(url),
+    targetIndex: opts.targetIndex,
+    targetExplicit: Boolean(opts.targetExplicit),
+    probeTimeoutMs: opts.probeTimeoutMs,
+  });
   try {
     const expr = buildPerfSampleExpression(durationMs);
     const sample = await session.evaluate(expr, true, durationMs + 5000);

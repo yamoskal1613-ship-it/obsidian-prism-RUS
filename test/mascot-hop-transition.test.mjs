@@ -701,17 +701,23 @@ test('6) End-to-end ui-runtime + Ch10 mascot wiring, complete dispose/teardown &
   // Verify Ch10 registry + bundle compilation prepends mascot-hop-transition.js & stays within 128 KB budget
   const chMascot = cdp.findChannel('mascot');
   assert.ok(chMascot);
-  assert.deepEqual([...chMascot.files], ['src/runtime/mascot-hop-transition.js', 'dual-mascot-rig.js']);
+  assert.deepEqual([...chMascot.files], ['src/runtime/mascot-hop-transition.js', 'src/runtime/mascot-winter-decor.js', 'dual-mascot-rig.js']);
   assert.equal(cdp.buildMascotChannelExpression({ ...cdp.DEFAULT_CONFIG, mascot: 'off' }, { noDiskCache: true }), '');
   const ch10Expr = cdp.buildMascotChannelExpression({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' }, { noDiskCache: true });
   assert.ok(ch10Expr.includes('__agPrismMascotHop'), 'Ch10 compiled expression must prepend mascot-hop-transition.js');
-  assert.ok(Buffer.byteLength(ch10Expr, 'utf8') < 131072, 'Ch10 mascot channel must stay < 131,072 B');
+  assert.ok(ch10Expr.includes('__agPrismMascotWinterDecor'), 'Ch10 compiled expression must include mascot-winter-decor.js');
+  assert.ok(Buffer.byteLength(ch10Expr, 'utf8') <= 147456, 'Ch10 mascot channel must stay <= 147,456 B');
 
-  // Verify packaging scripts auto-include src/runtime/mascot-hop-transition.js
+  // Verify packaging scripts & install-manifest auto-include src/runtime/mascot-hop-transition.js and mascot-winter-decor.js
   const nativeEntries = new Set(collectNativePluginEntries().map((e) => e.name));
   assert.ok(nativeEntries.has('native-plugin/src/runtime/mascot-hop-transition.js'), 'build-common native-plugin must include mascot-hop-transition.js');
+  assert.ok(nativeEntries.has('native-plugin/src/runtime/mascot-winter-decor.js'), 'build-common native-plugin must include mascot-winter-decor.js');
   const linuxEntries = new Set(collectLinuxPortableEntries().map((e) => e.name));
   assert.ok(linuxEntries.has('obsidian-prism-linux/native-plugin/src/runtime/mascot-hop-transition.js'), 'build-linux portable archive must include mascot-hop-transition.js');
+  assert.ok(linuxEntries.has('obsidian-prism-linux/native-plugin/src/runtime/mascot-winter-decor.js'), 'build-linux portable archive must include mascot-winter-decor.js');
+  const installManifest = require(path.join(ROOT, 'src', 'platform', 'install-manifest.cjs'));
+  const managedSrcFiles = installManifest.collectManagedSubdirFiles(ROOT, 'src');
+  assert.ok(managedSrcFiles.includes('src/runtime/mascot-winter-decor.js'), 'install-manifest managed src scan must include mascot-winter-decor.js');
 
   // Full ui-runtime + mascot-hop-transition integration test
   const env = createMockEnv({ reducedMatches: false });

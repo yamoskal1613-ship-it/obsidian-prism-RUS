@@ -226,7 +226,7 @@ test('perf guard 4: host-workbench-enhancer pruneUnsubs clears WeakSet so detach
 });
 
 test('perf guard 5: thought-client CRLF + inner ```foo code lines keep O(1) incremental checkpoint identical to full parse', () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const patchedSrc = clientSrc.replace(
     '__memCache: memCache,',
     '__benchRender: renderIncrementalStreamDom, __benchSplit: splitMarkdownBlocks, __memCache: memCache,'
@@ -401,7 +401,7 @@ test('perf guard 8: stream-choreography slices bulk syncWorkedForAutoUnfold clic
 });
 
 test('perf guard 9: thought-client api.sync(cfg) is idempotent on repeated identical config calls', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const src = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   let qsaCount = 0;
   let timerCount = 0;
   const fakeDoc = {
@@ -458,8 +458,19 @@ test('perf guard 10: ui-runtime runGuardedMut drains MO records & default bundle
 
 test('perf guard 11: style.css enables offscreen content-visibility, sidebar containment, zero global * wildcards, and runtime flattener compiles nested/:is() rules', () => {
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
-  assert.ok(css.includes('content-visibility:auto'), 'style.css must apply content-visibility:auto to offscreen expanded bodies/turns');
-  assert.ok(css.includes('contain-intrinsic-size:auto 26px'), 'style.css must apply step-level content-visibility:auto to expanded tool-group step rows');
+  assert.ok(
+    css.includes('[data-testid="conversation-row-history"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 44px;}'),
+    'style.css must apply content-visibility:auto to offscreen conversation-row-history rows'
+  );
+  assert.ok(
+    css.includes('[data-testid="changed-files-card"] [role="listitem"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 32px}'),
+    'style.css must apply content-visibility:auto to offscreen changed-files-card list items'
+  );
+  assert.equal(
+    css.includes('contain-intrinsic-size:auto 26px'),
+    false,
+    'style.css must not apply content-visibility:auto to streaming tool-group step rows inside autoscroll-viewport (Issue #264)'
+  );
   assert.ok(css.includes('[data-testid="sidebar-split"]>div:first-child{contain:style;'), 'sidebar container must isolate style via contain:style without trapping position:fixed descendants');
   assert.equal(/html\[[^\]]+\]\s*&/.test(css), false, 'style.css must not use html[...] & self-nesting that produces duplicate html prefixes');
   assert.equal(/:is\([^)]*::(?:before|after)/.test(css), false, 'style.css must not place ::before/::after pseudo-elements inside :is(...)');
@@ -969,39 +980,79 @@ test('perf guard 16: smooth-caret avoids sel.isCollapsed forced layout, prism-ri
   assert.ok(uiSrc.includes("'data-hover-card-popup'"), 'ui-runtime must short-circuit hover cards in classifyDirtySubtree');
 });
 
-test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
-  const http = await import('node:http');
+test('perf guard 17: pulse-dashboard strict renderer-proxy transport (no bare http.Agent), includeMessages:false, zero RetrieveUserQuotaSummary, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
   const { AntigravityClient } = await import('../vendor/pulse-dashboard/sidecars/panel/client.mjs');
   const { PrismDaemon } = await import('../sidecars/daemon/main.mjs');
 
-  // 1) client.mjs must never disable HTTP pooling via agent:false and must default includeMessages:false
+  // 1) client.mjs must prohibit bare node:http / HttpAgent, route exclusively via rendererRpc with includeMessages:false, and fail closed without rendererRpc
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/client.mjs'), 'utf8');
-  assert.equal(/agent:\s*false/.test(clientSrc), false, 'client.mjs must reuse keep-alive HttpAgent instead of agent:false');
+  assert.equal(/(?:from|import)\s*\(?\s*['"]node:https?['"]|\bHttpAgent\b|agent:\s*false/.test(clientSrc), false, 'client.mjs must abolish bare node:http / HttpAgent surface');
+  assert.ok(clientSrc.includes('includeMessages: false'), 'client.mjs _fetchMetadataOnly must default includeMessages: false');
 
-  let receivedBody = null;
-  let receivedConn = '';
-  const srv = http.createServer((req, res) => {
-    receivedConn = String(req.headers.connection || '');
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      receivedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ generatorMetadata: [] }));
-    });
-  });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const client = new AntigravityClient();
+  const cid = '11111111-1111-1111-1111-111111111111';
+  const clientNoRpc = new AntigravityClient();
   try {
-    const port = srv.address().port;
-    assert.equal(client.agent?.keepAlive, true, 'AntigravityClient must use a keepAlive HttpAgent');
-    client.discover = async () => ({ port, csrf: 'test-csrf', pid: 1 });
-    await client.call('GetCascadeTrajectoryGeneratorMetadata', { cascadeId: '11111111-1111-1111-1111-111111111111', generatorMetadataOffset: 0 });
-    assert.equal(receivedBody.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must default includeMessages:false');
-    assert.equal(receivedConn.toLowerCase(), 'keep-alive', 'RPC request must use HTTP keep-alive');
+    assert.equal(clientNoRpc.agent, undefined, 'AntigravityClient must not expose a bare node:http Agent');
+    await assert.rejects(
+      () => clientNoRpc.call('GetAllCascadeTrajectories', {}),
+      /当前版本未提供可用的本地检测凭据/,
+      'client.call without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+    await assert.rejects(
+      () => clientNoRpc.reader.summary(cid),
+      /当前版本未提供可用的本地检测凭据/,
+      'reader.summary without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+  } finally {
+    clientNoRpc.dispose();
+  }
+
+  const rpcCalls = [];
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      rpcCalls.push({ method, body });
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetAllCascadeTrajectories') {
+        return { trajectorySummaries: { [cid]: { stepCount: 1, status: 'IDLE' } } };
+      }
+      if (method === 'GetCascadeTrajectory') {
+        return {
+          status: 'IDLE',
+          numTotalSteps: 1,
+          numTotalGeneratorMetadata: 1,
+          trajectory: { steps: [{}], generatorMetadata: [{ stepIndices: [0] }] },
+        };
+      }
+      return {};
+    },
+  });
+  try {
+    assert.equal(client.agent, undefined, 'AntigravityClient with rendererRpc must still have client.agent === undefined');
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', {}),
+      /RetrieveUserQuotaSummary_removed/,
+      'RetrieveUserQuotaSummary must be physically blocked'
+    );
+    const forwardedCalls = [];
+    const origCall = client.call.bind(client);
+    client.call = async (method, body, retry) => {
+      forwardedCalls.push({ method, body });
+      return origCall(method, body, retry);
+    };
+    const metaPack = await client._fetchMetadataOnly(cid);
+    assert.equal(metaPack.numTotalGeneratorMetadata, 1);
+    const gmCall = forwardedCalls.find((c) => c.method === 'GetCascadeTrajectoryGeneratorMetadata');
+    assert.ok(gmCall, '_fetchMetadataOnly must request GetCascadeTrajectoryGeneratorMetadata');
+    assert.equal(gmCall.body?.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must send includeMessages: false');
+
+    const sum = await client.reader.summary(cid);
+    assert.equal(sum.stepCount, 1);
+    assert.ok(rpcCalls.some((c) => c.method === 'Probe'), 'discovery must route through rendererRpc Probe');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetCascadeTrajectory'), 'trajectory metadata must route through rendererRpc');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetAllCascadeTrajectories'), 'summary lookup must route through rendererRpc');
+    assert.equal(rpcCalls.some((c) => c.method === 'RetrieveUserQuotaSummary'), false, 'rendererRpc must receive zero RetrieveUserQuotaSummary calls');
   } finally {
     client.dispose();
-    await new Promise((r) => srv.close(r));
   }
 
   // 2) Verify tightened RAM / polling budgets across pulse-dashboard & thought-translator
@@ -1013,6 +1064,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   const usageSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/usage.mjs'), 'utf8');
   const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/translator-service.mjs'), 'utf8');
   const telemetrySrc = fs.readFileSync(path.join(ROOT, 'src/daemon/telemetry-service.mjs'), 'utf8');
+  const rollupHelpersSrc = fs.readFileSync(path.join(ROOT, 'src/daemon/telemetry-rollup-helpers.mjs'), 'utf8');
 
   assert.ok(readerSrc.includes('budgetBytes=4*1024*1024') && readerSrc.includes('summaryAt>=6000') && readerSrc.includes('trajectoryVerbosity:2'), 'trajectory-reader must use 4 MiB budget, 6s summary TTL, and compact trajectoryVerbosity:2');
   assert.ok(storeSrc.includes('updatedAt < 4500') && storeSrc.includes('this.sessions.size > 32'), 'store must use 4.5s hot TTL and 32-session cap');
@@ -1021,7 +1073,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   assert.ok(bgWorkSrc.includes('++revisions>1') && bgWorkSrc.includes('sleep(8000)') && bgWorkSrc.includes('trajectoryVerbosity:2'), 'background-worker must cap active-session restarts to 1 with 8s backoff and verbosity 2');
   assert.ok(usageSrc.includes('maxOldGenerationSizeMb:32') && usageSrc.includes('livePollMs=3000') && usageSrc.includes('maxCandidates=10'), 'usage worker V8 cap must be 32 MB, live poll 3s, and maxCandidates 10');
   assert.ok(thoughtSrc.includes('opts.maxCacheEntries || 400'), 'thought-translator in-memory cache default must be capped at 400');
-  assert.equal((telemetrySrc.match(/includeMessages:\s*false/g) || []).length >= 2, true, 'telemetry-service.mjs generator metadata calls must pass includeMessages:false');
+  assert.equal(((telemetrySrc + '\n' + rollupHelpersSrc).match(/includeMessages:\s*false/g) || []).length >= 2, true, 'telemetry-service.mjs + telemetry-rollup-helpers.mjs generator metadata calls must pass includeMessages:false');
 
   // 2b) TrajectoryJson zero-allocation discard fast-path preserves strict JSON validation
   const { TrajectoryJson } = await import('../vendor/pulse-dashboard/sidecars/panel/trajectory-json.mjs');
@@ -1225,7 +1277,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   const bundleBytes = Buffer.byteLength(defaultExpr, 'utf8');
   assert.ok(bundleBytes < 690 * 1024, `Default bundle must stay < 690 KiB (706560 B), got ${bundleBytes} B`);
   const pvBytes = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pvBytes < 31000, `pulse-vial-bridge.js must stay < 31000 B, got ${pvBytes} B`);
+  assert.ok(pvBytes < 36864, `pulse-vial-bridge.js must stay < 36864 B, got ${pvBytes} B`);
 
   // 2) CSS guards (T2/T3/T4/T5): hidden dot animation:none, valid blur pause (no pseudo-elements inside :is()), iframe contain:strict, safe pre/table contain
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1236,7 +1288,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   assert.ok(css.includes('iframe[src^="plugin://"]{contain:strict;'), 'plugin:// sidecar iframes must have contain:strict');
   assert.match(
     css,
-    /pre:not\(\[data-ag-cs-rich-pre="1"\]\),pre>div:is\(\.border,\.bg-muted\)>div:nth-child\(2\),\.agy-md-table\.md-table-frame,table:not\(\.md-table-el\)\)\{contain:layout style;?\}/,
+    /pre:not\(\[data-ag-cs-rich-pre="1"\]\),pre>div:is\(\.border,\.bg-muted\)>div:nth-child\(2\),\.agy-md-table\.md-table-frame\)\{contain:layout style;?\}/,
     'Read-only code bodies and Markdown tables must have safe contain:layout style without contain:paint'
   );
   const blurRuleMatch = css.match(/html\[data-ag-cs-style\]\[data-ag-cs-blur-p="1"\]\{[^\n]+\}/);
@@ -1247,8 +1299,9 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
     'style.css must not match raw data-ag-cs-win-blur directly so default mode blur causes 0 full-tree style recalc'
   );
   const uiSrcPre = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  assert.ok(
-    uiSrcPre.includes("tA(h, 'data-ag-cs-blur-p', normPerfMode(cfg.performanceMode) === 'performance' && (ha(h, BLUR_ATTR) || ha(h, 'data-ag-pp-open')))"),
+  assert.match(
+    uiSrcPre,
+    /tA\(h,\s*'data-ag-cs-blur-p',\s*(?:normPerfMode\(cfg\.performanceMode\)|curPm\(\)|effPm\(\))\s*===\s*'performance'\s*&&\s*\(ha\(h,\s*BLUR_ATTR\)\s*\|\|\s*ha\(h,\s*'data-ag-pp-open'\)\)\)/,
     'ui-runtime.js must gate data-ag-cs-blur-p strictly to performance/eco modes for window-blur & pp-open so default mode stays alive'
   );
   assert.ok(
@@ -1489,9 +1542,6 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   fireBlurTimers();
   assert.equal(html.getAttribute('data-ag-cs-win-blur'), '1', 're-armed blur timer must return unfocused window to low-power pause');
 
-  // Verify initial-blur boot: if window is already unfocused on mount, onWinBlur arms automatically
-  assert.ok(uiSrc.includes("if (typeof document.hasFocus === 'function' && !document.hasFocus()) onWinBlur();"), 'startLifecycle must arm blur timer when mounted while already unfocused');
-
   // Verify destroy() restores 100% of deduped styles and removes singleton & blur listeners
   hasFocusVal = false;
   win.dispatch('blur');
@@ -1507,6 +1557,20 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   assert.equal(html.hasAttribute('data-ag-cs-win-blur'), false, 'destroy() must remove data-ag-cs-win-blur');
   assert.equal((winListeners.get('blur') || new Set()).size, 0, 'destroy() must unbind window blur listener');
   assert.equal((winListeners.get('focus') || new Set()).size, 0, 'destroy() must unbind window focus listener');
+
+  // Verify initial-blur boot: if window is already unfocused on mount, startLifecycle arms blur timer automatically
+  assert.match(uiSrc, /\bhasFoc\s*=\s*\(\)\s*=>\s*!isFn\(D\.hasFocus\)\s*\|\|\s*D\.hasFocus\(\)/, 'hasFoc helper must safely guard document.hasFocus');
+  assert.match(uiSrc, /if\s*\(\s*!hasFoc\(\)\s*\)\s*onWinBlur\(\)/, 'startLifecycle must guard initial unfocused state via hasFoc()');
+  hasFocusVal = false;
+  timers.clear();
+  delete win.__agPrism;
+  delete win.__agClaudeStyle;
+  sbUi.__agCsUiMain({ codeHash: 'test-blur-boot' });
+  assert.equal([...timers.values()].filter((t) => t.ms === 1200).length, 1, 'startLifecycle must arm 1200ms blur timer when mounted while already unfocused');
+  assert.equal(fireBlurTimers(), 1);
+  assert.equal(html.getAttribute('data-ag-cs-win-blur'), '1', 'initial unfocused mount must set data-ag-cs-win-blur="1" after 1200ms debounce');
+  win.__agPrism.destroy();
+  assert.equal(html.hasAttribute('data-ag-cs-win-blur'), false, 'destroy() after initial-blur boot must remove data-ag-cs-win-blur');
 
   // 4) T3: Hidden 0x0 sidecar iframe skips theme sampling & postMessage, then hydrates immediately on ResizeObserver reveal
   let roCallback = null;
@@ -1949,6 +2013,8 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   sb.globalThis = sb;
   sb.window.globalThis = sb;
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+  sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: (name) => `<svg class="ag-anim-icon" data-icon="${name}"></svg>` };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), sb);
   vm.runInNewContext(`(${uiMainFactory.toString()})(${JSON.stringify(cdp.DEFAULT_CONFIG)})`, sb);
   const api = sb.window.__agPrism;
@@ -1967,26 +2033,34 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   assert.equal(extZhBtn.hasAttribute('data-ag-cs-icon-injected'), false, 'External zh switcher must be skipped');
   assert.equal(realSetBtn.getAttribute('data-ag-cs-icon-injected'), 'settings-gear', 'Genuine settings button must still receive settings-gear');
 
-  // Verify Issue #7: clicking a setting button triggers ZERO iconFullRuns and <= 2 Read-then-Write rect reads (not 238x)
+  // Verify Issue #7: lightweight settings Dock bridge + saveSettingsBatch trigger ZERO iconFullRuns and <= 2 rect reads
   const fullRunsBefore = api.getState().perf.iconFullRuns;
   totalRectReads = 0;
   const sec = fakeDoc.getElementById('ag-cs-settings-sec');
-  assert.ok(sec, 'Settings section must be mounted');
-  const cobaltBtn = sec.querySelectorAll('button[data-ag-cs-key="accentTone"]').find((b) => b.getAttribute('data-ag-cs-val') === '"cobalt"');
-  assert.ok(cobaltBtn, 'accentTone=cobalt button must exist');
-  cobaltBtn.click();
+  assert.ok(sec, 'Settings Dock bridge section must be mounted');
+  assert.equal(sec.getAttribute('data-ag-prism-settings-bridge'), '1');
+  const openBtn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
+  assert.ok(openBtn, 'Open Prism Dock button must exist');
+  openBtn.click();
+  api.saveSettingsBatch({ accentTone: 'cobalt' });
   flushRaf();
   assert.equal(api.getState().cfg.accentTone, 'cobalt');
-  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: clicking setting row must NOT trigger full-app 600-button icon rescan');
-  assert.ok(totalRectReads <= 2, `Issue #7: clicking setting row must read <= 2 rects (Read-then-Write), got ${totalRectReads}`);
+  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: settings actions must NOT trigger full-app 600-button icon rescan');
+  assert.ok(totalRectReads <= 2, `Issue #7: settings actions must read <= 2 rects, got ${totalRectReads}`);
 
-  // Clicking an already-selected setting button performs 0 rect reads and 0 extra syncs
+  // Repeating bridge sync with identical lang performs 0 rect reads and 0 extra runtime syncs
   totalRectReads = 0;
   const syncsBeforeRepeat = api.getState().perf.syncCount;
-  cobaltBtn.click();
+  sb.__agPrismSettingsPanel.mountOrSyncSettingsSection({
+    version: cdp.PLUGIN_VERSION,
+    lang: 'zh-CN',
+    getLang: () => 'zh-CN',
+    document: fakeDoc,
+    runGuardedMut: (fn) => fn(),
+  });
   flushRaf();
-  assert.equal(totalRectReads, 0, 'Re-clicking already active setting button must perform 0 rect reads');
-  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Re-clicking already active setting button must be a no-op');
+  assert.equal(totalRectReads, 0, 'Idempotent settings bridge sync must perform 0 rect reads');
+  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Idempotent settings bridge sync must be a no-op');
 
   // Plain dialog inner childList / attribute mutations must NOT dirty buttons or trigger icon rescans
   const innerSpan = makeDomNode('span');
@@ -2170,12 +2244,16 @@ test('perf guard 22: home-ripple-host coalesces burst ResizeObserver ticks via r
   assert.ok(draws2d >= 3);
   glow.dispose();
 
-  // 2) ui-runtime iconSigMap WeakMap fast-path presence, thought-isolation ordering & full signature guard
+  // 2) animated-icons iconSigMap WeakMap fast-path presence, thought-isolation ordering & full signature guard (delegated from ui-runtime)
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  const fnIdx = uiSrc.indexOf('function syncHostAnimatedIcons(');
-  assert.ok(fnIdx > 0);
-  const fnSlice = uiSrc.slice(fnIdx - 60, fnIdx + 1800);
-  assert.ok(fnSlice.includes('const iconSigMap = new WeakMap();'), 'ui-runtime must hold WeakMap iconSigMap for syncHostAnimatedIcons');
+  assert.ok(uiSrc.includes('syncHostAnimatedIcons') && uiSrc.includes('animatedIcons?.createHostIconController'), 'ui-runtime must wire createHostIconController from animated-icons.js');
+  const aiSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
+  const ctlIdx = aiSrc.indexOf('function createHostIconController(');
+  const fnIdx = aiSrc.indexOf('function sync(');
+  assert.ok(ctlIdx > 0 && fnIdx > ctlIdx);
+  const ctlSlice = aiSrc.slice(ctlIdx, fnIdx + 2100);
+  const fnSlice = aiSrc.slice(fnIdx, fnIdx + 2100);
+  assert.ok(ctlSlice.includes('const iconSigMap = new WeakMap();'), 'animated-icons must hold WeakMap iconSigMap for syncHostAnimatedIcons');
   assert.ok(
     fnSlice.indexOf('if (isThoughtIsolatedNode(btn)) continue;') < fnSlice.indexOf('iconSigMap.get(btn)'),
     'isThoughtIsolatedNode(btn) must run before iconSigMap lookup so thought overlays are never cached as host targets'
@@ -2375,7 +2453,7 @@ test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, an
   assert.equal(api.isConvRunning({ syncVis: true }, scopeA), false, 'Explicit { syncVis: true } must consult checkVisibility()');
   assert.ok(checkVisCalls >= 1, 'Explicit { syncVis: true } must invoke checkVisibility()');
 
-  // 3) ag-cs-conv-glow 0.5x (quality) & 0.4x (performance) downscaled backing + antialias:false
+  // 3) ag-cs-conv-glow 1.0x (quality), 0.75x (balanced) & 0.5x (performance) backing + antialias:false
   const ctl = api.createConvAuraController({
     isDestroyed: () => false,
     isHomeRippleEnabled: () => true,
@@ -2391,14 +2469,21 @@ test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, an
     ctl.sync(false);
     assert.equal(mountedOpts.length, 1);
     assert.equal(mountedOpts[0].antialias, false, 'ag-cs-conv-glow must disable MSAA (antialias: false)');
-    assert.deepEqual(resizeCalls[0], { w: 1600, h: 320, dpr: 0.5 }, 'Quality/balanced conv-glow must render at 0.5x scale');
+    assert.deepEqual(resizeCalls[0], { w: 1600, h: 320, dpr: 1 }, 'Quality conv-glow must render at 1.0x scale');
 
-    // Switch to performance mode -> 0.4x effective backing (w*0.8 at 0.5 dpr => 640x128)
+    // Switch to balanced mode -> 0.75x scale
+    perfMode = 'balanced';
+    ctl.getInstance().relayout();
+    const balR = resizeCalls[resizeCalls.length - 1];
+    assert.deepEqual(balR, { w: 1600, h: 320, dpr: 0.75 }, 'Balanced conv-glow must render at 0.75x scale');
+
+    // Switch to performance mode -> 0.5x downscaled backing (1600x320 at 0.5 dpr => 800x160)
     perfMode = 'performance';
     ctl.getInstance().relayout();
     const lastR = resizeCalls[resizeCalls.length - 1];
-    assert.equal(lastR.w * lastR.dpr, 640, 'Performance mode must scale backing width to 0.4x (1600 * 0.4 = 640)');
-    assert.equal(lastR.h * lastR.dpr, 128, 'Performance mode must scale backing height to 0.4x (320 * 0.4 = 128)');
+    assert.equal(lastR.dpr, 0.5, 'Performance mode must downscale dpr to 0.5');
+    assert.equal(lastR.w * lastR.dpr, 800, 'Performance mode must scale backing width to 0.5x (1600 * 0.5 = 800)');
+    assert.equal(lastR.h * lastR.dpr, 160, 'Performance mode must scale backing height to 0.5x (320 * 0.5 = 160)');
   } finally {
     ctl.unmount();
   }

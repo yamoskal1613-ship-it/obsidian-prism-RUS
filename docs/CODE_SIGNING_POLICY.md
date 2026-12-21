@@ -15,26 +15,41 @@
 - **100% Open Source & Zero Runtime npm Dependencies**: All source code (JavaScript/ESM, C# Windows installer/watcher, Swift macOS installer/watcher, and Linux portable scripts) is publicly auditable in this repository with zero closed-source blobs and zero external runtime `node_modules` dependencies.
 - **Signed Artifacts Scope**:
   1. `obsidian-prism-watcher.exe` — Background optical bridge watcher (embedded inside the Windows installer payload);
-  2. `obsidian-prism-installer.exe` — Standalone Windows installer & uninstaller.
+  2. `obsidian-prism-installer.exe` — Standalone Windows installer & uninstaller;
+  3. `obsidian-prism-wgc-bridge.exe` & `wallpaper-scene-engine` DLC (`wallpaper-scene-engine-v*.zip`) — Zero-occlusion Windows Graphics Capture scene bridge compiled from [`tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj`](../tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj), signed first via SignPath Foundation, registered into [`src/config/dlc-trust-roots.cjs`](../src/config/dlc-trust-roots.cjs), and packaged into the official `wallpaper-scene-engine` DLC archive with SHA-256 integrity verification.
 
 ---
 
-## 2. Reproducible Public CI & Two-Step Signing Pipeline / 公开 CI 可复现构建与双步签名
+## 2. Reproducible Public CI & Three-Step Signing Pipeline / 公开 CI 可复现构建与三步签名
 
 All signed release binaries **MUST** be built exclusively on public GitHub-hosted runners via [`.github/workflows/release.yml`](../.github/workflows/release.yml) from signed/protected `v*` Git tags. Developer workstations never submit ad-hoc local builds for signing.
 
 为确保每一份已签名安装包可公开溯源并复现，所有签名请求仅允许由公开仓库的 GitHub Actions CI（[`.github/workflows/release.yml`](../.github/workflows/release.yml)）在 `v*` 发版标签触发时自动提交，严禁个人开发机手工上传本地编译产物进行签名。
 
-### Two-Step Signing Order / 严格双步签名顺序
+### Three-Step Signing Order / 严格三步签名顺序
 
-Because `obsidian-prism-installer.exe` embeds `obsidian-prism-watcher.exe` inside its `AGY_PAYLOAD.zip` resource together with a SHA-256 `install-manifest.json`, Windows signing strictly follows a two-step order:
+Because `obsidian-prism-installer.exe` embeds both `src/config/dlc-trust-roots.cjs` (which pins the signed `obsidian-prism-wgc-bridge.exe` SHA-256) and `obsidian-prism-watcher.exe` inside its `AGY_PAYLOAD.zip` resource together with a SHA-256 `install-manifest.json`, Windows signing strictly follows a three-step order (WGC Bridge -> Watcher -> Installer):
 
-1. **Step 1 — Build & Sign Watcher**:
+1. **Step 1 — Build, Sign, Register & Package WGC Bridge (`obsidian-prism-wgc-bridge.exe`)**:
+   `dotnet publish tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj -c Release -r win-x64 -o dist/unsigned/wgc-bridge`
+   Submit `obsidian-prism-wgc-bridge.exe` to SignPath Foundation, retrieve `dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe`, register its signed SHA-256 into [`src/config/dlc-trust-roots.cjs`](../src/config/dlc-trust-roots.cjs) via `node scripts/build-dlc-pack.mjs --register-wgc-exe dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe`, and package `wallpaper-scene-engine-v*.zip` via `node scripts/build-dlc-pack.mjs --pack wallpaper-scene-engine`. Both the standalone `.exe` and DLC `.zip` are attached to the official `v*` GitHub Release alongside `SHA256SUMS.txt`.
+2. **Step 2 — Build & Sign Watcher**:
    `node scripts/build-installer.mjs --watcher-only --out dist/unsigned/obsidian-prism-watcher.exe`
-   Submit `obsidian-prism-watcher.exe` to SignPath Foundation and retrieve `dist/signed/obsidian-prism-watcher.exe`.
-2. **Step 2 — Embed Signed Watcher, Build & Sign Installer**:
-   `node scripts/build-installer.mjs --prebuilt-watcher dist/signed/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe`
-   Compute exact SHA-256 digests into `install-manifest.json`, embed the signed `watcher.exe` into `AGY_PAYLOAD.zip`, compile `installer.exe` with synchronized PE version metadata derived from `package.json#version`, then submit `obsidian-prism-installer.exe` to SignPath Foundation.
+   Submit `obsidian-prism-watcher.exe` to SignPath Foundation and retrieve `dist/signed-watcher/obsidian-prism-watcher.exe`.
+3. **Step 3 — Embed Signed Watcher & Updated Trust Roots, Build & Sign Installer**:
+   `node scripts/build-installer.mjs --prebuilt-watcher dist/signed-watcher/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe`
+   Compute exact SHA-256 digests into `install-manifest.json`, embed the signed `watcher.exe` and updated [`src/config/dlc-trust-roots.cjs`](../src/config/dlc-trust-roots.cjs) into `AGY_PAYLOAD.zip`, compile `installer.exe` with synchronized PE version metadata derived from `package.json#version`, then submit `obsidian-prism-installer.exe` to SignPath Foundation.
+
+When signing is enabled for a stable tag, the Windows job requires a valid Authenticode signature on the WGC bridge before registering its hash, on the watcher before embedding it and on the installer before upload. The explicitly disabled transitional path remains unsigned. A checksum alone does not certify a publisher.
+
+正式标签启用签名后，Windows 构建在登记 WGC 哈希、嵌入 Watcher 和上传安装器前分别验证 Authenticode 签名。明确关闭签名的过渡构建仍为未签名产物，校验和只能用于核对文件完整性。
+
+### Hybrid Same-Repo Dual-Track DLC Hosting / 混合同仓双轨 DLC 托管规则
+
+To keep binary signing traceable while keeping pure web assets fast and decoupled from installer tags:
+
+1. **Pure JS/CSS Lightweight DLCs & Catalog (`manifest.json`)**: Pure front-end DLC packages (e.g., `periodic-keyboard-3d`, visual themes) and the unified catalog `manifest.json` are hosted on a same-repository `--orphan` branch published via **GitHub Pages** (`https://rmvdesi.github.io/obsidian-prism/dlc/`).
+2. **Native Binary Engine DLC (`wallpaper-scene-engine`)**: Native `.exe` engine binaries **MUST** remain in the public main repository CI ([`.github/workflows/release.yml`](../.github/workflows/release.yml)), undergo SignPath Foundation code signing on protected `v*` release tags, and be distributed via official GitHub Releases (`https://github.com/RMvdesi/obsidian-prism/releases/download/<tag>/wallpaper-scene-engine-v*.zip`) with hashes anchored in `SHA256SUMS.txt` and [`src/config/dlc-trust-roots.cjs`](../src/config/dlc-trust-roots.cjs) (consumed by [`src/dlc/dlc-paradigm.mjs`](../src/dlc/dlc-paradigm.mjs)).
 
 ---
 

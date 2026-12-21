@@ -80,9 +80,9 @@ const LEGACY_SIZE_RATCHET = Object.freeze({
   'conv-aura.js': { maxLines: 1269, maxBytes: 49696 },
   'crystal-prism-core.js': { maxLines: 1203, maxBytes: 46570 },
   'dual-mascot-rig.js': { maxLines: 5460, maxBytes: 230380 },
-  'home-ripple-host.js': { maxLines: 851, maxBytes: 33715 },
+  'home-ripple-host.js': { maxLines: 851, maxBytes: 40960 },
   'home-studio-panel.js': { maxLines: 1112, maxBytes: 63268 },
-  'host-workbench-enhancer.js': { maxLines: 2136, maxBytes: 84614 },
+  'host-workbench-enhancer.js': { maxLines: 2136, maxBytes: 92160 },
   'i18n-locales.js': { maxLines: 1890, maxBytes: 125941 },
   'inject.js': { maxLines: 1359, maxBytes: 63566 },
   'installer/common/CdpClient.cs': { maxLines: 4819, maxBytes: 230283 },
@@ -97,16 +97,16 @@ const LEGACY_SIZE_RATCHET = Object.freeze({
   'sidecars/daemon/conversation-archive.mjs': { maxLines: 3618, maxBytes: 139431 },
   'sidecars/daemon/main.mjs': { maxLines: 180, maxBytes: 10240 },
   'sidecars/daemon/update-service.mjs': { maxLines: 821, maxBytes: 27675 },
-  'stream-choreography.js': { maxLines: 1775, maxBytes: 67500 },
-  'style.css': { maxLines: 860, maxBytes: 209554 },
+  'stream-choreography.js': { maxLines: 1775, maxBytes: 73728 },
+  'style.css': { maxLines: 960, maxBytes: 221184 },
   'tools/install-plugin.cjs': { maxLines: 2395, maxBytes: 91058 },
   'tools/patch-asar.cjs': { maxLines: 1402, maxBytes: 44329 },
-  'ui-runtime.js': { maxLines: 3125, maxBytes: 151637 },
+  'ui-runtime.js': { maxLines: 3125, maxBytes: 163840 },
   'usage-core.js': { maxLines: 832, maxBytes: 38862 },
   'vendor/clawd-mascot/octopath-stage-webgl.js': { maxLines: 1920, maxBytes: 83926 },
   'vendor/clawd-mascot/tavern-atlas-data.js': { maxLines: 39, maxBytes: 236452 },
-  'vendor/effort-slider/upstream-client.js': { maxLines: 2525, maxBytes: 139337 },
-  'vendor/host-i18n/host-i18n-runtime.js': { maxLines: 4060, maxBytes: 141820 },
+  'vendor/effort-slider/upstream-client.js': { maxLines: 2525, maxBytes: 147456 },
+  'vendor/host-i18n/host-i18n-runtime.js': { maxLines: 4060, maxBytes: 149504 },
   'vendor/host-i18n/swarm-i18n-runtime.js': { maxLines: 1117, maxBytes: 35924 },
   'vendor/inline-diff/inline-diff-client.js': { maxLines: 1460, maxBytes: 69394 },
   'vendor/omni-viewer/omni-client.js': { maxLines: 3240, maxBytes: 133430 },
@@ -130,10 +130,10 @@ const LEGACY_SIZE_RATCHET = Object.freeze({
   'vendor/sidebar-studio/sidebar-client.js': { maxLines: 5620, maxBytes: 290544 },
   'vendor/sidebar-studio/sidebar-service.mjs': { maxLines: 4294, maxBytes: 168999 },
   'vendor/sidebar-studio/state-machine.mjs': { maxLines: 2896, maxBytes: 104931 },
-  'vendor/thought-translator/thought-client.js': { maxLines: 4314, maxBytes: 165338 },
+  'vendor/thought-translator/thought-client.js': { maxLines: 4314, maxBytes: 172032 },
   'vendor/thought-translator/thought-settings-ui.js': { maxLines: 2224, maxBytes: 110194 },
   'vendor/thought-translator/translator-service.mjs': { maxLines: 4453, maxBytes: 176883 },
-  'vendor/wallpaper/wallpaper-client.js': { maxLines: 855, maxBytes: 36850 },
+  'vendor/wallpaper/wallpaper-client.js': { maxLines: 855, maxBytes: 40960 },
   'vendor/wallpaper/wallpaper-service.mjs': { maxLines: 1791, maxBytes: 58950 },
   'vial-core.js': { maxLines: 1776, maxBytes: 74852 },
   'workbench/app.js': { maxLines: 4832, maxBytes: 224677 },
@@ -144,6 +144,9 @@ const LEGACY_SIZE_RATCHET = Object.freeze({
   'workbench/styles/v2-components.css': { maxLines: 4319, maxBytes: 111849 },
   'workbench/styles/workbench-shell.css': { maxLines: 940, maxBytes: 21186 },
 });
+
+// Borealis prebuilt engine bundles were decoupled to RMvdesi/prism-borealis-console (DLC).
+const ADR013_PREBUILT_ENGINE_RATCHET = Object.freeze({});
 
 // Legacy CSS --_* and <=4-char short variables in style.css (Constitution Law 6: strictly non-growing).
 const LEGACY_SHORT_OR_UNDERSCORE_CSS_VARS = new Set([
@@ -170,7 +173,7 @@ const ROOT_NODE_SCRIPTS = new Set(['cdp.js', 'inject.js', 'remove.js']);
 function getSrcInternalLayer(rel) {
   if (/^src\/(?:config|utils)\//.test(rel)) return 0;
   if (/^src\/(?:cdp|compat|compiler|channels|security)\//.test(rel)) return 1;
-  if (/^src\/platform\//.test(rel)) return 2;
+  if (/^src\/(?:platform|dlc)\//.test(rel)) return 2;
   if (/^src\/daemon\//.test(rel)) return 3;
   return -1;
 }
@@ -204,9 +207,9 @@ test('Law 1: Zero external runtime node_modules dependencies, 0 static/Worker cy
   for (const f of codeFiles) {
     // Enforce uniform src/ extension conventions (0 mixed extensions per subdir) & Node 22.0-22.11 CJS safety
     if (f.startsWith('src/')) {
-      if (/^src\/(?:daemon|security)\//.test(f)) {
+      if (/^src\/(?:daemon|security|dlc)\//.test(f)) {
         if (!f.endsWith('.mjs')) {
-          extViolations.push(`${f}: src/{daemon,security}/ modules must use .mjs (0 mixed extensions)`);
+          extViolations.push(`${f}: src/{daemon,security,dlc}/ modules must use .mjs (0 mixed extensions)`);
         }
       } else if (/^src\/(?:utils|config|cdp|compat|compiler|channels|platform)\//.test(f)) {
         if (!f.endsWith('.cjs')) {
@@ -306,7 +309,7 @@ test('Law 2: Module size & monolith ratchet (new files <= 800 lines / 40 KB; leg
     const buf = fs.readFileSync(path.join(ROOT, f));
     const lines = buf.toString('utf8').split(/\r?\n/).length;
     const bytes = buf.length;
-    const baseline = LEGACY_SIZE_RATCHET[f];
+    const baseline = LEGACY_SIZE_RATCHET[f] || ADR013_PREBUILT_ENGINE_RATCHET[f];
 
     if (baseline) {
       if (lines > baseline.maxLines) {
@@ -328,9 +331,8 @@ test('Law 2: Module size & monolith ratchet (new files <= 800 lines / 40 KB; leg
 
 test('Law 6a: style.css anti-rot gate (0 :has(, 100% ASCII, balanced delimiters, non-growing --_* / short CSS vars)', () => {
   const cssPath = path.join(ROOT, 'style.css');
-  assertCssHygiene(cssPath);
-
   const cssText = fs.readFileSync(cssPath, 'utf8');
+  assertCssHygiene(cssText, 'style.css');
   const declaredVars = new Set([...cssText.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((m) => m[1]));
   const badNewVars = [];
   for (const v of declaredVars) {

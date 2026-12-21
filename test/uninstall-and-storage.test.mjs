@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 const installTool = require('../tools/install-plugin.cjs');
+const removeTool = require('../remove.js');
 const settingsPanel = require('../settings-panel.js');
 const i18nLocales = require('../i18n-locales.js');
 const i18nCore = require('../i18n-core.js');
@@ -562,12 +563,10 @@ test('PrismDaemon executeRepoAction uninstall enforces confirm:true, symlink che
   }
 });
 
-test('settings-panel.js inline uninstall UI works across 5 languages and purgeData clears all 16 Prism keys + dynamic trajRollup shards while preserving external Pulse keys', async () => {
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevStorage = globalThis.localStorage;
-
-  const { doc, storage } = createMockDomAndStorage();
+test('Dock About uninstall modal & settingsPanel.clearPrismLocalStorage purge all 16 Prism keys + dynamic trajRollup shards while preserving external Pulse keys', async () => {
+  const vm = await import('node:vm');
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
+  const { storage } = createMockDomAndStorage();
   const prismKeys = [
     'ag-prism:config',
     'ag-prism:lastFileConfig',
@@ -597,99 +596,56 @@ test('settings-panel.js inline uninstall UI works across 5 languages and purgeDa
   ];
   for (const k of [...prismKeys, ...dynamicShardKeys, ...upstreamKeys]) storage.setItem(k, 'val-' + k);
 
+  assert.equal(settingsPanel.PRISM_STORAGE_KEYS.length, 16, 'PRISM_STORAGE_KEYS must retain all 16 Prism keys');
+
+  // Verify Dock About uninstall dialog across 5 languages + confirm/cancel/purge behavior
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
   const calls = [];
-  const state = settingsPanel.getDefaultSettingsPatch();
-  globalThis.document = doc;
-  globalThis.localStorage = storage;
-  globalThis.window = {
-    document: doc,
-    localStorage: storage,
-    __agPrismRepoBridge: (payload) => {
-      calls.push(payload);
-      if (payload?.action === 'uninstall') {
-        return { ok: true, action: 'uninstall', scheduled: true, purgeData: Boolean(payload.purgeData) };
-      }
-      return { ok: true, noRemote: true, branch: 'local' };
-    },
-  };
-
-  const mount = () =>
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.6',
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => state.language !== 'en' && state.language !== 'ja',
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => Object.assign(state, p),
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-
-  try {
-    for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
-      state.language = lang;
-      const prevSec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-      if (prevSec) prevSec.remove();
-      mount();
-      const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-      const ui = i18nLocales.getUiStrings(lang);
-      const uBtn = sec.querySelector('[data-ag-cs-uninstall="1"]');
-      const uBox = sec.querySelector('[data-ag-cs-uninstall-box="1"]');
-      const uCb = sec.querySelector('[data-ag-cs-uninstall-purge="1"]');
-      assert.ok(uBtn && uBox && uCb, `Uninstall controls must exist for ${lang}`);
-      assert.equal(uBtn.textContent, ui.uninstallBtn);
-      assert.equal(uBox.hidden, true);
-      assert.equal(uCb.checked, false, 'Purge checkbox must default to unchecked');
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const { doc } = createSettingsMiniDom();
+    const sb = { document: doc, console, setTimeout, clearTimeout };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const vmCtx = vm.createContext(sb);
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-ru.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-about.js']) {
+      vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
     }
-
-    // Open confirm box, cancel -> no bridge call
-    const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    const uBtn = sec.querySelector('[data-ag-cs-uninstall="1"]');
-    const uBox = sec.querySelector('[data-ag-cs-uninstall-box="1"]');
-    const uCb = sec.querySelector('[data-ag-cs-uninstall-purge="1"]');
-    const uCancel = sec.querySelector('[data-ag-cs-uninstall-cancel="1"]');
-    const uConfirm = sec.querySelector('[data-ag-cs-uninstall-confirm="1"]');
-    const uChip = sec.querySelector('[data-ag-cs-uninstall-status]');
-
+    const aboutHost = doc.createElement('div');
+    const st = { lang, version: '1.0.9', config: { language: lang } };
+    const br = sb.__agPrismDockBridges;
+    let activeModal = null;
+    sb.__agPrismDockSystemAbout.renderAbout(aboutHost, {
+      doc, win: sb, lang, uiKit: sb.__agPrismDockUiKit, bridges: br,
+      el: br.createEl(doc), t: br.createTranslator(st, { doc, win: sb }), state: st,
+      toast: () => {}, showHumanError: () => {},
+      openModal: (opts) => { activeModal = opts; return { close() {} }; },
+      callRepo: async (a, payload) => {
+        if (a === 'uninstall') {
+          calls.push({ action: a, ...payload });
+          if (payload?.purgeData) settingsPanel.clearPrismLocalStorage(storage);
+        }
+        return { ok: true, action: a, scheduled: true, purgeData: Boolean(payload?.purgeData) };
+      },
+    });
+    const uBtn = aboutHost.querySelector('[data-dock-action="uninstall-plugin"]');
+    assert.ok(uBtn && uBtn.textContent.trim().length > 0, `Uninstall button must exist for ${lang}`);
     uBtn.click();
-    assert.equal(uBox.hidden, false);
-    uCancel.click();
-    assert.equal(uBox.hidden, true);
-    assert.equal(calls.filter((c) => c?.action === 'uninstall').length, 0);
+    assert.ok(activeModal && activeModal.content);
+    const cb = activeModal.content.querySelector('[data-testid="prism-uninstall-purge-checkbox"]');
+    assert.ok(cb && !cb.checked, 'Purge checkbox must default to unchecked');
 
-    // Confirm without purgeData -> preserves all localStorage keys
-    uBtn.click();
-    uConfirm.click();
-    await new Promise((r) => setTimeout(r, 10));
-    const uCalls1 = calls.filter((c) => c?.action === 'uninstall');
-    assert.equal(uCalls1.length, 1);
-    assert.deepEqual(uCalls1[0], { action: 'uninstall', confirm: true, purgeData: false });
-    for (const k of prismKeys) assert.ok(storage.getItem(k), `Key ${k} must remain when purgeData=false`);
-    assert.equal(uChip.getAttribute('data-status'), 'ok');
-
-    // Confirm WITH purgeData -> deletes all 16 Prism keys + dynamic trajRollup shards and preserves external Pulse keys
-    uBtn.click();
-    uCb.checked = true;
-    uConfirm.click();
-    await new Promise((r) => setTimeout(r, 10));
-    const uCalls2 = calls.filter((c) => c?.action === 'uninstall');
-    assert.equal(uCalls2.length, 2);
-    assert.deepEqual(uCalls2[1], { action: 'uninstall', confirm: true, purgeData: true });
-    for (const k of [...prismKeys, ...dynamicShardKeys]) assert.equal(storage.getItem(k), null, `Prism key ${k} must be purged`);
-    for (const k of upstreamKeys) assert.ok(storage.getItem(k), `Upstream key ${k} must be preserved`);
-  } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
-    if (prevWin === undefined) delete globalThis.window;
-    else globalThis.window = prevWin;
-    if (prevStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevStorage;
+    if (lang === 'zh-CN') {
+      await activeModal.onConfirm();
+      assert.deepEqual(calls.at(-1), { action: 'uninstall', confirm: true, purgeData: false });
+      for (const k of prismKeys) assert.ok(storage.getItem(k), `Key ${k} must remain when purgeData=false`);
+    }
+    if (lang === 'en') {
+      cb.checked = true;
+      await activeModal.onConfirm();
+      assert.deepEqual(calls.at(-1), { action: 'uninstall', confirm: true, purgeData: true });
+      for (const k of [...prismKeys, ...dynamicShardKeys]) assert.equal(storage.getItem(k), null, `Prism key ${k} must be purged`);
+      for (const k of upstreamKeys) assert.ok(storage.getItem(k), `Upstream key ${k} must be preserved`);
+    }
   }
 });
 
@@ -1065,6 +1021,98 @@ test('remove.js and tools/install-plugin.cjs preserve addons/ on default uninsta
   } finally {
     if (prevAddonsEnv === undefined) delete process.env.AG_PRISM_ADDONS_DIR;
     else process.env.AG_PRISM_ADDONS_DIR = prevAddonsEnv;
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test('purgeData removes all hostConfigDir & sidecar_data/obsidian-prism artifacts with zero residue while sparing protected user directories', async () => {
+  const rootTmp = fs.realpathSync(mkTempDir('prism-purge-zero-residue-'));
+  const geminiRoot = path.join(rootTmp, '.gemini');
+  const hostConfigDir = path.join(geminiRoot, 'config');
+  const targetDir = path.join(hostConfigDir, 'plugins', 'obsidian-prism');
+  const sidecarPluginDir = path.join(geminiRoot, 'antigravity', 'sidecar_data', 'obsidian-prism');
+  const protectedDirs = [
+    path.join(geminiRoot, 'antigravity', 'conversations_archive'),
+    path.join(geminiRoot, 'antigravity', 'Antigravity-Spark'),
+    path.join(geminiRoot, 'antigravity', 'prism-knowledge-space'),
+  ];
+
+  const seedTree = () => {
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, 'dlc', 'pack-1'), { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, 'we-scene-props'), { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, '.bundle-cache'), { recursive: true });
+    for (const f of [
+      'llm-profiles.json',
+      'project-partitions.json',
+      'obsidian-prism-proxy.json',
+      'obsidian-prism-network-proxy.json',
+      'obsidian-prism-we-props.json',
+    ]) {
+      fs.writeFileSync(path.join(hostConfigDir, f), '{}', 'utf8');
+    }
+    for (const rel of [
+      'obsidian-prism-wallpaper.json',
+      'obsidian-prism-we-props.json',
+      '.bundle-cache.json',
+      'custom-cache.json',
+      path.join('dlc', 'pack-1', 'manifest.json'),
+      path.join('we-scene-props', 'prop.json'),
+      path.join('.bundle-cache', 'ch1.json'),
+    ]) {
+      fs.writeFileSync(path.join(sidecarPluginDir, rel), '{}', 'utf8');
+    }
+    for (const pd of protectedDirs) {
+      fs.mkdirSync(pd, { recursive: true });
+      fs.writeFileSync(path.join(pd, 'keep.txt'), 'protected', 'utf8');
+    }
+  };
+
+  try {
+    seedTree();
+    const res = await installTool.uninstallPlugin({
+      targetDir,
+      hostConfigDir,
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: true,
+    });
+    assert.equal(res.ok, true);
+    for (const f of [
+      'llm-profiles.json',
+      'project-partitions.json',
+      'obsidian-prism-proxy.json',
+      'obsidian-prism-network-proxy.json',
+      'obsidian-prism-we-props.json',
+    ]) {
+      assert.equal(fs.existsSync(path.join(hostConfigDir, f)), false, `hostConfigDir/${f} must be purged`);
+    }
+    for (const rel of [
+      'obsidian-prism-wallpaper.json',
+      'obsidian-prism-we-props.json',
+      '.bundle-cache.json',
+      'custom-cache.json',
+      'dlc',
+      'we-scene-props',
+      '.bundle-cache',
+    ]) {
+      assert.equal(fs.existsSync(path.join(sidecarPluginDir, rel)), false, `sidecar_data/obsidian-prism/${rel} must be purged`);
+    }
+    for (const pd of protectedDirs) {
+      assert.equal(fs.readFileSync(path.join(pd, 'keep.txt'), 'utf8'), 'protected');
+    }
+
+    seedTree();
+    removeTool.purgeUserPluginData({ hostConfigDir });
+    assert.equal(fs.existsSync(path.join(hostConfigDir, 'llm-profiles.json')), false);
+    assert.equal(fs.existsSync(path.join(hostConfigDir, 'obsidian-prism-network-proxy.json')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, 'obsidian-prism-wallpaper.json')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, 'dlc')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, '.bundle-cache')), false);
+    for (const pd of protectedDirs) {
+      assert.equal(fs.readFileSync(path.join(pd, 'keep.txt'), 'utf8'), 'protected');
+    }
+  } finally {
     fs.rmSync(rootTmp, { recursive: true, force: true });
   }
 });

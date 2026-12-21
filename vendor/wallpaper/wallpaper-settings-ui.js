@@ -1,329 +1,332 @@
-// Obsidian Prism - Channel 7 Wallpaper Settings UI (9-Locale, 0 innerHTML)
+// Obsidian Prism — Ch7 极简壁纸设置卡片（4 档导演气质 + 单条 HUD 入口 + 黄金三件套文案 + 折叠微调，纯 DOM 构建）
 (function (root) {
- 'use strict';
- const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
- if (!G) return;
- const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '']];
- const I18N_KEYS = 'title|desc|enableLabel|on|off|pickBtn|applyBtn|clearBtn|pathPh|opacityLabel|blurLabel|dimLabel|convOverlayLabel|fitLabel|fitCover|fitContain|pauseBlurLabel|pauseBlurDesc|stIdle|stOffline|stActiveImg|stActiveVid|stBlobFallback|stVideoBlocked|stManualLinux|stCanceled|stPicking|stSaving|stCleared|errUnsupportedExt|errSensitivePath|errSymlink|errUncDevice|errNotFound|errInvalidMagic|errTooLarge|errBlobTooLarge|errGeneric'.split('|');
- const I18N_ROWS = {
-   'zh-CN':
-     '自定义静态 / 动态背景壁纸 (Beta)|Beta 实验性功能，默认关闭，可能随版本调整：纯本机读取图片与 MP4/WebM，零外网请求，支持失焦或进入对话自动 0fps 休眠。|启用背景壁纸 (Beta)|开启|关闭|选择图片 / 视频|应用|清除|输入本地图片或 MP4/WebM 视频绝对路径…|壁纸透明度|高斯模糊|护眼遮罩|对话区蒙版|铺满模式|铺满裁切|完整居中|失焦自动暂停视频|窗口失焦或最小化时立即暂停动态视频，减少 GPU 占用。|未启用壁纸（Beta · 零资源占用）。|Prism 后台守护进程未连接，壁纸服务暂不可用。|已启用静态图片壁纸（Beta · 本机只读流）。|已启用动态视频壁纸（Beta · 失焦/隐藏自动 0fps 休眠）。|受宿主安全策略限制时可能降级，已自动切换至安全小图回退渲染（<= 8 MB）。|动态视频流受宿主安全策略限制或无法解码，请改用静态图片（<= 8 MB）或调整本机媒体策略。|Linux 环境请直接在上方输入框粘贴本地媒体文件绝对路径后点击「应用」。|已取消文件选择。|正在打开系统文件选择器…|正在校验并保存壁纸配置…|已清除壁纸并释放本机端口。|文件格式不支持：仅允许 JPG/PNG/WebP/GIF/AVIF/MP4/WebM（严禁 SVG/HTML/脚本）。|安全拦截：禁止读取系统目录或凭据目录（如 .ssh/.aws/.gemini/Windows）。|安全拦截：禁止使用符号链接（Symlink）作为壁纸文件。|安全拦截：禁止使用 UNC 网络路径或系统设备路径。|文件不存在或无法访问，请检查路径是否正确。|文件头校验未通过：文件实际内容与扩展名不匹配。|文件体积超出允许上限，请更换较小素材。|图片超过 8 MB 的安全回退上限，请压缩图片或放宽本机端口访问。|操作失败，请检查文件路径与权限。',
-   'zh-TW':
-     '自訂靜態 / 動態背景桌布 (Beta)|Beta 實驗性功能，預設關閉，可能隨版本調整：純本機讀取圖片與 MP4/WebM，零外網請求，支援失焦或進入對話自動 0fps 休眠。|啟用背景桌布 (Beta)|開啟|關閉|選擇圖片 / 影片|套用|清除|輸入本機圖片或 MP4/WebM 影片絕對路徑…|桌布透明度|高斯模糊|護眼遮罩|對話區遮罩|鋪滿模式|鋪滿裁切|完整置中|失焦自動暫停影片|視窗失焦或最小化時立即暫停動態影片，降低 GPU 負載。|未啟用桌布（Beta · 零資源佔用）。|Prism 背景守護行程未連線，桌布服務暫時不可用。|已啟用靜態圖片桌布（Beta · 本機唯讀串流）。|已啟用動態影片桌布（Beta · 失焦/隱藏自動 0fps 休眠）。|受宿主安全策略限制時可能降級，已自動切換至安全小圖回退算繪（<= 8 MB）。|動態影片串流受宿主安全策略限制或無法解碼，請改用靜態圖片（<= 8 MB）。|Linux 環境請直接在上方輸入框貼上本機媒體絕對路徑後點擊「套用」。|已取消檔案選擇。|正在開啟系統檔案選擇器…|正在驗證並儲存桌布設定…|已清除桌布並釋放本機連接埠。|檔案格式不支援：僅允許 JPG/PNG/WebP/GIF/AVIF/MP4/WebM（嚴禁 SVG/HTML/腳本）。|安全攔截：禁止讀取系統目錄或憑證目錄（如 .ssh/.aws/.gemini/Windows）。|安全攔截：禁止使用符號連結（Symlink）作為桌布檔案。|安全攔截：禁止使用 UNC 網路路徑或系統裝置路徑。|檔案不存在或無法存取，請檢查路徑是否正確。|檔案標頭驗證未通過：檔案內容與副檔名不符。|檔案體積超出上限，請更換較小素材。|圖片超過 8 MB 的安全回退上限，請壓縮圖片或放寬本機存取限制。|操作失敗，請檢查檔案路徑與權限。',
-   en:
-     'Custom Static / Live Wallpaper (Beta)|Beta experimental feature (off by default, may evolve across versions): 100% local images & MP4/WebM, zero external network requests, auto 0fps sleep on blur or chat.|Enable Wallpaper (Beta)|On|Off|Choose Image / Video|Apply|Clear|Enter absolute path to local image or MP4/WebM video…|Opacity|Gaussian Blur|Eye-Care Dim|Chat Area Scrim|Fit Mode|Cover|Contain|Pause Video on Blur|Automatically pauses video wallpaper when window loses focus or minimizes.|Wallpaper disabled (Beta · 0 resource usage).|Prism background daemon is offline; wallpaper service unavailable.|Static image wallpaper active (Beta · local read-only stream).|Live video wallpaper active (Beta · auto 0fps sleep on blur/hide).|Restricted by host security policy; automatically switched to <= 8 MB safe image fallback.|Video stream restricted by host security policy or failed to decode. Try a static image (<= 8 MB) instead.|On Linux, paste the absolute local media file path above and click Apply.|File selection canceled.|Opening native file picker…|Validating and saving wallpaper settings…|Wallpaper cleared and local port released.|Unsupported format: only JPG/PNG/WebP/GIF/AVIF/MP4/WebM allowed (no SVG/HTML/scripts).|Blocked for security: system and credential directories (.ssh/.aws/.gemini/Windows) are forbidden.|Blocked for security: symbolic links are not allowed as wallpaper files.|Blocked for security: UNC network paths and NT device paths are forbidden.|File not found or unreadable. Check the path and try again.|Magic-byte check failed: file contents do not match its extension.|File size exceeds the maximum allowed limit.|Image exceeds the 8 MB safe fallback limit. Compress the image or allow local loopback stream.|Action failed. Check file path and permissions.',
-   ja:
-     'カスタム静止画 / 動画壁紙 (Beta)|Beta 実験的機能（既定オフ、今後のバージョンで変更される場合があります）：完全ローカルで静止画・MP4/WebM を読み込み、外部通信ゼロ・非アクティブ時は 0fps 休止。|背景壁紙を有効化 (Beta)|オン|オフ|画像 / 動画を選択|適用|クリア|ローカル画像または MP4/WebM 動画の絶対パスを入力…|不透明度|ぼかし量|保護オーバーレイ|チャット背景マスク|表示モード|画面いっぱいに覆う|全体を表示|フォーカス喪失時に動画を一時停止|ウィンドウが非アクティブ・最小化時に動画再生を自動停止し GPU 負荷を抑えます。|壁紙は無効です（Beta · リソース消費ゼロ）。|Prism バックグラウンドデーモン未接続のため壁紙機能を利用できません。|静止画壁紙が有効です（Beta · ローカル読取専用ストリーム）。|動画壁紙が有効です（Beta · 非表示・非アクティブ時は自動 0fps 休止）。|ホストのセキュリティポリシー制限により、安全な画像フォールバック（<= 8 MB）へ自動切替しました。|動画ストリームがホストのセキュリティポリシーで制限されたかデコードに失敗しました。8 MB 以下の静止画をお試しください。|Linux では上の入力欄へメディアの絶対パスを貼り付けて「適用」を押してください。|ファイル選択をキャンセルしました。|システムファイル選択ダイアログを開いています…|壁紙設定を検証して保存中…|壁紙をクリアしてローカルポートを解放しました。|未対応の形式です：JPG/PNG/WebP/GIF/AVIF/MP4/WebM のみ許可（SVG/HTML/スクリプト禁止）。|セキュリティ保護：システムおよび認証情報ディレクトリ（.ssh/.aws/.gemini/Windows 等）は読取不可です。|セキュリティ保護：シンボリックリンクは壁紙ファイルとして使用できません。|セキュリティ保護：UNC ネットワークパスおよびデバイスパスは使用できません。|ファイルが見つからないか読み取れません。パスを確認してください。|マジックバイト検証に失敗：ファイル実体が拡張子と一致しません。|ファイルサイズが上限を超えています。より小さい素材を選択してください。|画像が 8 MB の安全フォールバック上限を超えています。画像を圧縮してください。|操作に失敗しました。ファイルパスと権限を確認してください。',
-   ko:
-     '사용자 지정 정적 / 동적 배경화면 (Beta)|Beta 실험적 기능(기본값 꺼짐, 버전에 따라 조정될 수 있음): 100% 로컬 이미지 및 MP4/WebM, 외부 네트워크 요청 없음, 포커스 해제 시 자동 0fps 절전.|배경화면 사용 (Beta)|켜짐|꺼짐|이미지 / 동영상 선택|적용|지우기|로컬 이미지 또는 MP4/WebM 동영상의 절대 경로 입력…|불투명도|가우시안 블러|화면 어둡게|대화 영역 마스크|맞춤 모드|채우기|전체 맞춤|포커스 잃을 때 동영상 일시정지|창이 비활성화되거나 최소화되면 동영상 재생을 자동으로 멈춰 GPU 사용을 줄입니다.|배경화면 꺼짐 (Beta · 리소스 사용 없음).|Prism 백그라운드 데몬이 오프라인이라 배경화면 서비스를 사용할 수 없습니다.|정적 이미지 배경화면 활성 (Beta · 로컬 읽기 전용 스트림).|동적 동영상 배경화면 활성 (Beta · 비활성 시 자동 0fps 절전).|호스트 보안 정책으로 로컬 포트가 제한되어 <= 8 MB 안전 이미지 폴백으로 전환했습니다.|동영상 스트림이 호스트 보안 정책에 의해 제한되었거나 디코딩에 실패했습니다. 8 MB 이하 정적 이미지를 사용해 보세요.|Linux에서는 위 입력란에 로컬 미디어 절대 경로를 붙여넣고 적용을 누르세요.|파일 선택이 취소되었습니다.|시스템 파일 선택기를 여는 중…|배경화면 설정을 검증하고 저장하는 중…|배경화면을 지우고 로컬 포트를 해제했습니다.|지원하지 않는 형식입니다: JPG/PNG/WebP/GIF/AVIF/MP4/WebM만 허용됩니다.|보안 차단: 시스템 및 자격 증명 디렉터리(.ssh/.aws/.gemini/Windows)는 금지됩니다.|보안 차단: 심볼릭 링크는 배경화면 파일로 사용할 수 없습니다.|보안 차단: UNC 네트워크 경로 및 장치 경로는 금지됩니다.|파일을 찾을 수 없거나 읽을 수 없습니다. 경로를 확인하세요.|매직 바이트 검사 실패: 파일 내용이 확장자와 일치하지 않습니다.|파일 크기가 허용 한도를 초과했습니다.|이미지가 8 MB 안전 폴백 한도를 초과했습니다. 이미지를 압축하세요.|작업에 실패했습니다. 파일 경로와 권한을 확인하세요.',
-   ru:
-     'Свои статические / живые обои (Beta)|Экспериментальная функция Beta (по умолч. выкл.): 100% локальные фото и MP4/WebM, ноль внешних запросов, автосон 0fps при потере фокуса.|Включить обои (Beta)|Вкл|Выкл|Выбрать фото / видео|Применить|Очистить|Введите абсолютный путь к локальному фото или MP4/WebM видео…|Непрозрачность|Размытие|Затемнение|Подложка чата|Заполнение|Заполнить|Вписать|Пауза видео вне фокуса|Автоматически ставит видеообои на паузу при потере фокуса или сворачивании окна.|Обои отключены (Beta · 0 нагрузки).|Фоновый демон Prism отключён; сервис обоев недоступен.|Активны статические обои (Beta · локальный поток).|Активны живые видеообои (Beta · автосон 0fps при скрытии).|Ограничено политикой хоста; включён безопасный режим <= 8 МБ.|Видеопоток ограничен политикой хоста или не декодируется. Попробуйте изображение <= 8 МБ.|В Linux вставьте абсолютный путь к файлу выше и нажмите Применить.|Выбор файла отменён.|Открытие выбора файла…|Проверка и сохранение настроек обоев…|Обои очищены, локальный порт освобождён.|Неподдерживаемый формат: только JPG/PNG/WebP/GIF/AVIF/MP4/WebM (без SVG/HTML/скриптов).|Заблокировано: доступ к системным каталогам и ключам (.ssh/.aws/.gemini/Windows) запрещён.|Заблокировано: символические ссылки запрещены для файлов обоев.|Заблокировано: сетевые UNC-пути и пути устройств запрещены.|Файл не найден или недоступен. Проверьте путь.|Ошибка проверки заголовка: содержимое файла не совпадает с расширением.|Размер файла превышает допустимый предел.|Изображение превышает лимит 8 МБ. Сожмите файл или разрешите локальный поток.|Ошибка операции. Проверьте путь и права доступа.',
-   fr:
-     'Fond d’écran statique / animé (Beta)|Fonction Beta expérimentale (désactivée par défaut, susceptible d’évoluer) : images et MP4/WebM 100 % locaux, zéro requête réseau externe, mise en veille 0fps hors focus.|Activer le fond (Beta)|Activé|Désactivé|Choisir image / vidéo|Appliquer|Effacer|Chemin absolu vers une image locale ou vidéo MP4/WebM…|Opacité|Flou gaussien|Assombrissement|Voile du chat|Ajustement|Couvrir|Contenir|Mettre la vidéo en pause hors focus|Met automatiquement la vidéo en pause quand la fenêtre perd le focus ou est réduite.|Fond désactivé (Beta · 0 ressource).|Le démon Prism est hors ligne ; service indisponible.|Fond image statique actif (Beta · flux local en lecture seule).|Fond vidéo actif (Beta · veille 0fps auto hors focus).|Restreint par la politique de sécurité hôte ; bascule vers un repli image sécurisé <= 8 Mo.|Flux vidéo restreint par la politique de sécurité hôte ou illisible. Essayez une image <= 8 Mo.|Sous Linux, collez le chemin absolu ci-dessus et cliquez sur Appliquer.|Sélection annulée.|Ouverture du sélecteur de fichiers…|Validation et enregistrement du fond…|Fond effacé et port local libéré.|Format non pris en charge : JPG/PNG/WebP/GIF/AVIF/MP4/WebM uniquement.|Bloqué par sécurité : dossiers système et d’identifiants interdits.|Bloqué par sécurité : les liens symboliques sont interdits.|Bloqué par sécurité : chemins réseau UNC et périphériques interdits.|Fichier introuvable ou illisible. Vérifiez le chemin.|Échec du contrôle d’en-tête : le contenu ne correspond pas à l’extension.|La taille du fichier dépasse la limite autorisée.|L’image dépasse la limite sécurisée de 8 Mo. Compressez l’image.|Échec de l’opération. Vérifiez le chemin et les droits.',
-   de:
-     'Eigenes statisches / Live-Hintergrundbild (Beta)|Experimentelle Beta-Funktion (standardmäßig aus, kann sich zwischen Versionen ändern): 100 % lokale Bilder & MP4/WebM, keine externen Anfragen, automatischer 0fps-Ruhezustand bei Fokusverlust.|Hintergrund aktivieren (Beta)|Ein|Aus|Bild / Video wählen|Anwenden|Leeren|Absoluten Pfad zu lokalem Bild oder MP4/WebM-Video eingeben…|Deckkraft|Gaußscher Weichzeichner|Abdunklung|Chat-Deckschicht|Anpassung|Füllen|Einpassen|Video bei Fokusverlust pausieren|Pausiert Live-Videos automatisch bei Fokusverlust oder Minimieren, um GPU zu sparen.|Hintergrund deaktiviert (Beta · 0 Ressourcen).|Prism-Daemon ist offline; Hintergrunddienst nicht verfügbar.|Statisches Hintergrundbild aktiv (Beta · lokaler Nur-Lese-Stream).|Live-Videohintergrund aktiv (Beta · auto 0fps bei Fokusverlust).|Durch Host-Sicherheitsrichtlinie eingeschränkt; sicher auf <= 8 MB Bild-Fallback gewechselt.|Videostream durch Host-Sicherheitsrichtlinie eingeschränkt oder nicht dekodierbar. Bitte Bild <= 8 MB nutzen.|Unter Linux absoluten Dateipfad oben einfügen und auf Anwenden klicken.|Dateiauswahl abgebrochen.|Öffne System-Dateiauswahl…|Prüfe und speichere Hintergrundeinstellungen…|Hintergrund geleert und lokalen Port freigegeben.|Nicht unterstütztes Format: nur JPG/PNG/WebP/GIF/AVIF/MP4/WebM erlaubt.|Aus Sicherheitsgründen blockiert: System- und Anmeldeverzeichnisse verboten.|Aus Sicherheitsgründen blockiert: Symlinks sind nicht erlaubt.|Aus Sicherheitsgründen blockiert: UNC-Netzwerk- und Gerätepfade verboten.|Datei nicht gefunden oder nicht lesbar. Pfad prüfen.|Magic-Byte-Prüfung fehlgeschlagen: Inhalt passt nicht zur Erweiterung.|Dateigröße überschreitet das zulässige Limit.|Bild überschreitet 8 MB Sicherheits-Limit. Bitte Bild komprimieren.|Aktion fehlgeschlagen. Dateipfad und Berechtigungen prüfen.',
-   tr:
-     'Özel Statik / Canlı Duvar Kağıdı (Beta)|Deneysel Beta özelliği (varsayılan kapalı, sürümler arasında değişebilir): %100 yerel görsel ve MP4/WebM, sıfır dış ağ isteği, odak kaybında veya sohbette otomatik 0fps uyku.|Duvar Kağıdını Etkinleştir (Beta)|Açık|Kapalı|Görsel / Video Seç|Uygula|Temizle|Yerel görsel veya MP4/WebM video için tam yol girin…|Opaklık|Gauss Bulanıklığı|Göz Koruma Karartması|Sohbet Alanı Perdesi|Sığdırma Modu|Kapla|Sığdır|Odak Kaybında Videoyu Duraklat|Pencere odağı kaybettiğinde veya küçültüldüğünde video duvar kağıdını otomatik duraklatır.|Duvar kağıdı kapalı (Beta · 0 kaynak kullanımı).|Prism arka plan servisi çevrimdışı; duvar kağıdı servisi kullanılamıyor.|Statik görsel duvar kağıdı etkin (Beta · yerel salt okunur akış).|Canlı video duvar kağıdı etkin (Beta · odak kaybında/gizlendiğinde otomatik 0fps uyku).|Ana makine güvenlik ilkesiyle kısıtlandı; otomatik olarak <= 8 MB güvenli görsel yedeğine geçildi.|Video akışı güvenlik ilkesiyle kısıtlandı veya çözülemedi. Bunun yerine <= 8 MB statik bir görsel deneyin.|Linux’ta yerel medya dosyasının tam yolunu yukarı yapıştırıp Uygula’ya tıklayın.|Dosya seçimi iptal edildi.|Sistem dosya seçicisi açılıyor…|Duvar kağıdı ayarları doğrulanıyor ve kaydediliyor…|Duvar kağıdı temizlendi ve yerel port serbest bırakıldı.|Desteklenmeyen biçim: yalnızca JPG/PNG/WebP/GIF/AVIF/MP4/WebM izin verilir (SVG/HTML/betik yok).|Güvenlik nedeniyle engellendi: sistem ve kimlik bilgisi dizinleri (.ssh/.aws/.gemini/Windows) yasaktır.|Güvenlik nedeniyle engellendi: sembolik bağlantılar duvar kağıdı olarak kullanılamaz.|Güvenlik nedeniyle engellendi: UNC ağ yolları ve NT aygıt yolları yasaktır.|Dosya bulunamadı veya okunamıyor. Yolu kontrol edip tekrar deneyin.|Dosya başlığı doğrulaması başarısız: dosya içeriği uzantısıyla eşleşmiyor.|Dosya boyutu izin verilen üst sınırı aşıyor.|Görsel 8 MB güvenli yedek sınırını aşıyor. Görseli sıkıştırın veya yerel akışa izin verin.|İşlem başarısız. Dosya yolunu ve izinleri kontrol edin.',
- };
- const WALLPAPER_I18N = Object.fromEntries(
-   Object.entries(I18N_ROWS).map(([lang, row]) => {
-     const vals = row.split('|');
-     const map = {};
-     for (let i = 0; i < I18N_KEYS.length; i++) map[I18N_KEYS[i]] = vals[i] || '';
-     return [lang, map];
-   })
- );
- function normalizeLang(raw) {
-   const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
-   if (!s || s === 'auto') return '';
-   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
-   if (/^zh-(tw|hk|mo|hant)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
-   if (/^zh\b/.test(s)) return 'zh-CN';
-   if (/^(ja|jp)\b/.test(s) || s === 'japanese') return 'ja';
-   if (/^(ko|kr)\b/.test(s) || s === 'korean') return 'ko';
-   if (/^ru\b/.test(s) || s === 'russian' || s === 'русский') return 'ru';
-   if (/^fr\b/.test(s) || s === 'french') return 'fr';
-   if (/^de\b/.test(s) || s === 'german') return 'de';
-   if (/^tr\b/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
-   if (/^en\b/.test(s) || s === 'english') return 'en';
-   return '';
- }
- function resolveLang(doc, ctx) {
-   if (ctx && ctx.lang) {
-     const l = normalizeLang(ctx.lang);
-     if (l) return l;
-   }
-   if (ctx && typeof ctx.getLang === 'function') {
-     const l = normalizeLang(ctx.getLang());
-     if (l) return l;
-   }
-   try {
-     const de = doc && doc.documentElement;
-     if (de && typeof de.getAttribute === 'function') {
-       const l1 = normalizeLang(de.getAttribute('data-ag-cs-lang'));
-       if (l1) return l1;
-       const l2 = normalizeLang(de.getAttribute('data-ag-prism-lang'));
-       if (l2) return l2;
-     }
-     const navObj = G && 'navigator' in G ? G.navigator : (typeof navigator !== 'undefined' ? navigator : null);
-     const navLang = normalizeLang(navObj?.language || '');
-     if (navLang) return navLang;
-   } catch {}
-   return 'en';
- }
- function markNoTrOwned(el) {
-   if (el && typeof el.setAttribute === 'function') {
-     for (let i = 0; i < NO_TR_ATTRS.length; i++) {
-       el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
-     }
-     el.setAttribute('data-ag-owned', '1');
-   }
-   return el;
- }
- const ERR_KEY_MAP = {
-   'unsupported-extension': 'errUnsupportedExt', 'blocked-sensitive-path': 'errSensitivePath', 'symlink-not-allowed': 'errSymlink',
-   'blocked-unc-or-device': 'errUncDevice', 'invalid-scheme': 'errUncDevice', 'file-not-found': 'errNotFound', 'not-a-regular-file': 'errNotFound',
-   'file-unreadable': 'errNotFound', 'empty-file': 'errNotFound', 'invalid-magic-bytes': 'errInvalidMagic', 'file-too-large': 'errTooLarge',
-   'blob-size-limit-exceeded': 'errBlobTooLarge', 'blob-image-only': 'stVideoBlocked', 'video-stream-blocked': 'stVideoBlocked',
-   'manual-input-required': 'stManualLinux', 'bridge-offline': 'stOffline', 'bridge-disposed': 'stOffline',
- };
- const mapErrorCode = (code, pack) => pack[ERR_KEY_MAP[code]] || pack.errGeneric;
- function mountWallpaperUi(slotEl, ctx = {}) {
-   if (!slotEl) return null;
-   const win = (ctx && ctx.window) || (typeof window !== 'undefined' ? window : G);
-   const doc = (ctx && ctx.document) || slotEl.ownerDocument || (win && win.document) || (typeof document !== 'undefined' ? document : null);
-   if (!doc) return null;
-   const guard = typeof ctx.runGuardedMut === 'function' ? ctx.runGuardedMut : (fn) => fn();
-   const resolveClient = () => (win && win.__agPrismWallpaper) || G.__agPrismWallpaper || null;
-   const resolveBridge = () => (win && win.__agPrismWallpaperBridge) || G.__agPrismWallpaperBridge || resolveClient()?.bridge || null;
-   const existingHandle = slotEl.__agPrismWpUiHandle;
-   if (existingHandle && existingHandle.root && existingHandle.root.parentElement === slotEl) {
-     existingHandle.updateLang(resolveLang(doc, ctx));
-     const client = resolveClient();
-     if (client && typeof client.getState === 'function') existingHandle.syncState(client.getState());
-     return existingHandle;
-   }
-   const ap = (p, ...cs) => { for (const c of cs) p.appendChild(c); return p; };
-   const sa = (e, k, v) => e.setAttribute(k, v);
-   const mk = (tag, cls, txt) => { const el = doc.createElement(tag); if (cls) el.className = cls; if (txt !== undefined) el.textContent = String(txt); return el; };
-   const mkBtn = (cls, txt, testId) => { const b = mk('button', cls, txt); b.type = 'button'; if (testId) sa(b, 'data-testid', testId); return b; };
-   const segBtnCls = (ctx && ctx.btnClass) || 'ag-cs-seg-btn data-[pressed]:bg-secondary data-[pressed]:text-foreground';
-   let curLang = resolveLang(doc, ctx);
-   let pack = WALLPAPER_I18N[curLang] || WALLPAPER_I18N.en;
-   let busy = false;
-   let customStatus = null;
-   let lastState = { enabled: false, mediaPath: '', mediaType: '', opacity: 0.28, blurPx: 4, dimOverlay: 0.45, convOverlay: null, fit: 'cover', pauseOnBlur: true, renderMode: 'idle', lastError: '', bridgeOnline: Boolean(resolveBridge()?.isOnline?.()) };
-   const isLightTheme = () => doc.documentElement?.getAttribute?.('data-ag-cs-theme') === 'light' || /\b(?:theme-light|light-theme|light)\b/.test(String(doc.body?.className || ''));
-   const defaultConvOverlay = () => (isLightTheme() ? 0.66 : 0.52);
-   const card = mk('div', 'ag-prism-wp-card');
-   sa(card, 'data-testid', 'prism-wallpaper-card'); sa(card, 'data-ag-cs-lang', curLang); markNoTrOwned(card);
-   const headRow = mk('div', 'ag-prism-wp-row'), headMeta = mk('div', 'ag-prism-wp-meta');
-   const titleEl = mk('span', 'ag-prism-wp-title', pack.title), descEl = mk('span', 'ag-prism-wp-desc', pack.desc);
-   ap(headMeta, titleEl, descEl);
-    const enableGrp = mk('div', 'ag-cs-seg-group'); sa(enableGrp, 'role', 'group'); sa(enableGrp, 'data-ui-kind', 'switch'); sa(enableGrp, 'data-switch-on', '0');
-    const enableThumb = mk('span', 'ag-cs-switch-thumb'); sa(enableThumb, 'aria-hidden', 'true');
-    const enableOnBtn = mkBtn(segBtnCls, pack.on, 'prism-wp-enable-on'), enableOffBtn = mkBtn(segBtnCls, pack.off, 'prism-wp-enable-off');
-    ap(enableGrp, enableThumb, enableOnBtn, enableOffBtn);
-    ap(headRow, headMeta, enableGrp);
-    const pathRow = mk('div', 'ag-prism-wp-path-row'), pathInput = mk('input', 'ag-prism-wp-path-input');
-    pathInput.type = 'text'; sa(pathInput, 'data-testid', 'prism-wp-path-input'); sa(pathInput, 'placeholder', pack.pathPh); sa(pathInput, 'autocomplete', 'off'); sa(pathInput, 'spellcheck', 'false');
-    const pickBtn = mkBtn('ag-cs-thought-btn', pack.pickBtn, 'prism-wp-pick-btn'), applyBtn = mkBtn('ag-cs-thought-btn', pack.applyBtn, 'prism-wp-apply-btn'), clearBtn = mkBtn('ag-cs-thought-btn', pack.clearBtn, 'prism-wp-clear-btn');
-    ap(pathRow, pathInput, pickBtn, applyBtn, clearBtn);
-    const slidersGrid = mk('div', 'ag-prism-wp-sliders');
-    const mkSlider = (testId, labelText, min, max, step, valText) => {
-      const wrap = mk('div', 'ag-prism-wp-slider-item'), head = mk('div', 'ag-prism-wp-slider-head'), lbl = mk('span', '', labelText), val = mk('span', 'ag-prism-wp-slider-val', valText);
-      ap(head, lbl, val);
-      const inp = mk('input', 'ag-prism-wp-range'); inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step); sa(inp, 'data-testid', testId);
-      ap(slidersGrid, ap(wrap, head, inp));
+  'use strict';
+  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
+  if (!G) return;
+
+  const UI_STYLE_ID = 'ag-prism-wallpaper-ui-css';
+  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
+  const i18nMod = G.__agPrismWallpaperSettingsI18n || (typeof require === 'function' ? (() => { try { return require('./settings-ui-i18n.js'); } catch { return null; } })() : null);
+  const FB = { title: 'Custom Static / Live Wallpaper', desc: 'Auto-curated director moods, built-in optical masters, and local media.', on: 'On', off: 'Off', stIdle: 'Wallpaper disabled.', stOffline: 'Daemon offline.', errGeneric: 'Action failed.' };
+  const WALLPAPER_I18N = i18nMod?.WALLPAPER_I18N || { en: FB };
+  const normalizeLang = i18nMod?.normalizeLang || ((r) => (String(r || '').toLowerCase().startsWith('en') ? 'en' : ''));
+  const resolveLang = i18nMod?.resolveLang || ((doc, ctx) => normalizeLang(ctx?.lang || ctx?.getLang?.() || doc?.documentElement?.getAttribute?.('data-ag-cs-lang')) || 'en');
+
+  const SETTINGS_UI_CSS = [
+    '[data-testid="prism-wallpaper-slot"]{margin-top:10px}',
+    '.ag-prism-wp-card,.ag-prism-wp-compat,.ag-prism-wp-meta,.ag-prism-wp-thumb-info,.ag-prism-wp-slider-item{display:flex;flex-direction:column}',
+    '.ag-prism-wp-card{gap:10px;padding:12px 14px;border-radius:var(--ag-cs-r-md,10px);background:var(--ag-cs-tonal-2,rgba(20,22,28,.72))}',
+    'html[data-ag-cs-theme="light"] .ag-prism-wp-card,html>body:is(.theme-light,.light-theme,.light) .ag-prism-wp-card{background:var(--ag-cs-tonal-2,rgba(255,255,255,.88))}',
+    '.ag-prism-wp-row,.ag-prism-wp-summary,.ag-prism-wp-hud-cta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+    '.ag-prism-wp-meta{gap:2px;flex:1 1 200px;min-width:0}',
+    '.ag-prism-wp-title{font-size:13.5px;font-weight:600;color:var(--foreground);line-height:1.35}',
+    '.ag-prism-wp-desc{font-size:12px;color:var(--muted-foreground);line-height:1.5}',
+    '.ag-prism-wp-summary{padding:9px 11px;border-radius:var(--ag-cs-r-sm,8px);background:var(--ag-cs-tonal-1,rgba(10,11,15,.44))}',
+    'html[data-ag-cs-theme="light"] .ag-prism-wp-summary{background:rgba(226,232,242,.72)}',
+    '.ag-prism-wp-thumb-wrap,.ag-prism-wp-actions,.ag-prism-wp-path-row{display:flex;align-items:center}',
+    '.ag-prism-wp-thumb-wrap{gap:9px;min-width:0;flex:1 1 160px}',
+    '.ag-prism-wp-thumb{width:38px;height:24px;border-radius:6px;background-image:linear-gradient(135deg,#141a2b 0%,#2e62cc 55%,#7ca6f0 100%);flex:0 0 auto}',
+    '.ag-prism-wp-thumb-info{min-width:0}',
+    '.ag-prism-wp-thumb-name{font-size:12px;font-weight:500;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ag-prism-wp-thumb-sub{font-size:11px;color:var(--muted-foreground)}',
+    '.ag-prism-wp-actions,.ag-prism-wp-path-row{gap:6px;flex-wrap:wrap}',
+    '.ag-prism-wp-hud-btn{height:30px;padding:0 12px;border:0;border-radius:var(--ag-cs-r-sm,7px);background:var(--primary,#2e62cc);color:#ffffff;font-size:12px;font-weight:600;cursor:pointer}',
+    '.ag-prism-wp-hud-btn:hover{opacity:.92}',
+    '.ag-prism-wp-studio-hint,.ag-prism-wp-status{color:var(--muted-foreground);line-height:1.48;border-radius:var(--ag-cs-r-sm,7px)}',
+    '.ag-prism-wp-studio-hint{font-size:11.5px;padding:7px 10px;background:var(--ag-cs-tonal-1,rgba(10,11,15,.30))}',
+    '.ag-prism-wp-status{font-size:11.5px;padding:6px 10px;background:var(--ag-cs-pill-bg,rgba(128,128,128,.08))}',
+    '.ag-prism-wp-status[data-tone="ok"]{color:var(--foreground)}',
+    '.ag-prism-wp-status[data-tone="warn"]{color:#d97706}',
+    '.ag-prism-wp-status[data-tone="error"]{color:#ef4444}',
+    '.ag-prism-wp-fold-toggle{align-self:flex-start;padding:2px 0;border:0;background:transparent;color:var(--muted-foreground);font-size:11.5px;cursor:pointer}',
+    '.ag-prism-wp-fold-toggle:hover{color:var(--foreground)}',
+    '.ag-prism-wp-compat{display:none;gap:8px;padding-top:8px}',
+    '.ag-prism-wp-compat[data-open="1"]{display:flex}',
+    '.ag-prism-wp-path-row{width:100%}',
+    '.ag-prism-wp-path-input{flex:1 1 180px;min-width:0;height:28px;padding:0 9px;border-radius:var(--ag-cs-r-sm,6px);border:1px solid var(--ag-cs-border-1,rgba(128,128,128,.28));background:var(--ag-cs-tonal-1,rgba(10,11,15,.45));color:var(--foreground);font-size:11.5px}',
+    'html[data-ag-cs-theme="light"] .ag-prism-wp-path-input{background:rgba(241,245,249,.75)}',
+    '.ag-prism-wp-card :is(button,input):focus-visible{outline:2px solid var(--primary,#669df6);outline-offset:2px}',
+    '@media (forced-colors: active){.ag-prism-wp-card :is(button,input):focus-visible{outline:2px solid Highlight;outline-offset:2px}}',
+    '.ag-prism-wp-sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px 18px;padding-top:2px;width:100%}',
+    '.ag-prism-wp-slider-item{display:flex;flex-direction:column;gap:5px;min-width:0}',
+    '.ag-prism-wp-slider-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted-foreground)}',
+    '.ag-prism-wp-slider-val{font-family:var(--ag-cs-mono-stack,ui-monospace,monospace);font-size:11px;font-variant-numeric:tabular-nums;color:var(--foreground);font-weight:500;padding:1px 6px;border-radius:5px;background:var(--ag-cs-pill-bg,rgba(128,128,128,0.10));border:1px solid var(--ag-cs-border-1,rgba(128,128,128,0.18))}',
+    '.ag-prism-wp-range{width:100%;margin:0;accent-color:var(--primary,#669DF6);cursor:pointer;height:18px}',
+  ].join('\n');
+
+  const ERRS = { 'unsupported-extension': 'errUnsupportedExt', 'blocked-sensitive-path': 'errSensitivePath', 'symlink-not-allowed': 'errSymlink', 'blocked-unc-or-device': 'errUncDevice', 'invalid-scheme': 'errUncDevice', 'file-not-found': 'errNotFound', 'not-a-regular-file': 'errNotFound', 'file-unreadable': 'errNotFound', 'empty-file': 'errNotFound', 'invalid-magic-bytes': 'errInvalidMagic', 'file-too-large': 'errTooLarge', 'blob-size-limit-exceeded': 'errBlobTooLarge', 'blob-image-only': 'stVideoBlocked', 'video-stream-blocked': 'stVideoBlocked', 'manual-input-required': 'stManualLinux', 'bridge-offline': 'stOffline', 'bridge-disposed': 'stOffline' };
+  const WORLD_KEY = { 'obsidian-caustics': 'worldCaustics', 'daylight-blinds': 'worldBlinds', 'liquid-mica': 'worldMica', 'obsidian-facets': 'worldFacets', 'monolith-meridian': 'worldMeridian' };
+  const seg = (mk, kids) => mk('div', 'ag-cs-seg-group', null, { role: 'group' }, kids);
+
+  const markOwned = (el) => {
+    if (el?.setAttribute) { for (const [k, v] of NO_TR) el.setAttribute(k, v); el.setAttribute('data-ag-owned', '1'); }
+    return el;
+  };
+  const ensureCss = (doc) => {
+    if (!doc?.head) return;
+    let st = doc.getElementById?.(UI_STYLE_ID);
+    if (!st) { st = doc.createElement('style'); st.id = UI_STYLE_ID; markOwned(st); st.textContent = SETTINGS_UI_CSS; doc.head.appendChild(st); }
+    else if (st.textContent !== SETTINGS_UI_CSS) st.textContent = SETTINGS_UI_CSS;
+  };
+  const baseName = (p) => { const s = String(p || '').trim(); const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')); return i >= 0 ? s.slice(i + 1) : s; };
+
+  function mountWallpaperUi(slotEl, ctx = {}) {
+    if (!slotEl) return null;
+    const win = ctx.window || (typeof window !== 'undefined' ? window : G);
+    const doc = ctx.document || slotEl.ownerDocument || win?.document || (typeof document !== 'undefined' ? document : null);
+    if (!doc) return null;
+    ensureCss(doc);
+
+    const guard = typeof ctx.runGuardedMut === 'function' ? ctx.runGuardedMut : (fn) => fn();
+    const getC = () => win?.__agPrismWallpaper || G.__agPrismWallpaper || null;
+    const getB = () => win?.__agPrismWallpaperBridge || G.__agPrismWallpaperBridge || getC()?.bridge || null;
+
+    const prev = slotEl.__agPrismWpUiHandle;
+    if (prev?.root?.parentElement === slotEl) {
+      prev.updateLang(resolveLang(doc, ctx));
+      const c = getC(); if (c?.getState) prev.syncState(c.getState());
+      return prev;
+    }
+    try { prev?.destroy?.(); } catch {}
+
+    const P = 'ag-prism-wp-', T = 'prism-wp-';
+    const mk = (tag, cls, txt, attrs, kids) => {
+      const n = doc.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt != null) n.textContent = String(txt);
+      if (attrs) for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      if (kids) for (const k of kids) if (k) n.appendChild(k);
+      return n;
+    };
+    const btn = (cls, tid, txt) => { const b = mk('button', cls, txt, { 'data-prism-ignore': '1', ...(tid ? { 'data-testid': tid } : {}) }); b.type = 'button'; return b; };
+    const segCls = ctx.btnClass || 'ag-cs-seg-btn data-[pressed]:bg-secondary data-[pressed]:text-foreground';
+
+    let lang = resolveLang(doc, ctx), pack = WALLPAPER_I18N[lang] || WALLPAPER_I18N.en || FB, busy = false, compatOpen = false, custSt = null;
+    let st = { enabled: false, mediaPath: '', mediaType: '', opacity: 0.36, blurPx: 0, dimOverlay: 0.45, convOverlay: null, fit: 'cover', pauseOnBlur: true, renderMode: 'idle', lastError: '', activeSlotKey: 'dark', activeSlot: { stage: 'melt', directorMood: 'auto', source: { kind: 'builtin', builtinId: 'obsidian-caustics', path: '' } }, bridgeOnline: Boolean(getB()?.isOnline?.()) };
+
+    const tx = (k) => pack[k] || FB[k] || '';
+    const sw = (pfx, onVal) => {
+      const bOn = btn(segCls, `${pfx}-on`, tx('on')), bOff = btn(segCls, `${pfx}-off`, tx('off'));
+      const grp = mk('div', 'ag-cs-seg-group', null, { role: 'group', 'data-ui-kind': 'switch', 'data-switch-on': onVal ? '1' : '0' }, [mk('span', 'ag-cs-switch-thumb', null, { 'aria-hidden': 'true' }), bOn, bOff]);
+      return { grp, bOn, bOff };
+    };
+
+    const tEl = mk('span', `${P}title`, tx('title')), dEl = mk('span', `${P}desc`, tx('desc')), enSw = sw(`${T}enable`, false);
+    const thSw = mk('div', `${P}thumb`, null, { 'aria-hidden': 'true' }), thName = mk('span', `${P}thumb-name`, tx('worldCaustics')), thSub = mk('span', `${P}thumb-sub`, 'Prism Dock (Alt+Shift+P)');
+    const pickB = btn('ag-cs-thought-btn', `${T}pick-btn`, tx('pickBtn')), clrB = btn('ag-cs-thought-btn', `${T}clear-btn`, tx('clearBtn'));
+    const moodB = {
+      auto: btn(segCls, `${T}mood-auto`, tx('moodAuto')),
+      editorial: btn(segCls, `${T}mood-editorial`, tx('moodEditorial')),
+      focus: btn(segCls, `${T}mood-focus`, tx('moodFocus')),
+      immersive: btn(segCls, `${T}mood-immersive`, tx('moodImmersive')),
+    };
+    const hudB = btn(`${P}hud-btn`, `${T}open-hud-btn`, tx('openHudBtn'));
+    const hintEl = mk('div', `${P}studio-hint`, tx('studioHint'), { 'data-testid': `${T}studio-hint` });
+    const stEl = mk('div', `${P}status`, tx('stIdle'), { 'data-testid': `${T}status`, role: 'status', 'data-tone': 'idle' });
+    const foldB = btn(`${P}fold-toggle`, `${T}more-toggle`, `${tx('moreFold')} ▾`);
+    const pInp = mk('input', `${P}path-input`, null, { 'data-testid': `${T}path-input`, placeholder: tx('pathPh'), autocomplete: 'off', spellcheck: 'false' }); pInp.type = 'text';
+    const appB = btn('ag-cs-thought-btn', `${T}apply-btn`, tx('applyBtn'));
+    const dv = (c, kids) => mk('div', c, null, null, kids), slGrid = dv(`${P}sliders`);
+    const mkSl = (tid, txt, min, max, step, vTxt) => {
+      const lbl = mk('span', '', txt), val = mk('span', `${P}slider-val`, vTxt), inp = mk('input', `${P}range`, null, { 'data-testid': tid, 'data-prism-ignore': '1' });
+      inp.type = 'range'; inp.min = String(min); inp.max = String(max); inp.step = String(step);
+      slGrid.appendChild(dv(`${P}slider-item`, [dv(`${P}slider-head`, [lbl, val]), inp]));
       return { lbl, val, inp };
     };
-    const opacityCtrl = mkSlider('prism-wp-opacity', pack.opacityLabel, 0.05, 0.85, 0.01, '28%');
-    const blurCtrl = mkSlider('prism-wp-blur', pack.blurLabel, 0, 24, 1, '4 px');
-    const dimCtrl = mkSlider('prism-wp-dim', pack.dimLabel, 0, 0.85, 0.01, '45%');
-    const convOverlayCtrl = mkSlider('prism-wp-conv-overlay', pack.convOverlayLabel, 0, 1, 0.01, '52%');
-    const fitRow = mk('div', 'ag-prism-wp-row'), fitMeta = mk('div', 'ag-prism-wp-meta'), fitLbl = mk('span', 'ag-prism-wp-title', pack.fitLabel);
-    ap(fitMeta, fitLbl);
-    const fitGrp = mk('div', 'ag-cs-seg-group'); sa(fitGrp, 'role', 'group');
-    const fitCoverBtn = mkBtn(segBtnCls, pack.fitCover, 'prism-wp-fit-cover'), fitContainBtn = mkBtn(segBtnCls, pack.fitContain, 'prism-wp-fit-contain');
-    ap(fitRow, fitMeta, ap(fitGrp, fitCoverBtn, fitContainBtn));
-    const pauseRow = mk('div', 'ag-prism-wp-row'), pauseMeta = mk('div', 'ag-prism-wp-meta');
-    const pauseLbl = mk('span', 'ag-prism-wp-title', pack.pauseBlurLabel), pauseDesc = mk('span', 'ag-prism-wp-desc', pack.pauseBlurDesc);
-    ap(pauseMeta, pauseLbl, pauseDesc);
-    const pauseGrp = mk('div', 'ag-cs-seg-group'); sa(pauseGrp, 'role', 'group'); sa(pauseGrp, 'data-ui-kind', 'switch'); sa(pauseGrp, 'data-switch-on', '1');
-    const pauseThumb = mk('span', 'ag-cs-switch-thumb'); sa(pauseThumb, 'aria-hidden', 'true');
-    const pauseOnBtn = mkBtn(segBtnCls, pack.on, 'prism-wp-pause-blur-on'), pauseOffBtn = mkBtn(segBtnCls, pack.off, 'prism-wp-pause-blur-off');
-    ap(pauseRow, pauseMeta, ap(pauseGrp, pauseThumb, pauseOnBtn, pauseOffBtn));
-    const statusEl = mk('div', 'ag-prism-wp-status', pack.stIdle);
-    sa(statusEl, 'data-testid', 'prism-wp-status'); sa(statusEl, 'role', 'status'); sa(statusEl, 'data-tone', 'idle');
-    ap(card, headRow, pathRow, slidersGrid, fitRow, pauseRow, statusEl);
-    function setBtnPressed(btn, on) {
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (on) btn.setAttribute('data-pressed', '');
-      else btn.removeAttribute('data-pressed');
+    const opC = mkSl(`${T}opacity`, tx('opacityLabel'), 0.05, 0.95, 0.01, '36%'), blC = mkSl(`${T}blur`, tx('blurLabel'), 0, 24, 1, '0'), dmC = mkSl(`${T}dim`, tx('dimLabel'), 0, 0.85, 0.01, '45%'), coC = mkSl(`${T}conv-overlay`, tx('convOverlayLabel'), 0, 1, 0.01, '52%');
+    const fitLbl = mk('span', `${P}desc`, tx('fitLabel')), covB = btn(segCls, `${T}fit-cover`, tx('fitCover')), conB = btn(segCls, `${T}fit-contain`, tx('fitContain'));
+    const pzLbl = mk('span', `${P}desc`, tx('pauseBlurLabel')), pzSw = sw(`${T}pause-blur`, true);
+    const cmpBox = mk('div', `${P}compat`, null, { 'data-open': '0' }, [dv(`${P}path-row`, [pInp, appB]), slGrid, dv(`${P}row`, [fitLbl, seg(mk, [covB, conB])]), dv(`${P}row`, [pzLbl, pzSw.grp])]);
+    const card = markOwned(mk('div', `${P}card`, null, { 'data-testid': 'prism-wallpaper-card', 'data-ag-cs-lang': lang }, [
+      dv(`${P}row`, [dv(`${P}meta`, [tEl, dEl]), enSw.grp]),
+      dv(`${P}summary`, [dv(`${P}thumb-wrap`, [thSw, dv(`${P}thumb-info`, [thName, thSub])]), dv(`${P}actions`, [pickB, clrB])]),
+      dv(`${P}hud-cta`, [seg(mk, [moodB.auto, moodB.editorial, moodB.focus, moodB.immersive]), hudB]),
+      hintEl, stEl, foldB, cmpBox,
+    ]));
+
+    const setPr = (b, on) => { b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (on) b.setAttribute('data-pressed', ''); else b.removeAttribute('data-pressed'); };
+    const applyCfg = (cfg) => { const c = getC(); st = c?.applyConfig ? c.applyConfig(cfg) : { ...st, ...cfg, lastError: '' }; };
+    const errText = (code) => tx(ERRS[code] || 'errGeneric');
+    const setSt = (tone, key) => { custSt = key ? { tone, text: tx(key) } : null; };
+
+    function statusView() {
+      if (custSt) return custSt;
+      const on = st.bridgeOnline !== undefined ? st.bridgeOnline : Boolean(getB()?.isOnline?.());
+      if (!on) return { tone: 'warn', text: tx('stOffline') };
+      if (st.lastError || st.mediaError) return { tone: 'error', text: errText(st.lastError || st.mediaError) };
+      if (!st.enabled) return { tone: 'idle', text: tx('stIdle') };
+      if (st.renderMode === 'blob-fallback') return { tone: 'warn', text: tx('stBlobFallback') };
+      if (st.renderMode === 'builtin' || st.renderMode === 'fallback-builtin') return { tone: 'ok', text: tx('stActiveBuiltin') };
+      return st.mediaType === 'video' ? { tone: 'ok', text: tx('stActiveVid') } : st.mediaType === 'image' ? { tone: 'ok', text: tx('stActiveImg') } : { tone: 'idle', text: tx('stIdle') };
     }
-    function computeStatusView(st) {
-      if (customStatus) return customStatus;
-      const bridge = resolveBridge();
-      const online = st.bridgeOnline !== undefined ? st.bridgeOnline : Boolean(bridge?.isOnline?.());
-      if (!online) return { tone: 'warn', text: pack.stOffline };
-      if (st.lastError) return { tone: 'error', text: mapErrorCode(st.lastError, pack) };
-      if (st.mediaError) return { tone: 'error', text: mapErrorCode(st.mediaError, pack) };
-      if (!st.enabled) return { tone: 'idle', text: pack.stIdle };
-      if (st.renderMode === 'blob-fallback') return { tone: 'warn', text: pack.stBlobFallback };
-      if (st.mediaType === 'video') return { tone: 'ok', text: pack.stActiveVid };
-      if (st.mediaType === 'image') return { tone: 'ok', text: pack.stActiveImg };
-      return { tone: 'idle', text: pack.stIdle };
-    }
-    function renderUiFromState() {
+
+    function render() {
       guard(() => {
-        enableGrp.setAttribute('data-switch-on', lastState.enabled ? '1' : '0');
-        setBtnPressed(enableOnBtn, lastState.enabled);
-        setBtnPressed(enableOffBtn, !lastState.enabled);
-        
-        if (doc.activeElement !== pathInput && pathInput.value !== (lastState.mediaPath || '')) {
-          pathInput.value = lastState.mediaPath || '';
-        }
-        const op = Number.isFinite(Number(lastState.opacity)) ? Number(lastState.opacity) : 0.28;
-        const bl = Number.isFinite(Number(lastState.blurPx)) ? Number(lastState.blurPx) : 4;
-        const dm = Number.isFinite(Number(lastState.dimOverlay)) ? Number(lastState.dimOverlay) : 0.45;
-        const hasCo = lastState.convOverlay !== null && lastState.convOverlay !== undefined && lastState.convOverlay !== '' && Number.isFinite(Number(lastState.convOverlay));
-        const co = hasCo ? Number(lastState.convOverlay) : defaultConvOverlay();
-        opacityCtrl.inp.value = String(op); opacityCtrl.val.textContent = `${Math.round(op * 100)}%`;
-        blurCtrl.inp.value = String(bl); blurCtrl.val.textContent = `${Math.round(bl)} px`;
-        dimCtrl.inp.value = String(dm); dimCtrl.val.textContent = `${Math.round(dm * 100)}%`;
-        convOverlayCtrl.inp.value = String(co); convOverlayCtrl.val.textContent = `${Math.round(co * 100)}%`;
-        const isContain = lastState.fit === 'contain';
-        setBtnPressed(fitCoverBtn, !isContain); setBtnPressed(fitContainBtn, isContain);
-        const pBlur = lastState.pauseOnBlur !== false;
-        pauseGrp.setAttribute('data-switch-on', pBlur ? '1' : '0');
-        setBtnPressed(pauseOnBtn, pBlur); setBtnPressed(pauseOffBtn, !pBlur);
-        pickBtn.disabled = applyBtn.disabled = clearBtn.disabled = busy;
-        const sv = computeStatusView(lastState);
-        statusEl.setAttribute('data-tone', sv.tone); statusEl.textContent = sv.text;
+        enSw.grp.setAttribute('data-switch-on', st.enabled ? '1' : '0'); setPr(enSw.bOn, st.enabled); setPr(enSw.bOff, !st.enabled);
+        const sl = st.slots?.dark || st.activeSlot || {}, src = sl.source || {};
+        const worldKey = WORLD_KEY[src.builtinId] || 'worldCaustics';
+        const displayName = src.kind === 'builtin'
+          ? tx(worldKey)
+          : src.kind === 'steam' && src.steamId
+            ? `Steam #${src.steamId}`
+            : src.kind === 'local' && src.path
+              ? baseName(src.path)
+              : src.kind === 'none'
+                ? tx('noSource')
+                : src.path
+                  ? baseName(src.path)
+                  : st.mediaPath
+                    ? baseName(st.mediaPath)
+                    : tx('noSource');
+        thName.textContent = displayName;
+        thSub.textContent = 'Prism Dock (Alt+Shift+P)';
+        if (st.swatches?.[0]?.hex) thSw.style.backgroundImage = `linear-gradient(135deg,#12151f 0%,${st.swatches[0].hex} 100%)`;
+
+        const mood = ['auto', 'editorial', 'focus', 'immersive'].includes(sl.directorMood) ? sl.directorMood : 'auto';
+        for (const [k, b] of Object.entries(moodB)) setPr(b, mood === k);
+        const slotPath = src.kind === 'local' ? (src.path || '') : src.kind ? '' : (st.mediaPath || '');
+        if (doc.activeElement !== pInp && pInp.value !== slotPath) pInp.value = slotPath;
+
+        const num = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
+        const op = num(sl.exposure ?? st.opacity, 0.36), bl = num(sl.blurPx ?? st.blurPx, 0), dm = num(st.dimOverlay, 0.45);
+        const coDef = 0.52;
+        const co = st.convOverlay === null || st.convOverlay === undefined ? coDef : num(st.convOverlay, coDef);
+        opC.inp.value = String(op); opC.val.textContent = `${Math.round(op * 100)}%`;
+        blC.inp.value = String(bl); blC.val.textContent = `${Math.round(bl)}`;
+        dmC.inp.value = String(dm); dmC.val.textContent = `${Math.round(dm * 100)}%`;
+        coC.inp.value = String(co); coC.val.textContent = `${Math.round(co * 100)}%`;
+
+        const isCon = (sl.fit || st.fit) === 'contain'; setPr(covB, !isCon); setPr(conB, isCon);
+        const pBl = st.pauseOnBlur !== false; pzSw.grp.setAttribute('data-switch-on', pBl ? '1' : '0'); setPr(pzSw.bOn, pBl); setPr(pzSw.bOff, !pBl);
+        pickB.disabled = appB.disabled = clrB.disabled = busy;
+        const sv = statusView(); stEl.setAttribute('data-tone', sv.tone); stEl.textContent = sv.text;
       });
     }
-    function updateLang(nextLangRaw) {
-      const navObj = win && 'navigator' in win ? win.navigator : (G && 'navigator' in G ? G.navigator : (typeof navigator !== 'undefined' ? navigator : null));
-      const nextCode = normalizeLang(nextLangRaw) || normalizeLang(navObj?.language || '') || 'en';
-      if (nextCode === curLang) return;
-      curLang = nextCode; pack = WALLPAPER_I18N[curLang] || WALLPAPER_I18N.en; customStatus = null;
+
+    function updateLang(raw) {
+      const nav = (win && 'navigator' in win && win.navigator) || (G && 'navigator' in G && G.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
+      const next = normalizeLang(raw) || normalizeLang(nav?.language || '') || 'en';
+      if (next === lang) return;
+      lang = next; pack = WALLPAPER_I18N[lang] || WALLPAPER_I18N.en || FB; custSt = null;
       guard(() => {
-        card.setAttribute('data-ag-cs-lang', curLang);
-        titleEl.textContent = pack.title; descEl.textContent = pack.desc;
-        enableOnBtn.textContent = pauseOnBtn.textContent = pack.on; enableOffBtn.textContent = pauseOffBtn.textContent = pack.off;
-        pathInput.setAttribute('placeholder', pack.pathPh);
-        pickBtn.textContent = pack.pickBtn; applyBtn.textContent = pack.applyBtn; clearBtn.textContent = pack.clearBtn;
-        opacityCtrl.lbl.textContent = pack.opacityLabel; blurCtrl.lbl.textContent = pack.blurLabel; dimCtrl.lbl.textContent = pack.dimLabel; convOverlayCtrl.lbl.textContent = pack.convOverlayLabel;
-        fitLbl.textContent = pack.fitLabel; fitCoverBtn.textContent = pack.fitCover; fitContainBtn.textContent = pack.fitContain;
-        pauseLbl.textContent = pack.pauseBlurLabel; pauseDesc.textContent = pack.pauseBlurDesc;
+        card.setAttribute('data-ag-cs-lang', lang);
+        for (const [n, k] of [[tEl, 'title'], [dEl, 'desc'], [enSw.bOn, 'on'], [enSw.bOff, 'off'], [pickB, 'pickBtn'], [clrB, 'clearBtn'], [moodB.auto, 'moodAuto'], [moodB.editorial, 'moodEditorial'], [moodB.focus, 'moodFocus'], [moodB.immersive, 'moodImmersive'], [hudB, 'openHudBtn'], [hintEl, 'studioHint'], [appB, 'applyBtn'], [opC.lbl, 'opacityLabel'], [blC.lbl, 'blurLabel'], [dmC.lbl, 'dimLabel'], [coC.lbl, 'convOverlayLabel'], [fitLbl, 'fitLabel'], [covB, 'fitCover'], [conB, 'fitContain'], [pzLbl, 'pauseBlurLabel'], [pzSw.bOn, 'on'], [pzSw.bOff, 'off']]) n.textContent = tx(k);
+        foldB.textContent = `${tx('moreFold')} ${compatOpen ? '▴' : '▾'}`;
+        pInp.setAttribute('placeholder', tx('pathPh'));
       });
-      renderUiFromState();
+      render();
     }
-    function syncState(next) { if (next && typeof next === 'object') { lastState = { ...lastState, ...next }; renderUiFromState(); } }
-    async function saveConfigPatch(patch, opts = {}) {
-      const bridge = resolveBridge();
-      if (!bridge || !bridge.isOnline()) { customStatus = { tone: 'warn', text: pack.stOffline }; renderUiFromState(); return { ok: false, offline: true }; }
-      if (!opts.silentBusy) { busy = true; customStatus = { tone: 'idle', text: pack.stSaving }; renderUiFromState(); }
+
+    const syncState = (next) => { if (next && typeof next === 'object') { st = { ...st, ...next }; render(); } };
+    async function savePatch(patch, opts = {}) {
+      const b = getB();
+      if (!b?.isOnline()) { setSt('warn', 'stOffline'); render(); return { ok: false, offline: true }; }
+      if (!opts.silentBusy) { busy = true; setSt('idle', 'stSaving'); render(); }
       try {
-        const res = await bridge.saveConfig(patch);
-        if (res && res.ok && res.config) {
-          customStatus = null;
-          const client = resolveClient();
-          lastState = client && typeof client.applyConfig === 'function' ? client.applyConfig(res.config) : { ...lastState, ...res.config, lastError: '' };
-        } else {
-          customStatus = { tone: 'error', text: mapErrorCode(res && res.code, pack) };
-          if (res && res.config) lastState = { ...lastState, ...res.config };
-        }
+        const res = await b.saveConfig(patch);
+        if (res?.ok && res.config) { custSt = null; applyCfg(res.config); }
+        else { custSt = { tone: 'error', text: errText(res?.code) }; if (res?.config) st = { ...st, ...res.config }; }
         return res;
-      } finally { busy = false; renderUiFromState(); }
+      } finally { busy = false; render(); }
     }
-    enableOnBtn.addEventListener('click', () => {
-      const typed = String(pathInput.value || '').trim();
-      void saveConfigPatch(typed && typed !== lastState.mediaPath ? { enabled: true, mediaPath: typed } : { enabled: true });
-    });
-    enableOffBtn.addEventListener('click', () => void saveConfigPatch({ enabled: false }));
-    pickBtn.addEventListener('click', async () => {
+
+    const clampN = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+    const buildRecipePatch = (sk, nextSlot) => {
+      const src = nextSlot?.source && typeof nextSlot.source === 'object' ? nextSlot.source : {};
+      const mk =
+        (typeof st.curator?.mediaKey === 'string' && st.curator.mediaKey) ||
+        (src.kind === 'steam' && src.steamId ? `steam:${src.steamId}` : '') ||
+        (src.kind === 'local' ? (src.assetId ? `local:${src.assetId}` : src.path ? `path:${String(src.path).toLowerCase()}` : '') : '') ||
+        (st.mediaPath ? `path:${String(st.mediaPath).toLowerCase()}` : '') ||
+        `builtin:${src.builtinId || 'obsidian-caustics'}`;
+      if (!mk || mk.length > 512 || mk === '__proto__' || mk === 'constructor' || mk === 'prototype') return null;
+      const adv = nextSlot?.advanced || {};
+      const fm = adv.focalMode === 'left' || adv.focalMode === 'center' || adv.focalMode === 'right' ? adv.focalMode : 'auto';
+      const dm = ['auto', 'editorial', 'focus', 'immersive'].includes(nextSlot?.directorMood) ? nextSlot.directorMood : 'auto';
+      return {
+        [mk]: {
+          stage: nextSlot?.stage === 'island' || nextSlot?.stage === 'aperture' ? nextSlot.stage : 'melt',
+          directorMood: dm,
+          depthSandwich: adv.depthSandwich === 'off' || adv.depthSandwich === false ? 'off' : 'auto',
+          exposure: Number(clampN(Number(nextSlot?.exposure ?? st.opacity ?? 0.36), 0.05, 0.95).toFixed(2)),
+          blurPx: Math.round(clampN(Number(nextSlot?.blurPx ?? st.blurPx ?? 0), 0, 24)),
+          focalMode: fm,
+          selectedSwatchIndex: Math.round(clampN(Number(adv.selectedSwatchIndex ?? 0), 0, 3)),
+          customized: true,
+          updatedAt: Date.now(),
+        },
+      };
+    };
+
+    const on = (n, ev, fn) => n.addEventListener(ev, fn);
+    on(foldB, 'click', () => { compatOpen = !compatOpen; cmpBox.setAttribute('data-open', compatOpen ? '1' : '0'); foldB.textContent = `${tx('moreFold')} ${compatOpen ? '▴' : '▾'}`; });
+    on(enSw.bOn, 'click', () => { const tp = String(pInp.value || '').trim(); void savePatch(tp && tp !== st.mediaPath ? { enabled: true, mediaPath: tp } : { enabled: true }); });
+    on(enSw.bOff, 'click', () => void savePatch({ enabled: false }));
+    for (const [k, b] of Object.entries(moodB)) {
+      on(b, 'click', () => {
+        const sk = 'dark', cs = st.slots?.dark || st.activeSlot || {}, ns = { ...cs, directorMood: k };
+        const rec = buildRecipePatch(sk, ns);
+        getC()?.previewVisualVars?.({ directorMood: k });
+        void savePatch({ enabled: true, slot: sk, slots: { [sk]: ns }, ...(rec ? { mediaRecipes: rec } : {}) }, { silentBusy: true });
+      });
+    }
+    on(hudB, 'click', async () => { const r = await getC()?.openHud?.(true); if (!r?.ok) await getB()?.dispatchUi?.({ command: 'open-hud' }); });
+    const runB = async (stKey, fn) => {
       if (busy) return;
-      const bridge = resolveBridge();
-      if (!bridge || !bridge.isOnline()) { customStatus = { tone: 'warn', text: pack.stOffline }; renderUiFromState(); return; }
-      busy = true; customStatus = { tone: 'idle', text: pack.stPicking }; renderUiFromState();
-      try {
-        const res = await bridge.pickMedia({ autoEnable: true });
-        if (res && res.canceled) customStatus = { tone: 'idle', text: pack.stCanceled };
-        else if (res && res.manualRequired) { customStatus = { tone: 'warn', text: pack.stManualLinux }; try { pathInput.focus?.(); } catch {} }
-        else if (res && res.ok && res.config) {
-          customStatus = null; pathInput.value = res.config.mediaPath || '';
-          const client = resolveClient();
-          lastState = client && typeof client.applyConfig === 'function' ? client.applyConfig(res.config) : { ...lastState, ...res.config, lastError: '' };
-        } else customStatus = { tone: 'error', text: mapErrorCode(res && res.code, pack) };
-      } finally { busy = false; renderUiFromState(); }
-    });
-    applyBtn.addEventListener('click', () => { const typed = String(pathInput.value || '').trim(); void saveConfigPatch(typed ? { mediaPath: typed, enabled: true } : { mediaPath: '', enabled: false }); });
-    pathInput.addEventListener('keydown', (ev) => { if (ev && ev.key === 'Enter') { ev.preventDefault?.(); applyBtn.click?.(); } });
-    clearBtn.addEventListener('click', async () => {
-      if (busy) return;
-      const bridge = resolveBridge();
-      if (!bridge || !bridge.isOnline()) { customStatus = { tone: 'warn', text: pack.stOffline }; renderUiFromState(); return; }
-      busy = true; renderUiFromState();
-      try {
-        const res = await bridge.clearMedia();
-        if (res && res.ok && res.config) {
-          pathInput.value = ''; customStatus = { tone: 'idle', text: pack.stCleared };
-          const client = resolveClient();
-          lastState = client && typeof client.applyConfig === 'function' ? client.applyConfig(res.config) : { ...lastState, ...res.config, lastError: '' };
-        } else customStatus = { tone: 'error', text: mapErrorCode(res && res.code, pack) };
-      } finally { busy = false; renderUiFromState(); }
-    });
-    const bindSlider = (ctrl, key, fmt) => {
-      ctrl.inp.addEventListener('input', () => {
+      const b = getB(); if (!b?.isOnline()) { setSt('warn', 'stOffline'); render(); return; }
+      busy = true; if (stKey) setSt('idle', stKey); render();
+      try { await fn(b); } finally { busy = false; render(); }
+    };
+    on(pickB, 'click', () => void runB('stPicking', async (b) => {
+      const res = await b.pickMedia({ autoEnable: true, slot: 'dark' });
+      if (res?.canceled) setSt('idle', 'stCanceled');
+      else if (res?.manualRequired) { compatOpen = true; cmpBox.setAttribute('data-open', '1'); foldB.textContent = `${tx('moreFold')} ▴`; setSt('warn', 'stManualLinux'); try { pInp.focus?.(); } catch {} }
+      else if (res?.ok && res.config) { custSt = null; pInp.value = res.config.mediaPath || ''; applyCfg(res.config); }
+      else custSt = { tone: 'error', text: errText(res?.code) };
+    }));
+    on(appB, 'click', () => { const tp = String(pInp.value || '').trim(); void savePatch(tp ? { mediaPath: tp, enabled: true } : { mediaPath: '', enabled: false }); });
+    on(pInp, 'keydown', (ev) => { if (ev?.key === 'Enter') { ev.preventDefault?.(); appB.click?.(); } });
+    on(clrB, 'click', () => void runB('', async (b) => {
+      const res = await b.clearMedia();
+      if (res?.ok && res.config) { pInp.value = ''; setSt('idle', 'stCleared'); applyCfg(res.config); }
+      else custSt = { tone: 'error', text: errText(res?.code) };
+    }));
+
+    const bindSl = (ctrl, key, fmt) => {
+      on(ctrl.inp, 'input', () => { const v = Number(ctrl.inp.value); if (Number.isFinite(v)) { st[key] = v; ctrl.val.textContent = fmt(v); getC()?.previewVisualVars?.({ [key]: v }); } });
+      on(ctrl.inp, 'change', () => {
         const v = Number(ctrl.inp.value);
         if (!Number.isFinite(v)) return;
-        lastState[key] = v; ctrl.val.textContent = fmt(v);
-        resolveClient()?.previewVisualVars?.({ [key]: v });
-      });
-      ctrl.inp.addEventListener('change', () => {
-        const v = Number(ctrl.inp.value);
-        if (Number.isFinite(v)) void saveConfigPatch({ [key]: v }, { silentBusy: true });
+        const sk = 'dark', cs = st.slots?.dark || st.activeSlot || {};
+        const ns = { ...cs, ...(key === 'opacity' ? { exposure: v } : key === 'blurPx' ? { blurPx: v } : {}) };
+        const rec = buildRecipePatch(sk, ns);
+        void savePatch({ slot: sk, [key]: v, ...(rec ? { mediaRecipes: rec } : {}) }, { silentBusy: true });
       });
     };
-    bindSlider(opacityCtrl, 'opacity', (v) => `${Math.round(v * 100)}%`);
-    bindSlider(blurCtrl, 'blurPx', (v) => `${Math.round(v)} px`);
-    bindSlider(dimCtrl, 'dimOverlay', (v) => `${Math.round(v * 100)}%`);
-    bindSlider(convOverlayCtrl, 'convOverlay', (v) => `${Math.round(v * 100)}%`);
-    fitCoverBtn.addEventListener('click', () => { resolveClient()?.previewVisualVars?.({ fit: 'cover' }); void saveConfigPatch({ fit: 'cover' }, { silentBusy: true }); });
-    fitContainBtn.addEventListener('click', () => { resolveClient()?.previewVisualVars?.({ fit: 'contain' }); void saveConfigPatch({ fit: 'contain' }, { silentBusy: true }); });
-    pauseOnBtn.addEventListener('click', () => void saveConfigPatch({ pauseOnBlur: true }, { silentBusy: true }));
-    pauseOffBtn.addEventListener('click', () => void saveConfigPatch({ pauseOnBlur: false }, { silentBusy: true }));
-    let unsub = null;
-    const client = resolveClient();
-    if (client) {
-      if (typeof client.getState === 'function') lastState = { ...lastState, ...client.getState() };
-      if (typeof client.subscribe === 'function') {
-        unsub = client.subscribe((st) => {
-          if (card.isConnected === false) { try { unsub?.(); } catch {} unsub = null; return; }
-          syncState(st);
-        });
-      }
+    bindSl(opC, 'opacity', (v) => `${Math.round(v * 100)}%`);
+    bindSl(blC, 'blurPx', (v) => `${Math.round(v)}`);
+    bindSl(dmC, 'dimOverlay', (v) => `${Math.round(v * 100)}%`);
+    bindSl(coC, 'convOverlay', (v) => `${Math.round(v * 100)}%`);
+    for (const [b, f] of [[covB, 'cover'], [conB, 'contain']]) on(b, 'click', () => { getC()?.previewVisualVars?.({ fit: f }); void savePatch({ slot: 'dark', fit: f }, { silentBusy: true }); });
+    for (const [b, v] of [[pzSw.bOn, true], [pzSw.bOff, false]]) on(b, 'click', () => void savePatch({ pauseOnBlur: v }, { silentBusy: true }));
+
+    let unsub = null; const c = getC();
+    if (c) {
+      if (c.getState) st = { ...st, ...c.getState() };
+      if (c.subscribe) unsub = c.subscribe((nx) => { if (card.isConnected === false) { try { unsub?.(); } catch {} unsub = null; return; } syncState(nx); });
     }
     guard(() => { while (slotEl.firstChild) slotEl.removeChild(slotEl.firstChild); slotEl.hidden = false; slotEl.removeAttribute?.('hidden'); slotEl.appendChild(card); });
-    renderUiFromState();
-    const bridge = resolveBridge();
-    if (bridge && bridge.isOnline() && !lastState.mediaPath && !lastState.enabled) {
-      void bridge.getConfig().then((res) => {
-        if (res && res.ok && res.config) {
-          const liveClient = resolveClient();
-          syncState(liveClient && typeof liveClient.applyConfig === 'function' ? liveClient.applyConfig(res.config) : { ...res.config, bridgeOnline: true });
-        }
-      });
-    }
-    const handle = {
-      root: card, updateLang, syncState,
-      destroy() { try { unsub?.(); } catch {} unsub = null; try { card.remove?.(); } catch {} if (slotEl.__agPrismWpUiHandle === handle) slotEl.__agPrismWpUiHandle = null; },
-    };
+    render();
+
+    const b = getB();
+    if (b?.isOnline() && !st.mediaPath && !st.enabled) void b.getConfig().then((r) => { if (r?.ok && r.config) { const lc = getC(); syncState(lc?.applyConfig ? lc.applyConfig(r.config) : { ...r.config, bridgeOnline: true }); } });
+
+    const handle = { root: card, updateLang, syncState, destroy() { try { unsub?.(); } catch {} unsub = null; try { card.remove?.(); } catch {} if (slotEl.__agPrismWpUiHandle === handle) slotEl.__agPrismWpUiHandle = null; } };
     slotEl.__agPrismWpUiHandle = handle;
     return handle;
   }
-  const exported = { WALLPAPER_I18N, mountWallpaperUi };
+
+  const exported = { UI_STYLE_ID, SETTINGS_UI_CSS, WALLPAPER_I18N, mountWallpaperUi };
   G.__prismMountWallpaperUi = mountWallpaperUi; G.__agPrismWallpaperSettingsUi = exported;
   if (typeof window !== 'undefined') { window.__prismMountWallpaperUi = mountWallpaperUi; window.__agPrismWallpaperSettingsUi = exported; }
   if (typeof module === 'object' && module.exports) module.exports = exported;

@@ -1,47 +1,77 @@
-
+// Periodic Picker Bento UI & Theme Engine
 (function (root, factory) {
- var api = factory();
- if (typeof module === 'object' && module && typeof module.exports === 'object') {
-   module.exports = api;
- }
- if (root && typeof root === 'object') {
-   root.__agPeriodicBentoUi = api;
- }
- if (typeof globalThis === 'object' && globalThis) {
-   globalThis.__agPeriodicBentoUi = api;
- }
- if (typeof window === 'object' && window) {
-   window.__agPeriodicBentoUi = api;
- }
+  var api = factory(root);
+  if (typeof module === 'object' && module && typeof module.exports === 'object') {
+    module.exports = api;
+  }
+  if (root && typeof root === 'object') {
+    root.__agPeriodicBentoUi = api;
+  }
+  if (typeof globalThis === 'object' && globalThis) {
+    globalThis.__agPeriodicBentoUi = api;
+  }
+  if (typeof window === 'object' && window) {
+    window.__agPeriodicBentoUi = api;
+  }
 })(
- typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this,
- function () {
-   'use strict';
-   var STYLE_ID = 'ag-prism-periodic-picker-css';
-   var ROOT_ID = 'ag-prism-periodic-picker-root';
-   var ROOT_MARKER_ATTR = 'data-ag-prism-periodic-picker';
-   var SVG_NS = 'http://www.w3.org/2000/svg';
-   var BENCHMARK_SOURCE_CITATION =
-     'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
-   var BENCHMARK_SOURCE_CITATION_SHORT = 'AA v5 · TermBench · SWE-bench (2026Q4)';
-   var RADAR_AXES = [
-     { key: 'aa', zh: 'AA v5', en: 'AA v5', vertexZh: '推理', vertexEn: 'AA' },
-     { key: 'term', zh: 'TermBench', en: 'TermBench', vertexZh: '终端', vertexEn: 'Term' },
-     { key: 'sci', zh: 'HLE-D', en: 'HLE-D', vertexZh: '科学', vertexEn: 'Sci' },
-     { key: 'swe', zh: 'SWE-Pro', en: 'SWE-Pro', vertexZh: '工程', vertexEn: 'SWE' },
-     { key: 'tps', zh: '吞吐极速', en: 'Velocity', vertexZh: '极速', vertexEn: 'Speed' },
-   ];
-   var BENTO_I18N = {
- 'zh-CN': { detailsOpen: '展开面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遥测未开启', teleOffTitle: '实时遥测未开启', teleDisabledTitle: '实时遥测已关闭', teleOffSub: '仅展示真实上下文指标 · 已禁用模拟数据', badgeDisabled: '已关闭', badgeOffline: '未开启', badgeTight: '紧凑 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '缓存 ', free: '余量 ', specBtn: '规格', flipToSpec: '切换回 MOD-01 评测规格面板', flipToTele: '切换至 MOD-02 512K 实时遥测面板', metaKicker: '原生模型元信息', metaModel: '名称', metaEffort: '推理档位', metaDefault: '默认', metaId: '原生标识', metaNote: '未收录于 2026Q4 基准库 · 仅展示真实宿主元数据', ttHead: '2026Q4 评测口径与思考档位说明', infoAria: '评测指标与思考档位说明', ttLines: ['AA v5：Artificial Analysis 综合智力指数（满分 100）', 'TermBench：命令行与终端自主排障通过率（%）', 'HLE-D / GPQA-D：前沿科学与多步难题推理（%）', 'SWE-Pro / AutoBench：真实软件工程修复率（%）', '思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理'], locked: '锁定态', hoverTag: '预览', activeTag: '当前', orchTopo: '双核路由拓扑 · DUAL-CORE', planner: '规划核', runner: '执行核', inFlowDock: '内嵌底坞', stage3d: '全屏展台', dockReturn: '收起回输入框正下方内嵌底坞 (F)', stageExpand: '展开全屏 3D 展台并解锁自由旋转 (F)', unmute: '开启机械音效', mute: '静音', closeDock: '收起底坞 (Esc / Enter)', auxPrev: '上一页副盘模型', auxNext: '下一页副盘模型', pagePre: '第 ', pageSuf: ' 页', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐极速'], radarVerts: ['推理', '终端', '科学', '工程', '极速'], },
- 'zh-TW': { detailsOpen: '展開面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遙測未開啟', teleOffTitle: '即時遙測未開啟', teleDisabledTitle: '即時遙測已關閉', teleOffSub: '僅顯示真實上下文指標 · 已停用模擬資料', badgeDisabled: '已關閉', badgeOffline: '未開啟', badgeTight: '緊湊 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '快取 ', free: '餘量 ', specBtn: '規格', flipToSpec: '切換回 MOD-01 評測規格面板', flipToTele: '切換至 MOD-02 512K 即時遙測面板', metaKicker: '原生模型中繼資料', metaModel: '名稱', metaEffort: '推理檔位', metaDefault: '預設', metaId: '原生識別', metaNote: '未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料', ttHead: '2026Q4 評測口徑與思考檔位說明', infoAria: '評測指標與思考檔位說明', ttLines: ['AA v5：Artificial Analysis 綜合智力指數（滿分 100）', 'TermBench：命令列與終端自主排障通過率（%）', 'HLE-D / GPQA-D：前沿科學與多步難題推理（%）', 'SWE-Pro / AutoBench：真實軟體工程修復率（%）', '思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理'], locked: '鎖定態', hoverTag: '預覽', activeTag: '目前', orchTopo: '雙核路由拓樸 · DUAL-CORE', planner: '規劃核', runner: '執行核', inFlowDock: '內嵌底塢', stage3d: '全螢幕展台', dockReturn: '收合回輸入框下方內嵌底塢 (F)', stageExpand: '展開全螢幕 3D 展台並解鎖自由旋轉 (F)', unmute: '開啟機械音效', mute: '靜音', closeDock: '收合底塢 (Esc / Enter)', auxPrev: '上一頁副盤模型', auxNext: '下一頁副盤模型', pagePre: '第 ', pageSuf: ' 頁', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐極速'], radarVerts: ['推理', '終端', '科學', '工程', '極速'], },
- en: { detailsOpen: 'Details ▾', detailsClose: 'Hide Panel ▴', teleOff: 'Telemetry Off', teleOffTitle: 'Telemetry Offline', teleDisabledTitle: 'Telemetry Disabled', teleOffSub: 'Live metrics only · Synthetic fallback disabled', badgeDisabled: 'DISABLED', badgeOffline: 'OFFLINE', badgeTight: 'TIGHT', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Free ', specBtn: 'Spec', flipToSpec: 'Switch to MOD-01 Spec & Benchmarks', flipToTele: 'Switch to MOD-02 512K Telemetry', metaKicker: 'NATIVE MODEL METADATA', metaModel: 'MODEL', metaEffort: 'EFFORT', metaDefault: 'Default', metaId: 'TAG / ID', metaNote: 'Not listed in 2026Q4 benchmarks · Showing live host metadata', ttHead: '2026Q4 Benchmarks & Thinking Tiers', infoAria: 'Benchmark metrics and thinking tiers explanation', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonomous terminal & CLI task accuracy (%)', 'HLE-D / GPQA-D: Frontier science & deep reasoning (%)', 'SWE-Pro / AutoBench: Real-world software engineering (%)', 'Effort: Low Fast · Med Balanced · High Deep · XHigh Max'], locked: 'Locked', hoverTag: 'Hover', activeTag: 'Active', orchTopo: 'Dual-Core Routing Topology', planner: 'PLANNER', runner: 'RUNNER', inFlowDock: 'In-Flow Dock', stage3d: '3D Stage', dockReturn: 'Return to In-Flow Desk Dock below Input Box (F)', stageExpand: 'Expand Fullscreen 3D Stage & Free Orbit (F)', unmute: 'Unmute Audio', mute: 'Mute Audio', closeDock: 'Collapse Dock (Esc / Enter)', auxPrev: 'Previous aux pad page', auxNext: 'Next aux pad page', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocity'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Speed'], },
-  ja: { detailsOpen: '詳細 ▾', detailsClose: 'パネルを閉じる ▴', teleOff: '計測オフ', teleOffTitle: 'テレメトリ未接続', teleDisabledTitle: 'テレメトリ無効', teleOffSub: '実測コンテキスト指標のみ表示 · 擬似データ無効', badgeDisabled: '無効', badgeOffline: 'オフライン', badgeTight: '逼迫 TIGHT', badgeOptimal: '余裕 OPTIMAL', kv: 'KV ', free: '残 ', specBtn: '仕様', flipToSpec: 'MOD-01 ベンチマーク仕様へ戻る', flipToTele: 'MOD-02 512K リアルタイム計測へ切替', metaKicker: 'ネイティブモデルメタ情報', metaModel: 'モデル', metaEffort: '推論レベル', metaDefault: '既定', metaId: '識別子', metaNote: '2026Q4 ベンチ対象外 · ホスト実メタデータを表示中', ttHead: '2026Q4 評価指標と推論レベル説明', infoAria: '評価指標と推論レベルの説明', ttLines: ['AA v5：Artificial Analysis 総合知能指数 (100点満点)', 'TermBench：端末・CLI 自律修復成功率 (%)', 'HLE-D / GPQA-D：先端科学・多段推論正答率 (%)', 'SWE-Pro / AutoBench：実ソフトウェア修正率 (%)', '推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限'], locked: 'ロック中', hoverTag: 'プレビュー', activeTag: '現在', orchTopo: 'デュアルコア経路トポロジ', planner: '計画コア', runner: '実行コア', inFlowDock: 'インラインドック', stage3d: '3Dステージ', dockReturn: '入力欄下のインラインドックへ戻す (F)', stageExpand: '全画面 3D ステージを展開して自由回転 (F)', unmute: 'メカニカル音を有効化', mute: 'ミュート', closeDock: 'ドックを閉じる (Esc / Enter)', auxPrev: '前のサブキーページ', auxNext: '次のサブキーページ', pagePre: '', pageSuf: ' ページ', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '生成速度'], radarVerts: ['AA', 'Term', '科学', 'SWE', '速度'], },
-  ko: { detailsOpen: '상세 ▾', detailsClose: '패널 접기 ▴', teleOff: '텔레메트리 꺼짐', teleOffTitle: '텔레메트리 오프라인', teleDisabledTitle: '텔레메트리 비활성', teleOffSub: '실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화', badgeDisabled: '꺼짐', badgeOffline: '오프라인', badgeTight: '부족 TIGHT', badgeOptimal: '여유 OPTIMAL', kv: '캐시 ', free: '여유 ', specBtn: '사양', flipToSpec: 'MOD-01 벤치마크 사양으로 전환', flipToTele: 'MOD-02 512K 실시간 텔레메트리로 전환', metaKicker: '기본 모델 메타데이터', metaModel: '모델', metaEffort: '추론 수준', metaDefault: '기본값', metaId: '태그 / ID', metaNote: '2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중', ttHead: '2026Q4 벤치마크 및 사고 수준 안내', infoAria: '벤치마크 지표 및 사고 수준 안내', ttLines: ['AA v5: Artificial Analysis 종합 지능 지수 (0-100)', 'TermBench: 터미널·CLI 자율 작업 정확도 (%)', 'HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)', 'SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)', '수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대'], locked: '잠김', hoverTag: '미리보기', activeTag: '활성', orchTopo: '듀얼 코어 라우팅 토폴로지', planner: '플래너', runner: '러너', inFlowDock: '인라인 독', stage3d: '3D 스테이지', dockReturn: '입력창 아래 인라인 독으로 복귀 (F)', stageExpand: '전체 화면 3D 스테이지 및 자유 회전 (F)', unmute: '키캡 사운드 켜기', mute: '음소거', closeDock: '독 닫기 (Esc / Enter)', auxPrev: '이전 보조 키 페이지', auxNext: '다음 보조 키 페이지', pagePre: '', pageSuf: '페이지', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '처리 속도'], radarVerts: ['AA', 'Term', '과학', 'SWE', '속도'], },
-  ru: { detailsOpen: 'Детали ▾', detailsClose: 'Скрыть ▴', teleOff: 'Телеметрия выкл.', teleOffTitle: 'Телеметрия офлайн', teleDisabledTitle: 'Телеметрия отключена', teleOffSub: 'Только реальные метрики · Синтетика отключена', badgeDisabled: 'ВЫКЛ.', badgeOffline: 'ОФЛАЙН', badgeTight: 'МАЛО', badgeOptimal: 'НОРМА', kv: 'KV ', free: 'Своб. ', specBtn: 'Спец.', flipToSpec: 'К спецификациям MOD-01', flipToTele: 'К телеметрии MOD-02 512K', metaKicker: 'МЕТАДАННЫЕ МОДЕЛИ', metaModel: 'МОДЕЛЬ', metaEffort: 'УСИЛИЕ', metaDefault: 'По умолч.', metaId: 'ТЕГ / ID', metaNote: 'Нет в бенчмарках 2026Q4 · Метаданные хоста', ttHead: 'Бенчмарки 2026Q4 и уровни усилий', infoAria: 'Описание метрик и уровней рассуждений', ttLines: ['AA v5: индекс интеллекта Artificial Analysis (0-100)', 'TermBench: автономные задачи в терминале и CLI (%)', 'HLE-D / GPQA-D: передовая наука и глубокий вывод (%)', 'SWE-Pro / AutoBench: реальная разработка ПО (%)', 'Усилие: Low Быстро · Med Баланс · High Глубоко · XHigh Макс.'], locked: 'Блок.', hoverTag: 'Превью', activeTag: 'Активна', orchTopo: 'Топология двух ядер', planner: 'ПЛАНИР.', runner: 'ИСПОЛН.', inFlowDock: 'Встроенный док', stage3d: '3D-сцена', dockReturn: 'Вернуться в док под полем ввода (F)', stageExpand: 'Развернуть 3D-сцену со свободным обзором (F)', unmute: 'Включить звук', mute: 'Без звука', closeDock: 'Свернуть док (Esc / Enter)', auxPrev: 'Предыдущая страница', auxNext: 'Следующая страница', pagePre: 'Стр. ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Скорость'], radarVerts: ['AA', 'Term', 'Наука', 'SWE', 'Скор.'], },
-  fr: { detailsOpen: 'Détails ▾', detailsClose: 'Masquer ▴', teleOff: 'Télémétrie coupée', teleOffTitle: 'Télémétrie hors ligne', teleDisabledTitle: 'Télémétrie désactivée', teleOffSub: 'Métriques réelles uniquement · Secours synthétique coupé', badgeDisabled: 'COUPÉE', badgeOffline: 'HORS LIGNE', badgeTight: 'SERRÉ', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Libre ', specBtn: 'Spéc.', flipToSpec: 'Revenir au panneau MOD-01', flipToTele: 'Passer à la télémétrie MOD-02 512K', metaKicker: 'MÉTADONNÉES NATIVES', metaModel: 'MODÈLE', metaEffort: 'EFFORT', metaDefault: 'Défaut', metaId: 'TAG / ID', metaNote: 'Absent des benchmarks 2026Q4 · Métadonnées hôte réelles', ttHead: 'Benchmarks 2026Q4 et niveaux de réflexion', infoAria: 'Explication des benchmarks et niveaux de réflexion', ttLines: ['AA v5 : Indice d’intelligence Artificial Analysis (0-100)', 'TermBench : Précision autonome terminal & CLI (%)', 'HLE-D / GPQA-D : Science avancée & raisonnement (%)', 'SWE-Pro / AutoBench : Génie logiciel réel (%)', 'Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max'], locked: 'Verrouillé', hoverTag: 'Aperçu', activeTag: 'Actif', orchTopo: 'Topologie double cœur', planner: 'PLANIF.', runner: 'EXÉC.', inFlowDock: 'Dock intégré', stage3d: 'Scène 3D', dockReturn: 'Revenir au dock sous la zone de saisie (F)', stageExpand: 'Agrandir la scène 3D en plein écran (F)', unmute: 'Activer le son', mute: 'Couper le son', closeDock: 'Fermer le dock (Esc / Enter)', auxPrev: 'Page précédente', auxNext: 'Page suivante', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Vélocité'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Vit.'], },
-  de: { detailsOpen: 'Details ▾', detailsClose: 'Ausblenden ▴', teleOff: 'Telemetrie aus', teleOffTitle: 'Telemetrie offline', teleDisabledTitle: 'Telemetrie deaktiviert', teleOffSub: 'Nur Live-Kontextmetriken · Synthetik deaktiviert', badgeDisabled: 'AUS', badgeOffline: 'OFFLINE', badgeTight: 'KNAPP', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Frei ', specBtn: 'Daten', flipToSpec: 'Zurück zu MOD-01 Spezifikationen', flipToTele: 'Zu MOD-02 512K-Telemetrie wechseln', metaKicker: 'NATIVE MODELL-METADATEN', metaModel: 'MODELL', metaEffort: 'AUFWAND', metaDefault: 'Standard', metaId: 'TAG / ID', metaNote: 'Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten', ttHead: '2026Q4-Benchmarks & Denkstufen', infoAria: 'Erklärung zu Benchmarks und Denkstufen', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonome Terminal- & CLI-Aufgaben (%)', 'HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)', 'SWE-Pro / AutoBench: Reale Softwareentwicklung (%)', 'Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max'], locked: 'Gesperrt', hoverTag: 'Vorschau', activeTag: 'Aktiv', orchTopo: 'Dual-Core-Routingtopologie', planner: 'PLANER', runner: 'RUNNER', inFlowDock: 'Inline-Dock', stage3d: '3D-Bühne', dockReturn: 'Zurück zum Inline-Dock unter dem Eingabefeld (F)', stageExpand: 'Vollbild-3D-Bühne & freies Drehen (F)', unmute: 'Ton einschalten', mute: 'Stummschalten', closeDock: 'Dock schließen (Esc / Enter)', auxPrev: 'Vorherige Aux-Seite', auxNext: 'Nächste Aux-Seite', pagePre: 'Seite ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Tempo'], radarVerts: ['AA', 'Term', 'Wiss.', 'SWE', 'Tempo'], },
-  tr: { detailsOpen: 'Ayrıntılar ▾', detailsClose: 'Paneli Gizle ▴', teleOff: 'Telemetri Kapalı', teleOffTitle: 'Telemetri Çevrimdışı', teleDisabledTitle: 'Telemetri Devre Dışı', teleOffSub: 'Yalnızca canlı bağlam metrikleri · Sentetik veri kapalı', badgeDisabled: 'KAPALI', badgeOffline: 'ÇEVRİMDIŞI', badgeTight: 'DAR', badgeOptimal: 'OPTİMAL', kv: 'KV ', free: 'Boş ', specBtn: 'Özellik', flipToSpec: 'MOD-01 Özellik ve Kıyaslama paneline geç', flipToTele: 'MOD-02 512K Telemetri paneline geç', metaKicker: 'YEREL MODEL ÜSTVERİSİ', metaModel: 'MODEL', metaEffort: 'DÜZEY', metaDefault: 'Varsayılan', metaId: 'ETİKET / ID', metaNote: '2026Q4 kıyaslamasında yok · Yalnızca gerçek ana makine üstverisi', ttHead: '2026Q4 Kıyaslama Ölçütleri ve Düşünme Düzeyleri', infoAria: 'Kıyaslama metrikleri ve düşünme düzeyleri açıklaması', ttLines: ['AA v5: Artificial Analysis Zeka Endeksi (0-100)', 'TermBench: Otonom terminal ve CLI sorun giderme (%)', 'HLE-D / GPQA-D: İleri bilim ve çok adımlı akıl yürütme (%)', 'SWE-Pro / AutoBench: Gerçek yazılım mühendisliği çözümü (%)', 'Düzey: Low Hızlı · Med Dengeli · High Derin · XHigh Maks'], locked: 'Kilitli', hoverTag: 'Önizleme', activeTag: 'Aktif', orchTopo: 'ÇİFT ÇEKİRDEK YÖNLENDİRME TOPOLOJİSİ', planner: 'PLANLAYICI', runner: 'YÜRÜTÜCÜ', inFlowDock: 'Satır İçi Yuva', stage3d: '3D Sahne', dockReturn: 'Giriş kutusunun altındaki yuvaya dön (F)', stageExpand: 'Tam ekran 3D sahneyi aç ve serbest döndür (F)', unmute: 'Mekanik sesi aç', mute: 'Sesi kapat', closeDock: 'Yuvayı kapat (Esc / Enter)', auxPrev: 'Önceki yardımcı sayfa', auxNext: 'Sonraki yardımcı sayfa', pagePre: 'Sayfa ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Hız'], radarVerts: ['AA', 'Term', 'Bilim', 'SWE', 'Hız'], },
-    };
+  typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this,
+  function (root) {
+    'use strict';
+
+    function resolveCatalogApi() {
+      if (root && root.__agPeriodicModelCatalog && typeof root.__agPeriodicModelCatalog === 'object') {
+        return root.__agPeriodicModelCatalog;
+      }
+      if (typeof globalThis === 'object' && globalThis && globalThis.__agPeriodicModelCatalog) {
+        return globalThis.__agPeriodicModelCatalog;
+      }
+      if (typeof window === 'object' && window && window.__agPeriodicModelCatalog) {
+        return window.__agPeriodicModelCatalog;
+      }
+      if (typeof require === 'function') {
+        try {
+          var mod = require('./model-catalog.js');
+          if (mod && typeof mod === 'object') return mod;
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    var CAT = resolveCatalogApi() || {};
+
+    var STYLE_ID = 'ag-prism-periodic-picker-css';
+    var ROOT_ID = 'ag-prism-periodic-picker-root';
+    var ROOT_MARKER_ATTR = 'data-ag-prism-periodic-picker';
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+
+    var BENCHMARK_SOURCE_CITATION =
+      CAT.BENCHMARK_SOURCE_CITATION || 'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
+    var BENCHMARK_SOURCE_CITATION_SHORT =
+      CAT.BENCHMARK_SOURCE_CITATION_SHORT || 'AA v5 · TermBench · SWE-bench (2026Q4)';
+    var RADAR_AXES = CAT.RADAR_AXES || [];
+
+    var BENTO_I18N = (function (ks, ak) {
+      var out = {}, rows = [
+        "zh-CN:展开面板 ▾|收起面板 ▴|遥测未开启|实时遥测未开启|实时遥测已关闭|仅展示真实上下文指标 · 已禁用模拟数据|已关闭|未开启|紧凑 TIGHT|充裕 OPTIMAL|缓存 |余量 |规格|切换回 MOD-01 评测规格面板|切换至 MOD-02 512K 实时遥测面板|原生模型元信息|名称|推理档位|默认|原生标识|未收录于 2026Q4 基准库 · 仅展示真实宿主元数据|2026Q4 评测口径与思考档位说明|评测指标与思考档位说明|AA v5：Artificial Analysis 综合智力指数（满分 100）~TermBench：命令行与终端自主排障通过率（%）~HLE-D / GPQA-D：前沿科学与多步难题推理（%）~SWE-Pro / AutoBench：真实软件工程修复率（%）~思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理|锁定态|预览|当前|双核路由拓扑 · DUAL-CORE|规划核|执行核|内嵌底坞|全屏展台|收起回输入框正下方内嵌底坞 (F)|展开全屏 3D 展台并解锁自由旋转 (F)|开启机械音效|静音|收起底坞 (Esc / Enter)|上一页副盘模型|下一页副盘模型|第 | 页|AA v5~TermBench~HLE-D~SWE-Pro~吞吐极速|推理~终端~科学~工程~极速",
+        "zh-TW:展開面板 ▾|收起面板 ▴|遙測未開啟|即時遙測未開啟|即時遙測已關閉|僅顯示真實上下文指標 · 已停用模擬資料|已關閉|未開啟|緊湊 TIGHT|充裕 OPTIMAL|快取 |餘量 |規格|切換回 MOD-01 評測規格面板|切換至 MOD-02 512K 即時遙測面板|原生模型中繼資料|名稱|推理檔位|預設|原生識別|未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料|2026Q4 評測口徑與思考檔位說明|評測指標與思考檔位說明|AA v5：Artificial Analysis 綜合智力指數（滿分 100）~TermBench：命令列與終端自主排障通過率（%）~HLE-D / GPQA-D：前沿科學與多步難題推理（%）~SWE-Pro / AutoBench：真實軟體工程修復率（%）~思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理|鎖定態|預覽|目前|雙核路由拓樸 · DUAL-CORE|規劃核|執行核|內嵌底塢|全螢幕展台|收合回輸入框下方內嵌底塢 (F)|展開全螢幕 3D 展台並解鎖自由旋轉 (F)|開啟機械音效|靜音|收合底塢 (Esc / Enter)|上一頁副盤模型|下一頁副盤模型|第 | 頁|AA v5~TermBench~HLE-D~SWE-Pro~吞吐極速|推理~終端~科學~工程~極速",
+        "en:Details ▾|Hide Panel ▴|Telemetry Off|Telemetry Offline|Telemetry Disabled|Live metrics only · Synthetic fallback disabled|DISABLED|OFFLINE|TIGHT|OPTIMAL|KV |Free |Spec|Switch to MOD-01 Spec & Benchmarks|Switch to MOD-02 512K Telemetry|NATIVE MODEL METADATA|MODEL|EFFORT|Default|TAG / ID|Not listed in 2026Q4 benchmarks · Showing live host metadata|2026Q4 Benchmarks & Thinking Tiers|Benchmark metrics and thinking tiers explanation|AA v5: Artificial Analysis Intelligence Index (0-100)~TermBench: Autonomous terminal & CLI task accuracy (%)~HLE-D / GPQA-D: Frontier science & deep reasoning (%)~SWE-Pro / AutoBench: Real-world software engineering (%)~Effort: Low Fast · Med Balanced · High Deep · XHigh Max|Locked|Hover|Active|Dual-Core Routing Topology|PLANNER|RUNNER|In-Flow Dock|3D Stage|Return to In-Flow Desk Dock below Input Box (F)|Expand Fullscreen 3D Stage & Free Orbit (F)|Unmute Audio|Mute Audio|Collapse Dock (Esc / Enter)|Previous aux pad page|Next aux pad page|Page ||AA v5~TermBench~HLE-D~SWE-Pro~Velocity|AA~Term~Sci~SWE~Speed",
+        "ja:詳細 ▾|パネルを閉じる ▴|計測オフ|テレメトリ未接続|テレメトリ無効|実測コンテキスト指標のみ表示 · 擬似データ無効|無効|オフライン|逼迫 TIGHT|余裕 OPTIMAL|KV |残 |仕様|MOD-01 ベンチマーク仕様へ戻る|MOD-02 512K リアルタイム計測へ切替|ネイティブモデルメタ情報|モデル|推論レベル|既定|識別子|2026Q4 ベンチ対象外 · ホスト実メタデータを表示中|2026Q4 評価指標と推論レベル説明|評価指標と推論レベルの説明|AA v5：Artificial Analysis 総合知能指数 (100点満点)~TermBench：端末・CLI 自律修復成功率 (%)~HLE-D / GPQA-D：先端科学・多段推論正答率 (%)~SWE-Pro / AutoBench：実ソフトウェア修正率 (%)~推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限|ロック中|プレビュー|現在|デュアルコア経路トポロジ|計画コア|実行コア|インラインドック|3Dステージ|入力欄下のインラインドックへ戻す (F)|全画面 3D ステージを展開して自由回転 (F)|メカニカル音を有効化|ミュート|ドックを閉じる (Esc / Enter)|前のサブキーページ|次のサブキーページ|| ページ|AA v5~TermBench~HLE-D~SWE-Pro~生成速度|AA~Term~科学~SWE~速度",
+        "ko:상세 ▾|패널 접기 ▴|텔레메트리 꺼짐|텔레메트리 오프라인|텔레메트리 비활성|실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화|꺼짐|오프라인|부족 TIGHT|여유 OPTIMAL|캐시 |여유 |사양|MOD-01 벤치마크 사양으로 전환|MOD-02 512K 실시간 텔레메트리로 전환|기본 모델 메타데이터|모델|추론 수준|기본값|태그 / ID|2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중|2026Q4 벤치마크 및 사고 수준 안내|벤치마크 지표 및 사고 수준 안내|AA v5: Artificial Analysis 종합 지능 지수 (0-100)~TermBench: 터미널·CLI 자율 작업 정확도 (%)~HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)~SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)~수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대|잠김|미리보기|활성|듀얼 코어 라우팅 토폴로지|플래너|러너|인라인 독|3D 스테이지|입력창 아래 인라인 독으로 복귀 (F)|전체 화면 3D 스테이지 및 자유 회전 (F)|키캡 사운드 켜기|음소거|독 닫기 (Esc / Enter)|이전 보조 키 페이지|다음 보조 키 페이지||페이지|AA v5~TermBench~HLE-D~SWE-Pro~처리 속도|AA~Term~과학~SWE~속도",
+        "ru:Детали ▾|Скрыть ▴|Телеметрия выкл.|Телеметрия офлайн|Телеметрия отключена|Только реальные метрики · Синтетика отключена|ВЫКЛ.|ОФЛАЙН|МАЛО|НОРМА|KV |Своб. |Спец.|К спецификациям MOD-01|К телеметрии MOD-02 512K|МЕТАДАННЫЕ МОДЕЛИ|МОДЕЛЬ|УСИЛИЕ|По умолч.|ТЕГ / ID|Нет в бенчмарках 2026Q4 · Метаданные хоста|Бенчмарки 2026Q4 и уровни усилий|Описание метрик и уровней рассуждений|AA v5: индекс интеллекта Artificial Analysis (0-100)~TermBench: автономные задачи в терминале и CLI (%)~HLE-D / GPQA-D: передовая наука и глубокий вывод (%)~SWE-Pro / AutoBench: реальная разработка ПО (%)~Усилие: Low Быстро · Med Баланс · High Глубоко · XHigh Макс.|Блок.|Превью|Активна|Топология двух ядер|ПЛАНИР.|ИСПОЛН.|Встроенный док|3D-сцена|Вернуться в док под полем ввода (F)|Развернуть 3D-сцену со свободным обзором (F)|Включить звук|Без звука|Свернуть док (Esc / Enter)|Предыдущая страница|Следующая страница|Стр. ||AA v5~TermBench~HLE-D~SWE-Pro~Скорость|AA~Term~Наука~SWE~Скор.",
+        "fr:Détails ▾|Masquer ▴|Télémétrie coupée|Télémétrie hors ligne|Télémétrie désactivée|Métriques réelles uniquement · Secours synthétique coupé|COUPÉE|HORS LIGNE|SERRÉ|OPTIMAL|KV |Libre |Spéc.|Revenir au panneau MOD-01|Passer à la télémétrie MOD-02 512K|MÉTADONNÉES NATIVES|MODÈLE|EFFORT|Défaut|TAG / ID|Absent des benchmarks 2026Q4 · Métadonnées hôte réelles|Benchmarks 2026Q4 et niveaux de réflexion|Explication des benchmarks et niveaux de réflexion|AA v5 : Indice d’intelligence Artificial Analysis (0-100)~TermBench : Précision autonome terminal & CLI (%)~HLE-D / GPQA-D : Science avancée & raisonnement (%)~SWE-Pro / AutoBench : Génie logiciel réel (%)~Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max|Verrouillé|Aperçu|Actif|Topologie double cœur|PLANIF.|EXÉC.|Dock intégré|Scène 3D|Revenir au dock sous la zone de saisie (F)|Agrandir la scène 3D en plein écran (F)|Activer le son|Couper le son|Fermer le dock (Esc / Enter)|Page précédente|Page suivante|Page ||AA v5~TermBench~HLE-D~SWE-Pro~Vélocité|AA~Term~Sci~SWE~Vit.",
+        "de:Details ▾|Ausblenden ▴|Telemetrie aus|Telemetrie offline|Telemetrie deaktiviert|Nur Live-Kontextmetriken · Synthetik deaktiviert|AUS|OFFLINE|KNAPP|OPTIMAL|KV |Frei |Daten|Zurück zu MOD-01 Spezifikationen|Zu MOD-02 512K-Telemetrie wechseln|NATIVE MODELL-METADATEN|MODELL|AUFWAND|Standard|TAG / ID|Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten|2026Q4-Benchmarks & Denkstufen|Erklärung zu Benchmarks und Denkstufen|AA v5: Artificial Analysis Intelligence Index (0-100)~TermBench: Autonome Terminal- & CLI-Aufgaben (%)~HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)~SWE-Pro / AutoBench: Reale Softwareentwicklung (%)~Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max|Gesperrt|Vorschau|Aktiv|Dual-Core-Routingtopologie|PLANER|RUNNER|Inline-Dock|3D-Bühne|Zurück zum Inline-Dock unter dem Eingabefeld (F)|Vollbild-3D-Bühne & freies Drehen (F)|Ton einschalten|Stummschalten|Dock schließen (Esc / Enter)|Vorherige Aux-Seite|Nächste Aux-Seite|Seite ||AA v5~TermBench~HLE-D~SWE-Pro~Tempo|AA~Term~Wiss.~SWE~Tempo",
+        "tr:Ayrıntılar ▾|Paneli Gizle ▴|Telemetri Kapalı|Telemetri Çevrimdışı|Telemetri Devre Dışı|Yalnızca canlı bağlam metrikleri · Sentetik veri kapalı|KAPALI|ÇEVRİMDIŞI|DAR|OPTİMAL|KV |Boş |Özellik|MOD-01 Özellik ve Kıyaslama paneline geç|MOD-02 512K Telemetri paneline geç|YEREL MODEL ÜSTVERİSİ|MODEL|DÜZEY|Varsayılan|ETİKET / ID|2026Q4 kıyaslamasında yok · Yalnızca gerçek ana makine üstverisi|2026Q4 Kıyaslama Ölçütleri ve Düşünme Düzeyleri|Kıyaslama metrikleri ve düşünme düzeyleri açıklaması|AA v5: Artificial Analysis Zeka Endeksi (0-100)~TermBench: Otonom terminal ve CLI sorun giderme (%)~HLE-D / GPQA-D: İleri bilim ve çok adımlı akıl yürütme (%)~SWE-Pro / AutoBench: Gerçek yazılım mühendisliği çözümü (%)~Düzey: Low Hızlı · Med Dengeli · High Derin · XHigh Maks|Kilitli|Önizleme|Aktif|ÇİFT ÇEKİRDEK YÖNLENDİRME TOPOLOJİSİ|PLANLAYICI|YÜRÜTÜCÜ|Satır İçi Yuva|3D Sahne|Giriş kutusunun altındaki yuvaya dön (F)|Tam ekran 3D sahneyi aç ve serbest döndür (F)|Mekanik sesi aç|Sesi kapat|Yuvayı kapat (Esc / Enter)|Önceki yardımcı sayfa|Sonraki yardımcı sayfa|Sayfa ||AA v5~TermBench~HLE-D~SWE-Pro~Hız|AA~Term~Bilim~SWE~Hız",
+        "vi:Chi tiết ▾|Ẩn bảng ▴|Tắt đo lường|Đo lường ngoại tuyến|Đo lường đã tắt|Chỉ số thực tế · Tắt dữ liệu giả lập|ĐÃ TẮT|NGOẠI TUYẾN|CHẬT|TỐI ƯU|KV |Trống |Cấu hình|Chuyển sang bảng thông số MOD-01|Chuyển sang đo lường MOD-02 512K|DỮ LIỆU GỐC MÔ HÌNH|MÔ HÌNH|MỨC ĐỘ|Mặc định|THẺ / ID|Ngoài chuẩn 2026Q4 · Hiển thị siêu dữ liệu thực|Thang đo 2026Q4 & Mức suy luận|Giải thích chỉ số đánh giá và mức suy luận|AA v5: Chỉ số trí tuệ Artificial Analysis (0-100)~TermBench: Độ chính xác CLI & terminal tự chủ (%)~HLE-D / GPQA-D: Khoa học chuyên sâu & suy luận (%)~SWE-Pro / AutoBench: Kỹ thuật phần mềm thực tế (%)~Mức: Low Nhanh · Med Cân bằng · High Sâu · XHigh Tối đa|Đã khóa|Xem trước|Đang dùng|ĐỊNH TUYẾN LÕI KÉP · DUAL-CORE|LẬP KẾ HOẠCH|THỰC THI|Dock lồng|Sân khấu 3D|Thu gọn về Dock dưới ô nhập (F)|Mở sân khấu 3D toàn màn hình & xoay tự do (F)|Bật âm phím cơ|Tắt tiếng|Đóng Dock (Esc / Enter)|Trang phụ trước|Trang phụ sau|Trang ||AA v5~TermBench~HLE-D~SWE-Pro~Tốc độ|AA~Term~KH~SWE~Tốc độ",
+        "pt-BR:Detalhes ▾|Ocultar ▴|Telemetria desligada|Telemetria offline|Telemetria desativada|Métricas reais · Sem dados sintéticos|DESLIG.|OFFLINE|APERTADO|ÓTIMO|KV |Livre |Espec.|Voltar às especificações MOD-01|Ir para telemetria MOD-02 512K|METADADOS NATIVOS|MODELO|ESFORÇO|Padrão|TAG / ID|Fora do benchmark 2026Q4 · Exibindo metadados do host|Benchmarks 2026Q4 e níveis de raciocínio|Explicação das métricas e níveis de esforço|AA v5: Índice Artificial Analysis (0-100)~TermBench: Precisão autônoma em terminal e CLI (%)~HLE-D / GPQA-D: Ciência de ponta e raciocínio (%)~SWE-Pro / AutoBench: Engenharia de software real (%)~Esforço: Low Ágil · Med Equil. · High Prof. · XHigh Máx|Travado|Prévia|Ativo|TOPOLOGIA DUAL-CORE|PLANEJADOR|EXECUTOR|Dock integrado|Palco 3D|Recolher para o dock abaixo da entrada (F)|Expandir palco 3D em tela cheia (F)|Ativar som|Silenciar|Fechar dock (Esc / Enter)|Página anterior|Próxima página|Pág. ||AA v5~TermBench~HLE-D~SWE-Pro~Vazão|AA~Term~Ciênc.~SWE~Vel."
+      ];
+      for (var r = 0; r < rows.length; r++) {
+        var p = rows[r].indexOf(':'), l = rows[r].slice(0, p), vs = rows[r].slice(p + 1).split('|'), o = {};
+        for (var i = 0; i < ks.length; i++) o[ks[i]] = ak[ks[i]] ? vs[i].split('~') : vs[i];
+        out[l] = o;
+      }
+      return out;
+    })('detailsOpen,detailsClose,teleOff,teleOffTitle,teleDisabledTitle,teleOffSub,badgeDisabled,badgeOffline,badgeTight,badgeOptimal,kv,free,specBtn,flipToSpec,flipToTele,metaKicker,metaModel,metaEffort,metaDefault,metaId,metaNote,ttHead,infoAria,ttLines,locked,hoverTag,activeTag,orchTopo,planner,runner,inFlowDock,stage3d,dockReturn,stageExpand,unmute,mute,closeDock,auxPrev,auxNext,pagePre,pageSuf,radarAxes,radarVerts'.split(','), { ttLines: 1, radarAxes: 1, radarVerts: 1 });
+
     function normalizePeriodicLang(raw) {
       var s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
       if (!s || s === 'auto') return '';
@@ -54,9 +84,12 @@
       if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
       if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
       if (/^tr(?:$|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
+      if (/^vi(?:$|-)/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+      if (/^pt(?:$|-)|^portugu/.test(s)) return 'pt-BR';
       if (/^en(?:$|-)/.test(s) || s === 'english') return 'en';
       return '';
     }
+
     function resolveLocale(doc, rt) {
       try {
         var de = doc && doc.documentElement;
@@ -70,6 +103,7 @@
       } catch (e) {}
       return 'en';
     }
+
     function getBentoI18nPack(langOrZh) {
       if (typeof langOrZh === 'string') {
         return BENTO_I18N[normalizePeriodicLang(langOrZh) || langOrZh] || BENTO_I18N.en;
@@ -77,120 +111,15 @@
       if (langOrZh === true) return BENTO_I18N['zh-CN'];
       return BENTO_I18N.en;
     }
-    var CORE_FOUR_ELEMENTS = [
-      { slotZ: 1, symbol: 'H' },
-      { slotZ: 6, symbol: 'C' },
-      { slotZ: 10, symbol: 'Ne' },
-      { slotZ: 18, symbol: 'Ar' },
-    ];
-    var MINI_BADGE_SOUL_HEX = {
-      1: { dark: '#56C8FA', light: '#0284C7' },
-      6: { dark: '#669DF6', light: '#2563EB' },
-      10: { dark: '#F4845F', light: '#D95D24' },
-      18: { dark: '#9B7DF7', light: '#6D28D9' },
-      orchestrator: { dark: '#E2B354', light: '#A16207' },
-      flash: { dark: '#38BDF8', light: '#0284C7' },
-      claude: { dark: '#DF8458', light: '#B45309' },
-      gpt: { dark: '#4FD1C5', light: '#0F766E' },
-      fallback: { dark: '#8EA4C8', light: '#475569' },
-    };
-    var MINI_BADGE_THEME_SUBSTRATES = {
-      'obsidian-dark': {
-        surfaceRgb: [255, 255, 255],
-        surfaceBaseAlpha: 0.038,
-        tintSurfaceAlpha: 0.092,
-        borderRgb: [218, 228, 255],
-        borderAlpha: 0.19,
-        fgRgb: [204, 212, 226],
-        fgTintMix: 0.36,
-        borderTintMix: 0.28,
-      },
-      'warm-dark': {
-        surfaceRgb: [245, 236, 222],
-        surfaceBaseAlpha: 0.046,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [232, 206, 174],
-        borderAlpha: 0.22,
-        fgRgb: [218, 208, 194],
-        fgTintMix: 0.38,
-        borderTintMix: 0.30,
-      },
-      'crystal-light': {
-        surfaceRgb: [15, 23, 42],
-        surfaceBaseAlpha: 0.056,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [15, 23, 42],
-        borderAlpha: 0.22,
-        fgRgb: [26, 36, 52],
-        fgTintMix: 0.24,
-        borderTintMix: 0.26,
-      },
-      'alabaster-light': {
-        surfaceRgb: [42, 32, 20],
-        surfaceBaseAlpha: 0.062,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [42, 32, 20],
-        borderAlpha: 0.23,
-        fgRgb: [36, 30, 24],
-        fgTintMix: 0.22,
-        borderTintMix: 0.24,
-      },
-    };
-    var HUD_GEM_STYLES = {
-      1: {
-        dot: 'linear-gradient(135deg, #38BDF8 0%, #7DD3FC 55%, #BAE6FD 100%)',
-        glow: 'rgba(56, 189, 248, 0.36)',
-        ring: 'rgba(56, 189, 248, 0.24)',
-        haloDark: 'rgba(56, 189, 248, 0.032)',
-        haloLight: 'rgba(2, 132, 199, 0.024)',
-      },
-      6: {
-        dot: 'linear-gradient(135deg, #2563EB 0%, #3B82F6 50%, #67E8F9 100%)',
-        glow: 'rgba(59, 130, 246, 0.38)',
-        ring: 'rgba(96, 165, 250, 0.26)',
-        haloDark: 'rgba(59, 130, 246, 0.034)',
-        haloLight: 'rgba(29, 78, 216, 0.024)',
-      },
-      10: {
-        dot: 'linear-gradient(135deg, #FF5A3D 0%, #FF6B4A 52%, #FFB347 100%)',
-        glow: 'rgba(255, 107, 74, 0.38)',
-        ring: 'rgba(255, 138, 92, 0.25)',
-        haloDark: 'rgba(255, 107, 74, 0.032)',
-        haloLight: 'rgba(234, 88, 12, 0.024)',
-      },
-      18: {
-        dot: 'linear-gradient(135deg, #3B66F5 0%, #7C5CFF 55%, #A78BFA 100%)',
-        glow: 'rgba(124, 92, 255, 0.38)',
-        ring: 'rgba(139, 92, 246, 0.26)',
-        haloDark: 'rgba(124, 92, 255, 0.034)',
-        haloLight: 'rgba(109, 40, 217, 0.024)',
-      },
-      fallback: {
-        dot: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
-        glow: 'rgba(59, 130, 246, 0.34)',
-        ring: 'rgba(96, 165, 250, 0.22)',
-        haloDark: 'rgba(59, 130, 246, 0.048)',
-        haloLight: 'rgba(37, 99, 235, 0.036)',
-      },
-      monoDark: {
-        dot: 'linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 100%)',
-        glow: 'rgba(226, 232, 240, 0.36)',
-        ring: 'rgba(226, 232, 240, 0.22)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(100, 116, 139, 0.045)',
-      },
-      monoLight: {
-        dot: 'linear-gradient(180deg, #334155 0%, #0F172A 100%)',
-        glow: 'rgba(51, 65, 85, 0.26)',
-        ring: 'rgba(51, 65, 85, 0.18)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(71, 85, 105, 0.045)',
-      },
-    };
+
+    var CORE_FOUR_ELEMENTS = CAT.CORE_FOUR_ELEMENTS || [];
+    var HUD_GEM_STYLES = CAT.HUD_GEM_STYLES || {};
+
     var DRAG_SEL = ' :is(.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-gl-canvas,.ag-pp-hit-layer,.ag-pp-right-wing,.ag-pp-bento-card)';
     var RM_SEL = ':is(#ag-prism-periodic-picker-root,.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-right-wing,.ag-pp-hud-pill,.ag-pp-hud-reset-btn,.ag-pp-floor-shadow,.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp,.ag-pp-radar-fill,.ag-pp-crystal-fill,.ag-pp-bench-tooltip,.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen)';
+
     var PICKER_CSS = [
-       
+      /* V14 PRISM-118 Precision Hardware Desk Console · Google Official Dual-Tone Spectrum */
       '#ag-prism-periodic-picker-root{',
       'position:fixed;inset:0;z-index:2147483640;display:flex;flex-direction:column;align-items:center;justify-content:center;',
       'gap:8px;padding:10px 12px;box-sizing:border-box;overflow:hidden;isolation:isolate;contain:layout style paint;',
@@ -236,6 +165,7 @@
       'display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;',
       'padding:0;gap:0;overflow:hidden;border-top:1px solid var(--pp-dock-hairline);',
       'background:var(--pp-felt-bg);box-shadow:none;',
+      'will-change:height,opacity;',
       'transition:height 300ms cubic-bezier(0.22,1,0.36,1),opacity 180ms ease;',
       '}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-in-flow="0"]{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:2147483640;}',
@@ -255,7 +185,7 @@
       '#ag-prism-periodic-picker-root[data-orbit-dragging="1"] .ag-pp-hit-layer .ag-pp-hit-btn{pointer-events:none !important;}',
       '#ag-prism-periodic-picker-root[data-gl-stage="1"] .ag-pp-hit-layer .ag-pp-hit-btn{pointer-events:none !important;}',
       '#ag-prism-periodic-picker-root[data-effort-dragging="1"],#ag-prism-periodic-picker-root[data-effort-dragging="1"]' + DRAG_SEL + '{cursor:ew-resize !important;}',
-       
+      /* Warm Dark Bronze-Titanium CNC + Champagne Chamfer */
       '#ag-prism-periodic-picker-root[data-kit="warm-dark"]{',
       '--pp-spatial-scrim:radial-gradient(ellipse 74% 64% at 50% 44%,rgba(28,22,18,0.89) 0%,rgba(16,12,10,0.955) 54%,rgba(8,6,5,0.985) 100%);',
       '--pp-felt-bg:linear-gradient(180deg,rgba(0,0,0,0.22) 0%,rgba(0,0,0,0) 18px),radial-gradient(ellipse 72% 85% at 50% 18%,rgba(255,240,218,0.036) 0%,rgba(255,240,218,0.008) 48%,rgba(0,0,0,0.36) 100%),repeating-linear-gradient(45deg,rgba(255,240,218,0.015) 0px,rgba(255,240,218,0.015) 1px,transparent 1px,transparent 3px),repeating-linear-gradient(-45deg,rgba(0,0,0,0.08) 0px,rgba(0,0,0,0.08) 1px,transparent 1px,transparent 3px),linear-gradient(180deg,#1C1714 0%,#14100E 100%);',
@@ -272,7 +202,7 @@
       '--pp-rim-core:rgba(255,244,226,0.92);--pp-rim-ice:rgba(236,196,144,0.48);--pp-rim-violet:rgba(200,152,108,0.16);',
       '--pp-tooltip-bg:rgba(20,16,13,0.97);--pp-tooltip-border:rgba(232,202,162,0.22);',
       '}',
-       
+      /* Crystal Light — Silver Anodized CNC Aluminum */
       '#ag-prism-periodic-picker-root[data-kit="crystal-light"]{',
       '--pp-spatial-scrim:radial-gradient(ellipse 74% 64% at 50% 44%,rgba(234,239,246,0.91) 0%,rgba(218,225,235,0.96) 54%,rgba(202,210,224,0.985) 100%);',
       '--pp-felt-bg:linear-gradient(180deg,rgba(24,36,56,0.10) 0%,rgba(24,36,56,0) 16px),radial-gradient(ellipse 76% 88% at 50% 16%,rgba(255,255,255,0.34) 0%,rgba(255,255,255,0.06) 52%,rgba(100,112,130,0.12) 100%),repeating-linear-gradient(45deg,rgba(255,255,255,0.14) 0px,rgba(255,255,255,0.14) 1px,transparent 1px,transparent 3px),repeating-linear-gradient(-45deg,rgba(40,52,70,0.036) 0px,rgba(40,52,70,0.036) 1px,transparent 1px,transparent 3px),linear-gradient(180deg,#D8DDE5 0%,#CFD5DF 100%);',
@@ -303,7 +233,7 @@
       '--pp-orch-box-bd:rgba(109,40,217,0.32);--pp-orch-box-bg:rgba(124,58,237,0.07);',
       '--pp-orch-run-bd:rgba(2,132,199,0.32);--pp-orch-run-bg:rgba(14,165,233,0.07);',
       '}',
-       
+      /* Alabaster Light — Braun / Studio Warm Silver CNC Aluminum */
       '#ag-prism-periodic-picker-root[data-kit="alabaster-light"]{',
       '--pp-spatial-scrim:radial-gradient(ellipse 74% 64% at 50% 44%,rgba(232,228,221,0.91) 0%,rgba(216,211,202,0.96) 54%,rgba(200,194,184,0.985) 100%);',
       '--pp-felt-bg:linear-gradient(180deg,rgba(42,36,28,0.10) 0%,rgba(42,36,28,0) 16px),radial-gradient(ellipse 76% 88% at 50% 16%,rgba(255,254,250,0.34) 0%,rgba(255,253,248,0.06) 52%,rgba(90,82,70,0.12) 100%),repeating-linear-gradient(45deg,rgba(255,255,255,0.14) 0px,rgba(255,255,255,0.14) 1px,transparent 1px,transparent 3px),repeating-linear-gradient(-45deg,rgba(60,52,42,0.042) 0px,rgba(60,52,42,0.042) 1px,transparent 1px,transparent 3px),linear-gradient(180deg,#D6D2C9 0%,#CBC6BC 100%);',
@@ -339,6 +269,7 @@
       '--pp-orch-box-bd:rgba(203,213,225,0.32);--pp-orch-box-bg:rgba(226,232,240,0.06);',
       '--pp-orch-run-bd:rgba(148,163,184,0.28);--pp-orch-run-bg:rgba(148,163,184,0.05);',
       '}',
+      'html[data-ag-prism-wallpaper="on"][data-ag-wp-tint="1"] #ag-prism-periodic-picker-root{--pp-rim-core:rgba(255,255,255,0.96);--pp-rim-ice:rgba(var(--ag-wp-prism-1-rgb),.54);--pp-rim-violet:rgba(var(--ag-wp-prism-2-rgb),.24);}',
       '#ag-prism-periodic-picker-root[data-kit="crystal-light"][data-mono="1"],#ag-prism-periodic-picker-root[data-kit="alabaster-light"][data-mono="1"]{',
       '--pp-orch-bus:#334155;--pp-orch-ret:#64748B;--pp-orch-node:#FFFFFF;',
       '--pp-orch-box-bd:rgba(51,65,85,0.26);--pp-orch-box-bg:rgba(51,65,85,0.05);',
@@ -369,7 +300,7 @@
       '.ag-pp-stage{transition-delay:40ms;}',
       '.ag-pp-right-wing{transition-delay:80ms;}',
       '#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-bento-grid,#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-stage,#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-right-wing{',
-      'opacity:1;transform:translate3d(0,0,0);',
+      'opacity:1;transform:none;',
       '}',
       '.ag-pp-bento-grid{position:relative;z-index:4;flex:0 0 clamp(284px,24.8%,338px);width:clamp(284px,24.8%,338px);height:100%;min-width:0;display:flex;flex-direction:column;contain:layout style;}',
       '.ag-pp-flip-inner{position:relative;width:100%;height:100%;display:flex;flex-direction:column;}',
@@ -394,8 +325,8 @@
       'background:radial-gradient(164px circle at var(--ag-pp-right-px,-999px) var(--ag-pp-right-py,-999px),var(--pp-rim-core) 0%,var(--pp-rim-ice) 42%,var(--pp-rim-violet) 74%,transparent 100%);',
       'opacity:var(--ag-pp-right-rim-alpha,0);',
       '}',
-       
-      '@keyframes ag-pp-session-fade{0%{opacity:0.36;transform:translate3d(0,3px,0);}100%{opacity:1;transform:translate3d(0,0,0);}}',
+      /* Gentle 160ms Session-Switch Content Cross-Fade */
+      '@keyframes ag-pp-session-fade{0%{opacity:0.36;transform:translate3d(0,3px,0);}100%{opacity:1;transform:none;}}',
       '.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen{animation:ag-pp-session-fade 160ms cubic-bezier(0.22,1,0.36,1) both;}',
       '.ag-pp-cnc-header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px;height:13px;flex:0 0 auto;}',
       '.ag-pp-cnc-label{font-family:"JetBrains Mono","SF Mono",Consolas,monospace;font-size:8.5px;font-weight:720;letter-spacing:0.10em;text-transform:uppercase;color:var(--pp-cnc-engraving);line-height:1;white-space:nowrap;}',
@@ -490,7 +421,7 @@
       '.ag-pp-tt-head{font-weight:780;margin-bottom:4px;color:var(--pp-bento-fg);letter-spacing:0.02em;}',
       '.ag-pp-tt-line{color:var(--pp-bento-sub);margin:1.5px 0;}',
       '.ag-pp-tt-line strong{color:var(--pp-bento-fg);font-weight:740;}',
-       
+      /* MOD-02 // TELEMETRY Machined Circular Controls + 512K Screen + Offline Placeholder + Aux Pager */
       '.ag-pp-machined-ctrls{display:flex;align-items:center;justify-content:space-evenly;gap:8px;padding:1px 4px 2px;flex:0 0 auto;}',
       '.ag-pp-machined-well{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:3px;border-radius:50%;box-sizing:border-box;background:var(--pp-btn-well-bg);box-shadow:inset 0 2px 4px rgba(0,0,0,0.68),0 1px 0 rgba(255,255,255,0.14);}',
       '.ag-pp-machined-btn{display:inline-flex;align-items:center;justify-content:center;gap:2px;width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--pp-cnc-border);background:var(--pp-btn-metal);color:var(--pp-btn-metal-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),inset 0 -1px 2px rgba(0,0,0,0.35),0 2px 4px rgba(0,0,0,0.38);font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;font-weight:800;cursor:pointer;line-height:1;transition:transform 90ms ease,background 130ms ease,border-color 140ms ease;}',
@@ -546,7 +477,7 @@
       '.ag-pp-topo-role{display:block;font-family:"JetBrains Mono",Consolas,monospace;font-size:7.5px;font-weight:720;letter-spacing:0.06em;color:var(--pp-bento-dim);text-transform:uppercase;}',
       '.ag-pp-topo-val{display:block;font-family:"JetBrains Mono",Consolas,monospace;font-size:9.5px;font-weight:800;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.ag-pp-topo-arrow{flex:0 0 auto;font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:800;color:var(--pp-orch-bus);}',
-       
+      /* Aux Pad Pagination Strip (Hidden with zero footprint when auxPageCount <= 1) */
       '.ag-pp-aux-pager{display:none;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;height:22px;padding:0 6px;border-radius:6px;background:var(--pp-screen-bg);border:1px solid var(--pp-screen-border);box-shadow:var(--pp-screen-inset);}',
       '.ag-pp-aux-pager[data-show="1"]{display:flex;}',
       '.ag-pp-aux-page-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:16px;padding:0;border-radius:4px;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-sub);font-family:"JetBrains Mono",Consolas,monospace;font-size:10px;font-weight:760;line-height:1;cursor:pointer;transition:background 120ms ease,color 120ms ease,border-color 120ms ease;}',
@@ -556,7 +487,7 @@
       '.ag-pp-aux-page-dot{width:6px;height:6px;padding:0;border:0;border-radius:999px;background:var(--pp-bento-track);cursor:pointer;transition:width 150ms ease,background 150ms ease,box-shadow 150ms ease;}',
       '.ag-pp-aux-page-dot[data-active="1"]{width:14px;background:var(--ag-pp-model-grad,var(--ag-pp-model-accent));box-shadow:0 0 6px var(--ag-pp-model-glow);}',
       '.ag-pp-aux-page-txt{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.5px;font-weight:720;color:var(--pp-bento-dim);font-variant-numeric:tabular-nums;}',
-       
+      /* Medium (960-1180px) & Narrow (<960px) Sleek 38px CNC Top Hardware Bar */
       '.ag-pp-compact-bar{display:none;align-items:center;justify-content:space-between;gap:8px;height:38px;padding:0 8px 0 11px;border-radius:8px;background:var(--pp-cnc-shell);border:1px solid var(--pp-cnc-border);color:var(--pp-bento-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),0 4px 12px rgba(0,0,0,0.28);font-size:11.5px;flex:0 0 auto;user-select:none;box-sizing:border-box;}',
       '.ag-pp-compact-left{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;cursor:pointer;}',
       '.ag-pp-compact-hw-badge{display:none;align-items:center;font-family:"JetBrains Mono","SF Mono",Consolas,monospace;font-size:9px;font-weight:740;letter-spacing:0.09em;text-transform:uppercase;color:var(--pp-cnc-engraving);white-space:nowrap;}',
@@ -586,7 +517,7 @@
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="narrow"] .ag-pp-bento-grid,#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="narrow"] .ag-pp-right-wing{display:none;position:absolute;top:50px;left:10px;width:min(336px,calc(100% - 20px));height:282px;z-index:16;flex:none;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="narrow"][data-compact-expanded="1"][data-card-flipped="0"] .ag-pp-bento-grid{display:flex;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="narrow"][data-compact-expanded="1"][data-card-flipped="1"] .ag-pp-right-wing{display:flex;}',
-       
+      /* Fullscreen Studio Showcase (F) */
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"]{justify-content:center;padding:12px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-spatial-dock{position:relative;display:block;width:min(98vw,1560px);height:calc(100vh - 24px);padding:0;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-stage{position:absolute;inset:52px 0 38px 0;width:100%;height:auto;max-width:none;}',
@@ -605,7 +536,7 @@
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-machined-ctrls{display:flex;gap:5px;padding:0;order:2;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-machined-well{width:30px;height:30px;padding:2px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-machined-btn{width:24px;height:24px;}',
-       
+      /* Studio Cyclorama Background */
       '.ag-pp-deskmat-stage{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;user-select:none;-webkit-user-select:none;}',
       '.ag-pp-deskmat-glow{position:absolute;inset:0;pointer-events:none;background:var(--pp-felt-bg);opacity:0.96;}',
       '.ag-pp-prism-aura,.ag-pp-prism-aura-wings,.ag-pp-prism-aura-core,.ag-pp-studio-halo{opacity:0 !important;pointer-events:none;}',
@@ -635,7 +566,6 @@
       '.ag-pp-hold-ring{position:fixed;pointer-events:none;z-index:2147483645;box-sizing:border-box;}',
       '.ag-pp-hold-ring svg{display:block;width:100%;height:100%;overflow:visible;}',
       '.ag-pp-mini-keycap{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:0.5px;height:16px;padding:0 5px;margin:0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,0.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,0.19));box-shadow:none;font-family:var(--ag-cs-mono-stack,"JetBrains Mono","Google Sans Code","SF Mono","Cascadia Code",Consolas,ui-monospace,monospace);font-size:9.5px;font-weight:600;line-height:1;vertical-align:middle;pointer-events:none;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums;letter-spacing:0.015em;}',
-      'html[data-ag-pp-open="1"] .ag-pp-mini-keycap{pointer-events:auto;cursor:pointer;}',
       '.ag-pp-mk-z{position:relative;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:0.01em;}',
       '.ag-pp-mk-z:empty{display:none;}',
       '.ag-pp-mk-sym{position:relative;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:0.015em;}',
@@ -646,6 +576,7 @@
       'html[data-ag-cs-motion="off"] ' + RM_SEL + '{transition:none !important;transition-delay:0ms !important;animation:none !important;}',
       '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) ' + RM_SEL + '{transition:none !important;transition-delay:0ms !important;animation:none !important;}}',
     ].join('\n');
+
     function buildPickerCss() { return PICKER_CSS; }
     function safeRemove(node) {
       if (!node) return;
@@ -661,13 +592,15 @@
       }
       if (typeof el.style.setProperty === 'function') el.style.setProperty(prop, String(val)); else el.style[prop] = String(val);
     }
+    function setTxt(el, v) { if (!el) return; var s = String(v); if (el.textContent !== s) el.textContent = s; }
     function mkEl(doc, tag, className, text) { var el = doc.createElement(tag); if (className) el.className = className; if (text !== undefined && text !== null) el.textContent = String(text); return el; }
     function mkSvg(doc, tag, attrs) {
       var el = typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
       if (attrs) { var keys = Object.keys(attrs); for (var i = 0; i < keys.length; i += 1) el.setAttribute(keys[i], String(attrs[keys[i]])); }
       return el;
     }
-     
+
+    /* Stamp 5+1 anti-translation markers */
     function markPeriodicOwnedRoot(el) {
       if (!el || typeof el !== 'object') return el;
       if (typeof el.setAttribute === 'function') {
@@ -689,10 +622,12 @@
       }
       return el;
     }
+
     function isZhLocale(doc, rt) {
       var l = resolveLocale(doc, rt);
       return l === 'zh-CN' || l === 'zh-TW';
     }
+
     var _bentoRmMqlCache = typeof WeakMap === 'function' ? new WeakMap() : null;
     function isReducedMotion(doc, rt) {
       try {
@@ -710,6 +645,7 @@
       } catch (e) {}
       return false;
     }
+
     function ensureStyles(doc) {
       if (!doc) return null;
       var existing = typeof doc.getElementById === 'function' ? doc.getElementById(STYLE_ID) : null;
@@ -724,6 +660,7 @@
       }
       return styleEl;
     }
+
     function cleanupUiResiduals(doc) {
       if (!doc) return;
       try {
@@ -748,77 +685,25 @@
         }
       } catch (e) {}
     }
-     
-    function parseHexRgb255(hex, fallbackRgb) {
-      var s = String(hex || '').trim();
-      if (s.charAt(0) === '#') s = s.slice(1);
-      if (s.length === 3) {
-        s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
-      }
-      if (s.length !== 6) return fallbackRgb || [136, 150, 172];
-      var num = parseInt(s, 16);
-      if (isNaN(num)) return fallbackRgb || [136, 150, 172];
-      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-    }
-    function lerpRgb255(a, b, t) {
-      var k = t < 0 ? 0 : t > 1 ? 1 : t;
-      return [
-        Math.round(a[0] + (b[0] - a[0]) * k),
-        Math.round(a[1] + (b[1] - a[1]) * k),
-        Math.round(a[2] + (b[2] - a[2]) * k),
-      ];
-    }
-    function rgba255Css(rgb, alpha) {
-      var a = Math.round((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 1000) / 1000;
-      return 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + a + ')';
-    }
-    function rgb255ToHex(rgb) {
-      var to2 = function (v) {
-        var h = Math.max(0, Math.min(255, Math.round(v))).toString(16);
-        return h.length === 1 ? '0' + h : h;
-      };
-      return ('#' + to2(rgb[0]) + to2(rgb[1]) + to2(rgb[2])).toUpperCase();
-    }
+
+    /* ── Theme Profile & Color Computation ─────────────────────────────────── */
+
     function resolveThemeNativeMiniBadgeColors(tintKey, profile) {
-      var prof = profile || { id: 'obsidian-dark', isLight: false, isMono: false, accent: 'follow', primaryHex: '#669DF6' };
-      var kitId = MINI_BADGE_THEME_SUBSTRATES[prof.id] ? prof.id : (prof.isLight ? 'crystal-light' : 'obsidian-dark');
-      var sub = MINI_BADGE_THEME_SUBSTRATES[kitId];
-      if (prof.isMono || prof.accent === 'mono') {
-        var monoFg = prof.isLight
-          ? (kitId === 'alabaster-light' ? '#3B352E' : '#334155')
-          : (kitId === 'warm-dark' ? '#CFC8BE' : '#C8CDD6');
-        return {
-          bg: rgba255Css(sub.surfaceRgb, sub.surfaceBaseAlpha + 0.012),
-          fg: monoFg,
-          border: rgba255Css(sub.borderRgb, sub.borderAlpha),
-        };
+      var cat = CAT && CAT.resolveThemeNativeMiniBadgeColors ? CAT : resolveCatalogApi();
+      if (cat && typeof cat.resolveThemeNativeMiniBadgeColors === 'function') {
+        return cat.resolveThemeNativeMiniBadgeColors(tintKey, profile);
       }
-      var soulEntry = MINI_BADGE_SOUL_HEX[tintKey] || MINI_BADGE_SOUL_HEX.fallback;
-      var soulHex = prof.isLight ? soulEntry.light : soulEntry.dark;
-      var soulRgb = parseHexRgb255(soulHex, sub.fgRgb);
-      var harmonyRgb = soulRgb;
-      var acc = String(prof.accent || 'follow');
-      if (acc === 'cobalt' || acc === 'iris' || acc === 'amber') {
-        var hostAccRgb = parseHexRgb255(prof.primaryHex, soulRgb);
-        harmonyRgb = lerpRgb255(hostAccRgb, soulRgb, 0.25);
-      } else if (kitId === 'warm-dark' && tintKey === 'orchestrator') {
-        harmonyRgb = [228, 182, 98];
-      }
-      var bgRgb = lerpRgb255(sub.surfaceRgb, harmonyRgb, 0.62);
-      var borderRgb = lerpRgb255(sub.borderRgb, harmonyRgb, sub.borderTintMix);
-      var fgRgb = lerpRgb255(sub.fgRgb, harmonyRgb, sub.fgTintMix);
-      return {
-        bg: rgba255Css(bgRgb, sub.tintSurfaceAlpha),
-        fg: rgb255ToHex(fgRgb),
-        border: rgba255Css(borderRgb, sub.borderAlpha + 0.04),
-      };
+      return { bg: 'rgba(255, 255, 255, 0.05)', fg: '#C8CDD6', border: 'rgba(218, 228, 255, 0.19)' };
     }
+
     var cachedComputedThemeByDoc = typeof WeakMap === 'function' ? new WeakMap() : null;
+
     function invalidateComputedThemeCache(doc) {
       if (cachedComputedThemeByDoc && doc && typeof doc === 'object') {
         cachedComputedThemeByDoc.delete(doc);
       }
     }
+
     function detectLightDarkMode(doc, rt) {
       try {
         var de = doc && doc.documentElement;
@@ -865,6 +750,7 @@
       } catch (e) {}
       return 'dark';
     }
+
     function resolvePrismThemeProfile(doc, rt) {
       var de = doc && doc.documentElement;
       var ga = function (attr) {
@@ -874,15 +760,19 @@
           return '';
         }
       };
+
       var rawPalette = ga('data-ag-cs-palette').toLowerCase();
       var palette =
         rawPalette === 'warm' || rawPalette === 'claude' || rawPalette === 'host' || rawPalette === 'obsidian'
           ? rawPalette
           : 'obsidian';
+
       var theme = detectLightDarkMode(doc, rt);
       var isLight = theme === 'light';
+
       var rawLightPreset = ga('data-ag-cs-light-preset').toLowerCase();
       var lightPreset = rawLightPreset === 'alabaster' ? 'alabaster' : 'crystal';
+
       var rawAccent = ga('data-ag-cs-accent').toLowerCase();
       var accent =
         rawAccent === 'cobalt' ||
@@ -893,8 +783,10 @@
           ? rawAccent
           : 'follow';
       var isMono = accent === 'mono';
+
       var rawCorners = ga('data-ag-cs-corners').toLowerCase();
       var corners = rawCorners === 'sharp' || rawCorners === 'soft' ? rawCorners : 'balanced';
+
       var rawAmbient = ga('data-ag-cs-ambient');
       var ambientMul = 1;
       if (rawAmbient !== '' && rawAmbient !== null && rawAmbient !== undefined) {
@@ -903,6 +795,7 @@
           ambientMul = numAmb <= 0 ? 0 : numAmb > 1 ? Math.min(1, numAmb / 100) : numAmb;
         }
       }
+
       var isWarmTone = palette === 'warm' || palette === 'claude';
       var kitId = 'obsidian-dark';
       if (isLight) {
@@ -910,12 +803,14 @@
       } else {
         kitId = isWarmTone ? 'warm-dark' : 'obsidian-dark';
       }
+
       var rimTone = 'default';
       if (accent === 'mono' || accent === 'cobalt' || accent === 'iris' || accent === 'amber') {
         rimTone = accent;
       } else if (isWarmTone || (isLight && lightPreset === 'alabaster')) {
         rimTone = 'warm';
       }
+
       var primaryHex = '#669DF6';
       if (accent === 'cobalt') {
         primaryHex = isLight ? '#2563EB' : '#669DF6';
@@ -932,6 +827,7 @@
       } else if (kitId === 'crystal-light') {
         primaryHex = '#2563EB';
       }
+
       return {
         id: kitId,
         theme: theme,
@@ -946,29 +842,35 @@
         primaryHex: primaryHex,
       };
     }
+
     function miniKeycapColorsForZ(slotZ, profile) {
       return resolveThemeNativeMiniBadgeColors(slotZ, profile);
     }
+
     function miniKeycapColorsForAux(miniKey, profile) {
       return resolveThemeNativeMiniBadgeColors(miniKey || 'fallback', profile);
     }
+
     function hudGemColorsForZ(slotZ, profile) {
+      var gems = HUD_GEM_STYLES.fallback ? HUD_GEM_STYLES : ((resolveCatalogApi() || {}).HUD_GEM_STYLES || HUD_GEM_STYLES);
       if (profile && profile.isMono) {
-        return profile.isLight ? HUD_GEM_STYLES.monoLight : HUD_GEM_STYLES.monoDark;
+        return profile.isLight ? gems.monoLight : gems.monoDark;
       }
-      return HUD_GEM_STYLES[slotZ] || HUD_GEM_STYLES.fallback;
+      return gems[slotZ] || gems.fallback;
     }
+
     function selectHudIslandElements(entries, availMap) {
+      var core = CORE_FOUR_ELEMENTS.length ? CORE_FOUR_ELEMENTS : ((resolveCatalogApi() || {}).CORE_FOUR_ELEMENTS || CORE_FOUR_ELEMENTS);
       if (!Array.isArray(entries) || entries.length === 0) {
-        return CORE_FOUR_ELEMENTS.slice();
+        return core.slice();
       }
       if (entries.length <= 4) {
         return entries.slice();
       }
       var picked = [];
       var seen = new Set();
-      for (var ci = 0; ci < CORE_FOUR_ELEMENTS.length; ci += 1) {
-        var cz = CORE_FOUR_ELEMENTS[ci].slotZ;
+      for (var ci = 0; ci < core.length; ci += 1) {
+        var cz = core[ci].slotZ;
         if (availMap && availMap.has(cz)) {
           picked.push(availMap.get(cz));
           seen.add(cz);
@@ -983,125 +885,74 @@
       }
       return picked;
     }
-    function resolveHoldRingStops(profile) {
-      if (profile.accent === 'cobalt') {
-        return {
-          track: profile.isLight ? 'rgba(63,102,133,0.20)' : 'rgba(81,125,159,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#3F6685'], ['100%', '#517D9F']]
-            : [['0%', '#517D9F'], ['100%', '#7DA4C4']],
-        };
-      }
-      if (profile.accent === 'iris') {
-        return {
-          track: profile.isLight ? 'rgba(66,86,139,0.20)' : 'rgba(130,148,204,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#31426E'], ['100%', '#566CA3']]
-            : [['0%', '#42568B'], ['100%', '#8B9FD4']],
-        };
-      }
-      if (profile.accent === 'amber') {
-        return {
-          track: profile.isLight ? 'rgba(180,108,42,0.22)' : 'rgba(214,162,84,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#B46928'], ['100%', '#D48B3E']]
-            : [['0%', '#C98A42'], ['100%', '#E0B06A']],
-        };
-      }
-      if (profile.accent === 'mono') {
-        return {
-          track: profile.isLight ? 'rgba(35,38,44,0.18)' : 'rgba(212,215,224,0.20)',
-          stops: profile.isLight
-            ? [['0%', '#23262C'], ['100%', '#525866']]
-            : [['0%', '#F2F4F8'], ['100%', '#8E96A4']],
-        };
-      }
-      if (profile.palette === 'warm' || profile.palette === 'claude' || profile.id === 'alabaster-light') {
-        return {
-          track: profile.isLight ? 'rgba(170,110,64,0.18)' : 'rgba(217,138,78,0.22)',
-          stops: [['0%', '#D8B36A'], ['52%', '#D98A4E'], ['100%', '#DCE4F0']],
-        };
-      }
-      return {
-        track: profile.isLight ? 'rgba(51,65,85,0.18)' : 'rgba(226,232,240,0.22)',
-        stops: [['0%', '#7DD3FC'], ['35%', '#DCE4F0'], ['70%', '#D98A4E'], ['100%', '#4F7CF0']],
-      };
+
+    function resolveHoldRingStops(p) {
+      if (p.accent === 'cobalt') return { track: p.isLight ? 'rgba(37,99,235,0.16)' : 'rgba(102,157,246,0.20)', stops: p.isLight ? [['0%', '#3B82F6'], ['100%', '#1D4ED8']] : [['0%', '#8AC4FF'], ['100%', '#4F8BFF']] };
+      if (p.accent === 'iris') return { track: p.isLight ? 'rgba(124,58,237,0.16)' : 'rgba(165,138,248,0.20)', stops: p.isLight ? [['0%', '#8B5CF6'], ['100%', '#5B21B6']] : [['0%', '#C4B5FD'], ['100%', '#8B5CF6']] };
+      if (p.accent === 'amber') return { track: p.isLight ? 'rgba(180,83,9,0.18)' : 'rgba(242,184,75,0.20)', stops: p.isLight ? [['0%', '#D97706'], ['100%', '#B45309']] : [['0%', '#FDE68A'], ['100%', '#D97706']] };
+      if (p.accent === 'mono') return { track: p.isLight ? 'rgba(15,23,42,0.15)' : 'rgba(212,215,224,0.18)', stops: p.isLight ? [['0%', '#475569'], ['100%', '#0F172A']] : [['0%', '#F2F4F8'], ['100%', '#9BA3B4']] };
+      if (p.id === 'warm-dark') return { track: 'rgba(245,232,212,0.18)', stops: [['0%', '#F2B18C'], ['100%', '#D97757']] };
+      if (p.id === 'alabaster-light') return { track: 'rgba(52,40,26,0.15)', stops: [['0%', '#D97757'], ['100%', '#A8431E']] };
+      if (p.isLight) return { track: 'rgba(15,23,42,0.14)', stops: [['0%', '#3B82F6'], ['100%', '#1D4ED8']] };
+      return { track: 'rgba(218,228,255,0.16)', stops: [['0%', '#8AC4FF'], ['100%', '#669DF6']] };
     }
+
     function spawnHoldRing(doc, rt, btn, reqRaf, holdOpenDelayMs, holdRingDelayMs) {
       if (!doc || !doc.body || !btn || typeof btn.getBoundingClientRect !== 'function') return null;
       var rect = btn.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-      var profile = resolvePrismThemeProfile(doc, rt);
-      var ringSpec = resolveHoldRingStops(profile);
-      var pad = 3;
-      var w = Math.round(rect.width + pad * 2);
-      var h = Math.round(rect.height + pad * 2);
-      var radius = 10;
+      var spec = resolveHoldRingStops(resolvePrismThemeProfile(doc, rt));
+      var pad = 2, w = Math.round(rect.width + 4), h = Math.round(rect.height + 4);
+      var rw = Math.max(2, w - 2), rh = Math.max(2, h - 2), maxR = Math.min(rw, rh) / 2, r = maxR;
       try {
         if (rt && typeof rt.getComputedStyle === 'function') {
-          var cs = rt.getComputedStyle(btn);
-          var parsedR = parseFloat(cs && cs.borderRadius);
-          if (Number.isFinite(parsedR) && parsedR >= 0) {
-            radius = Math.min(Math.round(h / 2), Math.round(parsedR + pad));
-          }
+          var pr = parseFloat((rt.getComputedStyle(btn) || {}).borderRadius);
+          if (Number.isFinite(pr) && pr >= 0) r = Math.min(maxR, pr + pad - 1);
         }
       } catch (e) {}
-      var wrap = mkEl(doc, 'div', 'ag-pp-hold-ring');
-      markPeriodicOwnedRoot(wrap);
-      setStyleVar(wrap, 'left', Math.round(rect.left - pad) + 'px');
-      setStyleVar(wrap, 'top', Math.round(rect.top - pad) + 'px');
-      setStyleVar(wrap, 'width', w + 'px');
-      setStyleVar(wrap, 'height', h + 'px');
-      var perim = Math.max(40, Math.round(2 * (w + h)));
-      var svg = mkSvg(doc, 'svg', { viewBox: '0 0 ' + w + ' ' + h, fill: 'none' });
-      var defs = mkSvg(doc, 'defs');
-      var gradId = 'ag-pp-ring-grad';
-      var grad = mkSvg(doc, 'linearGradient', { id: gradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-      for (var i = 0; i < ringSpec.stops.length; i += 1) {
-        grad.appendChild(mkSvg(doc, 'stop', { offset: ringSpec.stops[i][0], 'stop-color': ringSpec.stops[i][1] }));
+      var rs = r.toFixed(2), wrap = markPeriodicOwnedRoot(mkEl(doc, 'div', 'ag-pp-hold-ring'));
+      setStyleVar(wrap, 'left', Math.round(rect.left - pad) + 'px'); setStyleVar(wrap, 'top', Math.round(rect.top - pad) + 'px');
+      setStyleVar(wrap, 'width', w + 'px'); setStyleVar(wrap, 'height', h + 'px');
+      var svg = mkSvg(doc, 'svg', { viewBox: '0 0 ' + w + ' ' + h, fill: 'none', 'aria-hidden': 'true' }), defs = mkSvg(doc, 'defs');
+      var grad = mkSvg(doc, 'linearGradient', { id: 'ag-pp-ring-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+      for (var i = 0; i < spec.stops.length; i += 1) grad.appendChild(mkSvg(doc, 'stop', { offset: spec.stops[i][0], 'stop-color': spec.stops[i][1] }));
+      defs.appendChild(grad); svg.appendChild(defs);
+      svg.appendChild(mkSvg(doc, 'rect', { x: '1', y: '1', width: String(rw), height: String(rh), rx: rs, ry: rs, stroke: spec.track, 'stroke-width': '0.9' }));
+      var prog = mkSvg(doc, 'rect', { x: '1', y: '1', width: String(rw), height: String(rh), rx: rs, ry: rs, pathLength: '1', stroke: 'url(#ag-pp-ring-grad)', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-dasharray': '1' });
+      svg.appendChild(prog); wrap.appendChild(svg); doc.body.appendChild(wrap);
+      var stopped = false, anim = null, cRaf = rt && typeof rt.cancelAnimationFrame === 'function' ? rt.cancelAnimationFrame.bind(rt) : null;
+      var hdl = {
+        el: wrap, raf: 0, anim: null,
+        stop: function () {
+          stopped = true;
+          if (anim) { try { if (typeof anim.cancel === 'function') anim.cancel(); } catch (e2) {} anim = hdl.anim = null; }
+          if (hdl.raf && cRaf) cRaf(hdl.raf);
+          hdl.raf = 0;
+        },
+        remove: function () { hdl.stop(); safeRemove(wrap); },
+      };
+      if (isReducedMotion(doc, rt)) { prog.setAttribute('stroke-dashoffset', '0'); prog.setAttribute('opacity', '0.78'); return hdl; }
+      prog.setAttribute('stroke-dashoffset', '1');
+      var rem = Math.max(80, (Number(holdOpenDelayMs) || 420) - (Number(holdRingDelayMs) || 110));
+      if (typeof prog.animate === 'function') {
+        try { anim = prog.animate([{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }], { duration: rem, easing: 'linear', fill: 'forwards' }); } catch (e3) { anim = null; }
+        if (anim) { hdl.anim = anim; return hdl; }
       }
-      defs.appendChild(grad);
-      svg.appendChild(defs);
-      svg.appendChild(
-        mkSvg(doc, 'rect', {
-          x: '1',
-          y: '1',
-          width: String(Math.max(2, w - 2)),
-          height: String(Math.max(2, h - 2)),
-          rx: String(radius),
-          ry: String(radius),
-          stroke: ringSpec.track,
-          'stroke-width': '2',
-        })
-      );
-      var progRect = mkSvg(doc, 'rect', {
-        x: '1',
-        y: '1',
-        width: String(Math.max(2, w - 2)),
-        height: String(Math.max(2, h - 2)),
-        rx: String(radius),
-        ry: String(radius),
-        stroke: 'url(#' + gradId + ')',
-        'stroke-width': '2.2',
-        'stroke-linecap': 'round',
-        'stroke-dasharray': String(perim),
-        'stroke-dashoffset': String(perim),
-      });
-      svg.appendChild(progRect);
-      wrap.appendChild(svg);
-      doc.body.appendChild(wrap);
-      var openMs = Number(holdOpenDelayMs) || 420;
-      var ringMs = Number(holdRingDelayMs) || 110;
-      var remainMs = Math.max(80, openMs - ringMs);
-      var raf = reqRaf
-        ? reqRaf(function () {
-            setStyleVar(progRect, 'transition', 'stroke-dashoffset ' + remainMs + 'ms linear');
-            progRect.setAttribute('stroke-dashoffset', '0');
-          })
-        : 0;
-      return { el: wrap, raf: raf };
+      var now = function () { return rt && rt.performance && typeof rt.performance.now === 'function' ? rt.performance.now() : Date.now(); };
+      var t0 = now();
+      var step = function () {
+        hdl.raf = 0;
+        if (stopped || (doc && doc.hidden) || wrap.isConnected === false) return;
+        var p = Math.max(0, Math.min(1, (now() - t0) / rem));
+        prog.setAttribute('stroke-dashoffset', p >= 1 ? '0' : (1 - p).toFixed(4));
+        if (p < 1 && reqRaf) hdl.raf = reqRaf(step);
+      };
+      if (reqRaf) hdl.raf = reqRaf(step); else prog.setAttribute('stroke-dashoffset', '0');
+      return hdl;
     }
-     
+
+    /* ── Deskmat Topographic Silkscreen & Studio Floor Rig ──────────────────── */
+
     function resolveGrainAssets(rt) {
       if (rt && rt.__agPrismGrainAssets && typeof rt.__agPrismGrainAssets === 'object') {
         return rt.__agPrismGrainAssets;
@@ -1122,7 +973,9 @@
       }
       return null;
     }
+
     var SAFE_SVG_PATH_RE = /^[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\sEe]+$/;
+
     function normalizeSvgAsset(rawAsset, fallbackSize) {
       if (!rawAsset || typeof rawAsset !== 'object') return null;
       var defDim = Number(fallbackSize) > 0 ? Number(fallbackSize) : 2048;
@@ -1141,6 +994,7 @@
       } else if (Number(rawAsset.width) > 0 && Number(rawAsset.height) > 0) {
         viewBoxStr = '0 0 ' + Number(rawAsset.width) + ' ' + Number(rawAsset.height);
       }
+
       var rawPaths = Array.isArray(rawAsset.paths) ? rawAsset.paths : [];
       var paths = [];
       for (var i = 0; i < rawPaths.length; i += 1) {
@@ -1167,6 +1021,7 @@
       if (!paths.length) return null;
       return { viewBox: viewBoxStr, paths: paths };
     }
+
     function appendSvgPathsToNode(doc, svgEl, spec) {
       for (var i = 0; i < spec.paths.length; i += 1) {
         var p = spec.paths[i];
@@ -1184,6 +1039,7 @@
         svgEl.appendChild(mkSvg(doc, 'path', attrs));
       }
     }
+
     function mountDeskmatTopoSvgIfAvailable(doc, stageWrap, rt) {
       if (!doc || !stageWrap) return false;
       if (stageWrap.getAttribute('data-has-topo') === '1') return true;
@@ -1202,6 +1058,7 @@
       stageWrap.setAttribute('data-has-topo', '1');
       return true;
     }
+
     function buildDeskmatStage(doc, rt) {
       var stageWrap = mkEl(doc, 'div', 'ag-pp-deskmat-stage');
       stageWrap.setAttribute('aria-hidden', 'true');
@@ -1218,6 +1075,7 @@
       mountDeskmatTopoSvgIfAvailable(doc, stageWrap, rt);
       return stageWrap;
     }
+
     function mountStudioFloorRig(doc, stageContainer) {
       if (!doc || !stageContainer) return null;
       var haloEl = mkEl(doc, 'div', 'ag-pp-studio-halo');
@@ -1228,7 +1086,9 @@
       stageContainer.appendChild(shadowEl);
       return { haloEl: haloEl, shadowEl: shadowEl };
     }
-     
+
+    /* ── HUD Linear Vector SVG Icons ───────────────────────────────────────── */
+
     function buildHudResetViewSvg(doc) {
       var svg = mkSvg(doc, 'svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       svg.appendChild(mkSvg(doc, 'path', { d: 'M4.3 10.2a8.1 8.1 0 0 1 14.2-3.9', stroke: 'currentColor', 'stroke-width': '1.45', 'stroke-linecap': 'round' }));
@@ -1239,6 +1099,7 @@
       svg.appendChild(mkSvg(doc, 'circle', { cx: '12', cy: '12', r: '0.95', fill: 'currentColor' }));
       return svg;
     }
+
     function buildHudMuteSvg(doc) {
       var svg = mkSvg(doc, 'svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       svg.appendChild(mkSvg(doc, 'path', { d: 'M11 5.4L6.4 9.2H3.5v5.6h2.9L11 18.6V5.4z', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
@@ -1248,12 +1109,14 @@
       svg.appendChild(mkSvg(doc, 'path', { class: 'ag-pp-vol-mute', d: 'M20.6 9.6l-4.8 4.8', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }));
       return svg;
     }
+
     function buildHudCloseSvg(doc) {
       var svg = mkSvg(doc, 'svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       svg.appendChild(mkSvg(doc, 'path', { d: 'M7.2 7.2l9.6 9.6', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }));
       svg.appendChild(mkSvg(doc, 'path', { d: 'M16.8 7.2l-9.6 9.6', stroke: 'currentColor', 'stroke-width': '1.35', 'stroke-linecap': 'round' }));
       return svg;
     }
+
     function buildStageModeIconSvg(doc) {
       var svg = mkSvg(doc, 'svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       var pathNode = mkSvg(doc, 'path', {
@@ -1266,6 +1129,7 @@
       svg.appendChild(pathNode);
       return { svg: svg, path: pathNode };
     }
+
     function buildCardFlipIconSvg(doc) {
       var svg = mkSvg(doc, 'svg', { viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       svg.appendChild(
@@ -1279,11 +1143,14 @@
       );
       return svg;
     }
-     
+
+    /* ── Five-Axis Radar, Telemetry Pulse, Acoustics & Dual-Core Topology ──── */
+
     function computePentagonPoint(cx, cy, radius, idx) {
       var ang = -Math.PI * 0.5 + (idx * Math.PI * 2) / 5;
       return { x: cx + Math.cos(ang) * radius, y: cy + Math.sin(ang) * radius };
     }
+
     function buildPentagonPointsAttr(cx, cy, radius, ratios) {
       var pts = [];
       for (var i = 0; i < 5; i += 1) {
@@ -1293,6 +1160,7 @@
       }
       return pts.join(' ');
     }
+
     function buildPentagonPathAttr(cx, cy, radius) {
       var segs = [];
       for (var i = 0; i < 5; i += 1) {
@@ -1301,6 +1169,7 @@
       }
       return segs.join(' ') + ' Z';
     }
+
     function buildFiveAxisRadarSvg(doc, langOrZh) {
       var cx = 66;
       var cy = 68;
@@ -1313,9 +1182,11 @@
         'aria-hidden': 'true',
         focusable: 'false',
       });
+
       svg.appendChild(mkSvg(doc, 'path', { d: buildPentagonPathAttr(cx, cy, maxR), stroke: 'currentColor', 'stroke-opacity': '0.24', 'stroke-width': '1.05' }));
       svg.appendChild(mkSvg(doc, 'path', { d: buildPentagonPathAttr(cx, cy, maxR * 0.75), stroke: 'currentColor', 'stroke-opacity': '0.14', 'stroke-width': '0.9', 'stroke-dasharray': '2.4 2.2' }));
       svg.appendChild(mkSvg(doc, 'path', { d: buildPentagonPathAttr(cx, cy, maxR * 0.5), stroke: 'currentColor', 'stroke-opacity': '0.12', 'stroke-width': '0.85', 'stroke-dasharray': '2 2.4' }));
+
       var vertexLabels = [];
       for (var s = 0; s < 5; s += 1) {
         var tip = computePentagonPoint(cx, cy, maxR, s);
@@ -1329,6 +1200,7 @@
         svg.appendChild(vLbl);
         vertexLabels.push(vLbl);
       }
+
       var rDefs = mkSvg(doc, 'defs');
       var rFillGrad = mkSvg(doc, 'linearGradient', { id: 'ag-pp-radar-fill-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
       var rFillStop0 = mkSvg(doc, 'stop', { offset: '0%', 'stop-color': '#3B82F6', 'stop-opacity': '0.32' });
@@ -1343,6 +1215,7 @@
       rDefs.appendChild(rFillGrad);
       rDefs.appendChild(rStrokeGrad);
       svg.appendChild(rDefs);
+
       var runnerPoly = mkSvg(doc, 'polygon', {
         class: 'ag-pp-radar-poly-runner',
         'data-radar-role': 'runner-1h',
@@ -1353,6 +1226,7 @@
         'stroke-dasharray': '3.2 2.2',
         'stroke-linejoin': 'round',
       });
+
       var comparePoly = mkSvg(doc, 'polygon', {
         class: 'ag-pp-radar-poly-cmp',
         'data-radar-role': 'compare',
@@ -1363,6 +1237,7 @@
         'stroke-dasharray': '2.8 2.2',
         'stroke-linejoin': 'round',
       });
+
       var dataPoly = mkSvg(doc, 'polygon', {
         class: 'ag-pp-radar-poly',
         'data-radar-role': 'primary',
@@ -1373,6 +1248,7 @@
         'stroke-linejoin': 'round',
       });
       svg.appendChild(dataPoly);
+
       var dots = [];
       for (var d = 0; d < 5; d += 1) {
         var dp = computePentagonPoint(cx, cy, maxR * 0.65, d);
@@ -1380,6 +1256,7 @@
         svg.appendChild(dot);
         dots.push(dot);
       }
+
       return {
         svg: svg,
         poly: dataPoly,
@@ -1398,6 +1275,7 @@
         maxR: maxR,
       };
     }
+
     function updateFiveAxisRadarSvg(radarRefs, scores, accentHex, secondaryHex, glowRgba, runnerScores, compareScores, zh, isLight) {
       if (!radarRefs || !radarRefs.poly) return;
       var arr = Array.isArray(scores) && scores.length >= 5 ? scores : [0.6, 0.6, 0.6, 0.6, 0.3];
@@ -1417,12 +1295,14 @@
         radarRefs.poly.setAttribute('stroke', strokeHex);
         radarRefs.poly.setAttribute('fill', glowRgba || 'rgba(59, 130, 246, 0.24)');
       }
+
       if (Array.isArray(radarRefs.vertexLabels)) {
         var pack = getBentoI18nPack(zh);
         for (var vi = 0; vi < radarRefs.vertexLabels.length && vi < RADAR_AXES.length; vi += 1) {
           radarRefs.vertexLabels[vi].textContent = (pack.radarVerts && pack.radarVerts[vi]) || RADAR_AXES[vi].vertexEn;
         }
       }
+
       var wantRunner = Array.isArray(runnerScores) && runnerScores.length >= 5;
       if (wantRunner && radarRefs.runnerPoly) {
         radarRefs.runnerPoly.setAttribute('points', buildPentagonPointsAttr(radarRefs.cx, radarRefs.cy, radarRefs.maxR, runnerScores));
@@ -1440,6 +1320,7 @@
         safeRemove(radarRefs.runnerPoly);
         radarRefs.runnerMounted = false;
       }
+
       var wantCompare = !wantRunner && Array.isArray(compareScores) && compareScores.length >= 5;
       if (wantCompare && radarRefs.comparePoly) {
         radarRefs.comparePoly.setAttribute('points', buildPentagonPointsAttr(radarRefs.cx, radarRefs.cy, radarRefs.maxR, compareScores));
@@ -1457,6 +1338,7 @@
         safeRemove(radarRefs.comparePoly);
         radarRefs.compareMounted = false;
       }
+
       for (var i = 0; i < 5; i += 1) {
         var rScale = Math.max(0.15, Math.min(1, Number(arr[i]) || 0.5));
         var pt = computePentagonPoint(radarRefs.cx, radarRefs.cy, radarRefs.maxR * rScale, i);
@@ -1468,6 +1350,7 @@
         }
       }
     }
+
     function buildTelemetryPulseSvg(doc) {
       var svg = mkSvg(doc, 'svg', { class: 'ag-pp-pulse-svg', viewBox: '0 0 180 38', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       var defs = mkSvg(doc, 'defs');
@@ -1484,12 +1367,15 @@
       defs.appendChild(grad);
       defs.appendChild(lineGrad);
       svg.appendChild(defs);
+
       for (var ti = 0; ti <= 32; ti += 1) {
         var tx = 4 + (ti / 32) * 172;
         var isMajor = ti % 8 === 0;
         svg.appendChild(mkSvg(doc, 'line', { x1: tx.toFixed(1), y1: isMajor ? '1.5' : '3.5', x2: tx.toFixed(1), y2: '6.5', stroke: 'currentColor', 'stroke-opacity': isMajor ? '0.32' : '0.14', 'stroke-width': isMajor ? '0.9' : '0.7' }));
       }
+
       svg.appendChild(mkSvg(doc, 'line', { x1: '4', y1: '22', x2: '176', y2: '22', stroke: 'currentColor', 'stroke-opacity': '0.12', 'stroke-width': '0.75' }));
+
       var areaPath = mkSvg(doc, 'path', { d: 'M4 22 L176 22 Z', fill: 'url(#ag-pp-pulse-grad)' });
       var linePath = mkSvg(doc, 'path', { d: 'M4 22 L176 22', stroke: 'url(#ag-pp-pulse-stroke-grad)', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
       var endDot = mkSvg(doc, 'circle', { cx: '176', cy: '22', r: '2.2', fill: '#67E8F9' });
@@ -1498,6 +1384,7 @@
       svg.appendChild(endDot);
       return { svg: svg, area: areaPath, line: linePath, dot: endDot, stopTop: stopTop, stopBot: stopBot, lStop0: lStop0, lStop1: lStop1 };
     }
+
     function updateTelemetryPulseSvg(pulseRefs, points, accentHex, secondaryHex) {
       if (!pulseRefs || !pulseRefs.line) return;
       if (!Array.isArray(points) || points.length < 2) {
@@ -1517,6 +1404,7 @@
         mean += Number(arr[mi]) || 0.35;
       }
       mean /= arr.length;
+
       var segs = [];
       var lastX = x0;
       var lastY = yMid;
@@ -1559,6 +1447,7 @@
       if (pulseRefs.stopTop) pulseRefs.stopTop.setAttribute('stop-color', hex);
       if (pulseRefs.stopBot) pulseRefs.stopBot.setAttribute('stop-color', sec);
     }
+
     function buildSoloAcousticsSvg(doc) {
       var svg = mkSvg(doc, 'svg', { class: 'ag-pp-acoustics-svg', viewBox: '0 0 180 36', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       var barCount = 29;
@@ -1576,6 +1465,7 @@
       }
       return { svg: svg, bars: bars };
     }
+
     function updateSoloAcousticsSvg(acRefs, accentHex, secondaryHex, energyNorm, seedNum) {
       if (!acRefs || !Array.isArray(acRefs.bars)) return;
       var hex = accentHex || '#3B82F6';
@@ -1596,6 +1486,7 @@
         rect.setAttribute('opacity', (0.22 + env * 0.72).toFixed(2));
       }
     }
+
     function buildDualCoreTopologySvg(doc) {
       var svg = mkSvg(doc, 'svg', { class: 'ag-pp-topo-svg', viewBox: '0 0 180 26', fill: 'none', 'aria-hidden': 'true', focusable: 'false' });
       svg.appendChild(mkSvg(doc, 'path', { d: 'M38 6 L142 6', stroke: 'var(--pp-orch-bus)', 'stroke-width': '1.35', 'stroke-linecap': 'round' }));
@@ -1605,7 +1496,9 @@
       svg.appendChild(mkSvg(doc, 'circle', { cx: '90', cy: '13', r: '3.2', fill: 'var(--pp-orch-node)', stroke: 'var(--pp-orch-bus)', 'stroke-width': '1.2' }));
       return svg;
     }
-     
+
+    /* ── Bento Twin Cards Builder & Incremental Updater ────────────────────── */
+
     function clearBentoSessionSwitchFade(bentoRefs, rt) {
       if (!bentoRefs) return;
       var clrRaf =
@@ -1628,6 +1521,7 @@
         bentoRefs._sessionFadeTimer = 0;
       }
     }
+
     function triggerBentoSessionSwitchFade(bentoRefs, doc, rt) {
       if (!bentoRefs || isReducedMotion(doc, rt)) return;
       clearBentoSessionSwitchFade(bentoRefs, rt);
@@ -1659,14 +1553,17 @@
         applySessionFade();
       }
     }
+
     function buildBentoTwinCards(doc, handlers, opts) {
       var langInit = (opts && opts.lang) ? (normalizePeriodicLang(opts.lang) || 'en') : (handlers && handlers.lang) ? (normalizePeriodicLang(handlers.lang) || 'en') : ((opts && opts.zh !== undefined) ? (opts.zh ? 'zh-CN' : 'en') : (handlers && handlers.zh !== undefined) ? (handlers.zh ? 'zh-CN' : 'en') : resolveLocale(doc, opts && opts.root));
       var packInit = getBentoI18nPack(langInit);
       var activeHandlers = handlers || {};
-       
+
+      /* Medium & Narrow Top 38px Hardware Bar */
       var compactBar = mkEl(doc, 'div', 'ag-pp-compact-bar');
       markPeriodicOwnedRoot(compactBar);
       compactBar.setAttribute('data-testid', 'ag-pp-compact-summary');
+
       var compactLeft = mkEl(doc, 'div', 'ag-pp-compact-left');
       compactLeft.setAttribute('role', 'button');
       compactLeft.setAttribute('tabindex', '0');
@@ -1677,6 +1574,7 @@
       var compactPillText = mkEl(doc, 'span', '', '6C · High');
       compactModelPill.appendChild(compactPillDot);
       compactModelPill.appendChild(compactPillText);
+
       var compactDot = mkEl(doc, 'span', 'ag-pp-family-dot ag-pp-narrow-only');
       var compactTitle = mkEl(doc, 'span', 'ag-pp-compact-title ag-pp-narrow-only', 'Gemini 4 Carbon');
       var compactMetrics = mkEl(doc, 'span', 'ag-pp-compact-metrics ag-pp-narrow-only', '');
@@ -1687,6 +1585,7 @@
       compactLeft.appendChild(compactTitle);
       compactLeft.appendChild(compactMetrics);
       compactLeft.appendChild(compactToggleLbl);
+
       var compactRight = mkEl(doc, 'div', 'ag-pp-compact-right');
       var compactTeleWrap = mkEl(doc, 'div', 'ag-pp-compact-tele-wrap');
       compactTeleWrap.setAttribute('data-telemetry-available', '0');
@@ -1698,6 +1597,7 @@
       compactTeleWrap.appendChild(compact512k);
       compactTeleWrap.appendChild(compact512kBar);
       var compactCtrls = mkEl(doc, 'div', 'ag-pp-compact-ctrls');
+
       var compactStageBtn = mkEl(doc, 'button', 'ag-pp-machined-btn');
       compactStageBtn.type = 'button';
       var compactModeIcon = buildStageModeIconSvg(doc);
@@ -1706,6 +1606,7 @@
         ev.stopPropagation();
         if (activeHandlers && typeof activeHandlers.onToggleStageMode === 'function') activeHandlers.onToggleStageMode();
       });
+
       var compactMuteBtn = mkEl(doc, 'button', 'ag-pp-machined-btn');
       compactMuteBtn.type = 'button';
       compactMuteBtn.setAttribute('data-muted', '0');
@@ -1714,6 +1615,7 @@
         ev.stopPropagation();
         if (activeHandlers && typeof activeHandlers.onToggleMute === 'function') activeHandlers.onToggleMute();
       });
+
       var compactCloseBtn = mkEl(doc, 'button', 'ag-pp-machined-btn');
       compactCloseBtn.type = 'button';
       compactCloseBtn.appendChild(buildHudCloseSvg(doc));
@@ -1721,11 +1623,13 @@
         ev.stopPropagation();
         if (activeHandlers && typeof activeHandlers.onConfirmClose === 'function') activeHandlers.onConfirmClose();
       });
+
       compactCtrls.appendChild(compactStageBtn);
       compactCtrls.appendChild(compactMuteBtn);
       compactCtrls.appendChild(compactCloseBtn);
       compactRight.appendChild(compactTeleWrap);
       compactRight.appendChild(compactCtrls);
+
       compactBar.appendChild(compactLeft);
       compactBar.appendChild(compactRight);
       compactBar.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
@@ -1739,19 +1643,22 @@
           activeHandlers.onToggleCompactExpand();
         }
       });
-       
+
+      /* Left Wing: MOD-01 // SPEC */
       var grid = mkEl(doc, 'div', 'ag-pp-bento-grid');
       markPeriodicOwnedRoot(grid);
       grid.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       grid.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
       var flipInner = mkEl(doc, 'div', 'ag-pp-flip-inner');
       var specCard = mkEl(doc, 'section', 'ag-pp-bento-card ag-pp-spec-card');
       specCard.setAttribute('data-testid', 'ag-pp-bento-spec-card');
       specCard.setAttribute('data-known-benchmark', '1');
-      
+      // 独立零子节点倒角高光层，隔离光标 CSS 变量写入避免卡片子树样式重算
       var specCardRim = mkEl(doc, 'div', 'ag-pp-card-rim ag-pp-spec-rim');
       specCardRim.setAttribute('aria-hidden', 'true');
       specCard.appendChild(specCardRim);
+
       var specHeader = mkEl(doc, 'div', 'ag-pp-cnc-header');
       var specEngrave = mkEl(doc, 'span', 'ag-pp-cnc-label', 'MOD-01 // SPEC');
       var cardFlipBtn = mkEl(doc, 'button', 'ag-pp-card-flip-btn');
@@ -1767,7 +1674,9 @@
       });
       specHeader.appendChild(specEngrave);
       specHeader.appendChild(cardFlipBtn);
+
       var specBody = mkEl(doc, 'div', 'ag-pp-spec-body');
+
       var specMain = mkEl(doc, 'div', 'ag-pp-spec-main');
       var kickerRow = mkEl(doc, 'div', 'ag-pp-spec-kicker-row');
       var famBadge = mkEl(doc, 'span', 'ag-pp-family-badge');
@@ -1779,6 +1688,7 @@
       var stateTag = mkEl(doc, 'span', 'ag-pp-state-tag ag-pp-bento-foldable', 'ACTIVE');
       kickerRow.appendChild(famBadge);
       kickerRow.appendChild(stateTag);
+
       var titleEl = mkEl(doc, 'h2', 'ag-pp-spec-title', 'Gemini 4 Carbon');
       var microTagsEl = mkEl(doc, 'div', 'ag-pp-micro-tags');
       var microTagNodes = [];
@@ -1788,10 +1698,12 @@
         microTagNodes.push(tagSpan);
       }
       var taglineEl = mkEl(doc, 'p', 'ag-pp-spec-tagline ag-pp-bento-foldable', '');
+
       specMain.appendChild(kickerRow);
       specMain.appendChild(titleEl);
       specMain.appendChild(microTagsEl);
       specMain.appendChild(taglineEl);
+
       var radarPane = mkEl(doc, 'div', 'ag-pp-recess-screen ag-pp-radar-pane ag-pp-bento-foldable');
       var radarCol = mkEl(doc, 'div', 'ag-pp-radar-col');
       var radarSvgRefs = buildFiveAxisRadarSvg(doc, langInit);
@@ -1809,6 +1721,7 @@
       radarLegend.appendChild(legSec);
       radarCol.appendChild(radarSvgRefs.svg);
       radarCol.appendChild(radarLegend);
+
       var radarBarsWrap = mkEl(doc, 'div', 'ag-pp-radar-bars');
       var barRefs = [];
       for (var bi = 0; bi < RADAR_AXES.length; bi += 1) {
@@ -1847,9 +1760,11 @@
       scaleRow.appendChild(scaleTicks);
       scaleRow.appendChild(mkEl(doc, 'span', '', ''));
       radarBarsWrap.appendChild(scaleRow);
+
       radarPane.appendChild(radarCol);
       radarPane.appendChild(radarBarsWrap);
-       
+
+      /* Pure Native Metadata Pane for Unknown / Unlisted Models (isKnownBenchmark === false) */
       var metaPane = mkEl(doc, 'div', 'ag-pp-recess-screen ag-pp-meta-pane ag-pp-bento-foldable');
       metaPane.setAttribute('data-testid', 'ag-pp-unknown-meta-pane');
       var metaKicker = mkEl(doc, 'div', 'ag-pp-meta-kicker', packInit.metaKicker);
@@ -1870,6 +1785,7 @@
       metaPane.appendChild(metaKicker);
       metaPane.appendChild(metaGrid);
       metaPane.appendChild(metaNote);
+
       var effortStrip = mkEl(doc, 'div', 'ag-pp-effort-strip');
       var effortTopRow = mkEl(doc, 'div', 'ag-pp-effort-row-top');
       var effortCapsuleGroup = mkEl(doc, 'div', 'ag-pp-bento-efforts');
@@ -1881,6 +1797,7 @@
       var effortNoteEl = mkEl(doc, 'span', 'ag-pp-bento-eff-note ag-pp-bento-foldable', '');
       effortTopRow.appendChild(effortCapsuleGroup);
       effortTopRow.appendChild(effortNoteEl);
+
       var sourceRow = mkEl(doc, 'div', 'ag-pp-source-row ag-pp-bento-foldable');
       var sourceCiteEl = mkEl(doc, 'div', 'ag-pp-bench-source', BENCHMARK_SOURCE_CITATION);
       var infoBtn = mkEl(doc, 'button', 'ag-pp-info-trigger', 'i');
@@ -1900,8 +1817,10 @@
       sourceRow.appendChild(sourceCiteEl);
       sourceRow.appendChild(infoBtn);
       sourceRow.appendChild(benchTooltip);
+
       effortStrip.appendChild(effortTopRow);
       effortStrip.appendChild(sourceRow);
+
       specBody.appendChild(specMain);
       specBody.appendChild(radarPane);
       specBody.appendChild(metaPane);
@@ -1910,17 +1829,20 @@
       specCard.appendChild(effortStrip);
       flipInner.appendChild(specCard);
       grid.appendChild(flipInner);
-       
+
+      /* Right Wing: MOD-02 // TELEMETRY */
       var rightWing = mkEl(doc, 'div', 'ag-pp-right-wing');
       markPeriodicOwnedRoot(rightWing);
       rightWing.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
       rightWing.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
       var telePod = mkEl(doc, 'section', 'ag-pp-bento-card ag-pp-telemetry-pod');
       telePod.setAttribute('data-testid', 'ag-pp-bento-telemetry-pod');
       telePod.setAttribute('data-telemetry-available', '0');
       var telePodRim = mkEl(doc, 'div', 'ag-pp-card-rim ag-pp-tele-rim');
       telePodRim.setAttribute('aria-hidden', 'true');
       telePod.appendChild(telePodRim);
+
       var teleHeader = mkEl(doc, 'div', 'ag-pp-cnc-header');
       var teleKicker = mkEl(doc, 'span', 'ag-pp-cnc-label', 'MOD-02 // TELEMETRY');
       var cardFlipBackBtn = mkEl(doc, 'button', 'ag-pp-card-flip-btn ag-pp-card-flip-back-btn');
@@ -1936,6 +1858,7 @@
       });
       teleHeader.appendChild(teleKicker);
       teleHeader.appendChild(cardFlipBackBtn);
+
       var machinedCtrls = mkEl(doc, 'div', 'ag-pp-machined-ctrls');
       var stageWell = mkEl(doc, 'div', 'ag-pp-machined-well');
       var stageModeBtn = mkEl(doc, 'button', 'ag-pp-machined-btn ag-pp-stage-mode-btn');
@@ -1953,6 +1876,7 @@
         if (activeHandlers && typeof activeHandlers.onToggleStageMode === 'function') activeHandlers.onToggleStageMode();
       });
       stageWell.appendChild(stageModeBtn);
+
       var muteWell = mkEl(doc, 'div', 'ag-pp-machined-well');
       var quickMuteBtn = mkEl(doc, 'button', 'ag-pp-machined-btn');
       quickMuteBtn.type = 'button';
@@ -1963,6 +1887,7 @@
         if (activeHandlers && typeof activeHandlers.onToggleMute === 'function') activeHandlers.onToggleMute();
       });
       muteWell.appendChild(quickMuteBtn);
+
       var closeWell = mkEl(doc, 'div', 'ag-pp-machined-well');
       var quickCloseBtn = mkEl(doc, 'button', 'ag-pp-machined-btn');
       quickCloseBtn.type = 'button';
@@ -1972,9 +1897,11 @@
         if (activeHandlers && typeof activeHandlers.onConfirmClose === 'function') activeHandlers.onConfirmClose();
       });
       closeWell.appendChild(quickCloseBtn);
+
       machinedCtrls.appendChild(stageWell);
       machinedCtrls.appendChild(muteWell);
       machinedCtrls.appendChild(closeWell);
+
       var teleScreen = mkEl(doc, 'div', 'ag-pp-recess-screen ag-pp-tele-screen');
       teleScreen.setAttribute('data-telemetry-available', '0');
       teleScreen.setAttribute('data-has-pulse', '0');
@@ -1984,33 +1911,40 @@
       teleHealth.setAttribute('data-level', 'offline');
       teleTopRow.appendChild(teleHero512k);
       teleTopRow.appendChild(teleHealth);
+
       var teleOfflineBox = mkEl(doc, 'div', 'ag-pp-tele-offline-box');
       teleOfflineBox.setAttribute('data-testid', 'ag-pp-tele-offline');
       var teleOfflineTitle = mkEl(doc, 'div', 'ag-pp-tele-offline-title', packInit.teleOffTitle);
       var teleOfflineSub = mkEl(doc, 'div', 'ag-pp-tele-offline-sub', packInit.teleOffSub);
       teleOfflineBox.appendChild(teleOfflineTitle);
       teleOfflineBox.appendChild(teleOfflineSub);
+
       var teleSubRow = mkEl(doc, 'div', 'ag-pp-tele-sub-row');
       var bigNumEl = mkEl(doc, 'span', 'ag-pp-tele-big-num', '— / 512K');
       var capLblEl = mkEl(doc, 'span', 'ag-pp-tele-cap-lbl ag-pp-bento-foldable', '—');
       teleSubRow.appendChild(bigNumEl);
       teleSubRow.appendChild(capLblEl);
+
       var crystalBar = mkEl(doc, 'div', 'ag-pp-crystal-bar');
       var crystalFill = mkEl(doc, 'div', 'ag-pp-crystal-fill');
       setStyleVar(crystalFill, 'width', '0%');
       crystalBar.appendChild(crystalFill);
+
       var ticksRow = mkEl(doc, 'div', 'ag-pp-tele-ticks ag-pp-bento-foldable');
       ticksRow.appendChild(mkEl(doc, 'span', '', '0'));
       ticksRow.appendChild(mkEl(doc, 'span', '', '128K'));
       ticksRow.appendChild(mkEl(doc, 'span', '', '384K'));
       ticksRow.appendChild(mkEl(doc, 'span', '', '512K'));
+
       var pulseSvgRefs = buildTelemetryPulseSvg(doc);
+
       var teleMetrics = mkEl(doc, 'div', 'ag-pp-tele-metrics ag-pp-bento-foldable');
       var cacheKv = mkEl(doc, 'span', 'ag-pp-tele-kv');
       var cacheLbl = mkEl(doc, 'span', '', packInit.kv);
       var cacheVal = mkEl(doc, 'strong', '', '—');
       cacheKv.appendChild(cacheLbl);
       cacheKv.appendChild(cacheVal);
+
       var freeKv = mkEl(doc, 'span', 'ag-pp-tele-kv');
       var freeLbl = mkEl(doc, 'span', '', packInit.free);
       var freeVal = mkEl(doc, 'strong', '', '—');
@@ -2018,6 +1952,7 @@
       freeKv.appendChild(freeVal);
       teleMetrics.appendChild(cacheKv);
       teleMetrics.appendChild(freeKv);
+
       teleScreen.appendChild(teleTopRow);
       teleScreen.appendChild(teleOfflineBox);
       teleScreen.appendChild(teleSubRow);
@@ -2025,6 +1960,7 @@
       teleScreen.appendChild(ticksRow);
       teleScreen.appendChild(pulseSvgRefs.svg);
       teleScreen.appendChild(teleMetrics);
+
       var teleSubScreen = mkEl(doc, 'div', 'ag-pp-recess-screen ag-pp-tele-subscreen');
       var soloView = mkEl(doc, 'div', 'ag-pp-solo-view');
       var soloSwitchTitle = mkEl(doc, 'div', 'ag-pp-sub-title', 'High · 0.88U Diamond Prism');
@@ -2040,6 +1976,7 @@
       soloView.appendChild(soloSwitchTitle);
       soloView.appendChild(soloAcousticsRefs.svg);
       soloView.appendChild(pinholeRow);
+
       var orchView = mkEl(doc, 'div', 'ag-pp-orch-view');
       orchView.setAttribute('data-testid', 'ag-pp-dualcore-topology');
       var orchTopoTitle = mkEl(doc, 'div', 'ag-pp-sub-title', packInit.orchTopo);
@@ -2062,13 +1999,16 @@
       orchView.appendChild(orchTopoTitle);
       orchView.appendChild(topoNodes);
       orchView.appendChild(dualCoreTopoSvg);
+
       teleSubScreen.appendChild(soloView);
       teleSubScreen.appendChild(orchView);
-       
+
+      /* Aux Pad Pagination Controls (hidden with zero footprint when auxPageCount <= 1) */
       var auxPager = mkEl(doc, 'div', 'ag-pp-aux-pager');
       markPeriodicOwnedRoot(auxPager);
       auxPager.setAttribute('data-testid', 'ag-pp-aux-pager');
       auxPager.setAttribute('data-show', '0');
+
       var pagerState = { page: 0, count: 1 };
       var auxPrevBtn = mkEl(doc, 'button', 'ag-pp-aux-page-btn', '<');
       auxPrevBtn.type = 'button';
@@ -2082,11 +2022,13 @@
           activeHandlers.onAuxPageChange(nextPage);
         }
       });
+
       var auxMidWrap = mkEl(doc, 'div', 'ag-pp-aux-page-mid');
       var auxDotsWrap = mkEl(doc, 'div', 'ag-pp-aux-page-dots');
       var auxPageTxt = mkEl(doc, 'span', 'ag-pp-aux-page-txt', '1/1');
       auxMidWrap.appendChild(auxDotsWrap);
       auxMidWrap.appendChild(auxPageTxt);
+
       var auxNextBtn = mkEl(doc, 'button', 'ag-pp-aux-page-btn', '>');
       auxNextBtn.type = 'button';
       auxNextBtn.setAttribute('data-testid', 'ag-pp-aux-next');
@@ -2099,15 +2041,18 @@
           activeHandlers.onAuxPageChange(nextPage);
         }
       });
+
       auxPager.appendChild(auxPrevBtn);
       auxPager.appendChild(auxMidWrap);
       auxPager.appendChild(auxNextBtn);
+
       telePod.appendChild(teleHeader);
       telePod.appendChild(machinedCtrls);
       telePod.appendChild(teleScreen);
       telePod.appendChild(teleSubScreen);
       telePod.appendChild(auxPager);
       rightWing.appendChild(telePod);
+
       return {
         compactBar: compactBar,
         compactHwBadge: compactHwBadge,
@@ -2205,6 +2150,7 @@
         _lastPagerSig: '',
       };
     }
+
     function syncAuxPagerDom(bentoRefs, doc, auxPage, auxPageCount, langOrZh, handlers) {
       if (!bentoRefs || !bentoRefs.auxPager) return;
       if (handlers) bentoRefs._handlers = handlers;
@@ -2216,12 +2162,14 @@
         bentoRefs._pagerState.page = page;
         bentoRefs._pagerState.count = total;
       }
+
       if (total <= 1) {
         bentoRefs.auxPager.setAttribute('data-show', '0');
         setStyleVar(bentoRefs.auxPager, 'display', 'none');
         bentoRefs._lastPagerSig = '1:0';
         return;
       }
+
       bentoRefs.auxPager.setAttribute('data-show', '1');
       setStyleVar(bentoRefs.auxPager, 'display', null);
       if (bentoRefs.auxPrevBtn) {
@@ -2230,12 +2178,12 @@
       if (bentoRefs.auxNextBtn) {
         bentoRefs.auxNextBtn.setAttribute('aria-label', pack.auxNext);
       }
-      if (bentoRefs.auxPageTxt) {
-        bentoRefs.auxPageTxt.textContent = (page + 1) + '/' + total;
-      }
+      setTxt(bentoRefs.auxPageTxt, (page + 1) + '/' + total);
+
       var pSig = total + ':' + page + ':' + langKey;
       if (bentoRefs._lastPagerSig === pSig) return;
       bentoRefs._lastPagerSig = pSig;
+
       if (bentoRefs.auxDotsWrap && doc) {
         bentoRefs.auxDotsWrap.textContent = '';
         for (var pi = 0; pi < total; pi += 1) {
@@ -2258,6 +2206,7 @@
         }
       }
     }
+
     function syncBentoTwinCardsDom(bentoRefs, params) {
       if (!bentoRefs || !params || !params.bSpec) return;
       var doc = params.doc || (bentoRefs.specCard && bentoRefs.specCard.ownerDocument) || null;
@@ -2278,19 +2227,24 @@
       var auxPage = Number(params.auxPage) || 0;
       var auxPageCount = Number(params.auxPageCount) || 1;
       var handlers = params.handlers || bentoRefs._handlers || {};
+
       if (params.sessionSwitched) {
         triggerBentoSessionSwitchFade(bentoRefs, doc, rt);
       }
+
       var isLight = Boolean(profile && profile.isLight);
       var isMono = Boolean(profile && profile.isMono);
       var useShortCite =
         (overlayEl && overlayEl.getAttribute && overlayEl.getAttribute('data-source-short') === '1') ||
         ((overlayEl && overlayEl.getAttribute && overlayEl.getAttribute('data-dock-tier')) || 'wide') !== 'wide';
+
       var teleAvailable = Boolean(tele && tele.available === true && Number.isFinite(tele.usedTokens) && Number.isFinite(tele.maxTokens) && tele.maxTokens > 0);
       var isKnownBenchmark = bSpec.isKnownBenchmark !== false && (bSpec.isAvailable === false || Array.isArray(bSpec.scores));
+
       var teleSig = teleAvailable
         ? '1:' + tele.usedTokens + '/' + tele.maxTokens + ':' + (tele.kvCacheRate === null ? 'none' : tele.kvCacheRate) + ':' + (Array.isArray(tele.pulsePoints) ? tele.pulsePoints.length : 0)
         : '0:' + (tele.reason || 'offline');
+
       var bentoSig =
         (profile ? profile.id + ':' + profile.accent + ':' + (isMono ? '1' : '0') : '') +
         '|' + lang +
@@ -2324,9 +2278,12 @@
         '|' + (committed.switchSpec || '') +
         '|' + (committed.litDots || 0) +
         '|' + teleSig;
+
       syncAuxPagerDom(bentoRefs, doc, auxPage, auxPageCount, lang, handlers);
+
       if (bentoRefs._lastDomSig === bentoSig) return;
       bentoRefs._lastDomSig = bentoSig;
+
       var committedAccentHex = isMono
         ? (isLight ? '#334155' : '#E2E8F0')
         : (isLight && committed.accentHexLight ? committed.accentHexLight : committed.accentHex || '#3B82F6');
@@ -2334,6 +2291,7 @@
         ? (isLight ? '#475569' : '#CBD5E1')
         : (isLight && committed.secondaryHexLight ? committed.secondaryHexLight : (committed.secondaryHex || committedAccentHex));
       var committedGlowRgba = isMono ? 'rgba(148, 163, 184, 0.24)' : (committed.glowRgba || 'rgba(59, 130, 246, 0.26)');
+
       var specAccentHex = isMono
         ? (isLight ? '#334155' : '#E2E8F0')
         : (isLight && bSpec.accentHexLight ? bSpec.accentHexLight : bSpec.accentHex || '#3B82F6');
@@ -2341,6 +2299,7 @@
         ? (isLight ? '#475569' : '#CBD5E1')
         : (isLight && bSpec.secondaryHexLight ? bSpec.secondaryHexLight : (bSpec.secondaryHex || specAccentHex));
       var specGlowRgba = isMono ? 'rgba(148, 163, 184, 0.24)' : (bSpec.glowRgba || 'rgba(59, 130, 246, 0.26)');
+
       if (overlayEl) {
         var committedCssSig = committedAccentHex + '|' + committedSecondaryHex + '|' + committedGlowRgba;
         if (bentoRefs._lastCommittedCssSig !== committedCssSig) {
@@ -2358,36 +2317,32 @@
         setStyleVar(bentoRefs.specCard, '--ag-pp-spec-grad', 'linear-gradient(90deg, ' + specAccentHex + ' 0%, ' + specSecondaryHex + ' 100%)');
         setStyleVar(bentoRefs.specCard, '--ag-pp-spec-glow', specGlowRgba);
       }
-      bentoRefs.famText.textContent = bSpec.badge || '';
-      bentoRefs.stateTag.textContent = bSpec.stateText || '';
-      bentoRefs.titleEl.textContent = bSpec.title || '';
-      bentoRefs.taglineEl.textContent = bSpec.tagline || '';
+
+      setTxt(bentoRefs.famText, bSpec.badge || '');
+      setTxt(bentoRefs.stateTag, bSpec.stateText || '');
+      setTxt(bentoRefs.titleEl, bSpec.title || '');
+      setTxt(bentoRefs.taglineEl, bSpec.tagline || '');
+
       if (Array.isArray(bentoRefs.microTagNodes)) {
         var tags = Array.isArray(bSpec.microTags) ? bSpec.microTags : [];
         for (var ti = 0; ti < bentoRefs.microTagNodes.length; ti += 1) {
           var tNode = bentoRefs.microTagNodes[ti];
           var tVal = tags[ti] || '';
-          tNode.textContent = tVal;
+          setTxt(tNode, tVal);
           setStyleVar(tNode, 'display', tVal ? 'inline-flex' : 'none');
         }
       }
-      if (bentoRefs.compactPillText) {
-        bentoRefs.compactPillText.textContent = committed.compactPillLabel || '6C · High';
-      }
-      if (bentoRefs.compactTitle) bentoRefs.compactTitle.textContent = bSpec.title || '';
-      if (bentoRefs.compactMetrics) {
-        bentoRefs.compactMetrics.textContent = isKnownBenchmark
-          ? (bSpec.compactText || '')
-          : (bSpec.activeEffortLabel || bSpec.activeEffort || 'Native');
-      }
-      if (bentoRefs.compactToggleLbl) {
-        bentoRefs.compactToggleLbl.textContent = compactExpanded ? pack.detailsClose : pack.detailsOpen;
-      }
+
+      setTxt(bentoRefs.compactPillText, committed.compactPillLabel || '6C · High');
+      setTxt(bentoRefs.compactTitle, bSpec.title || '');
+      setTxt(bentoRefs.compactMetrics, isKnownBenchmark ? (bSpec.compactText || '') : (bSpec.activeEffortLabel || bSpec.activeEffort || 'Native'));
+      setTxt(bentoRefs.compactToggleLbl, compactExpanded ? pack.detailsClose : pack.detailsOpen);
+
       if (bentoRefs.cardFlipBtn && bentoRefs.cardFlipLabel) {
         bentoRefs.cardFlipBtn.setAttribute('aria-pressed', cardFlipped ? 'true' : 'false');
         var flipText = cardFlipped ? pack.specBtn : '512K';
         var flipTitle = cardFlipped ? pack.flipToSpec : pack.flipToTele;
-        bentoRefs.cardFlipLabel.textContent = flipText;
+        setTxt(bentoRefs.cardFlipLabel, flipText);
         bentoRefs.cardFlipBtn.setAttribute('aria-label', flipTitle);
         bentoRefs.cardFlipBtn.title = flipTitle;
       }
@@ -2395,10 +2350,11 @@
         var backText = pack.specBtn;
         var backTitle = pack.flipToSpec;
         bentoRefs.cardFlipBackBtn.setAttribute('aria-pressed', cardFlipped ? 'true' : 'false');
-        bentoRefs.cardFlipBackLabel.textContent = backText;
+        setTxt(bentoRefs.cardFlipBackLabel, backText);
         bentoRefs.cardFlipBackBtn.setAttribute('aria-label', backTitle);
         bentoRefs.cardFlipBackBtn.title = backTitle;
       }
+
       if (isKnownBenchmark) {
         updateFiveAxisRadarSvg(
           bentoRefs.radarSvgRefs,
@@ -2414,12 +2370,12 @@
         if (bentoRefs.radarLegend && bentoRefs.legPriText && bentoRefs.legSecText) {
           if (bSpec.runnerRatios) {
             bentoRefs.radarLegend.setAttribute('data-show', '1');
-            bentoRefs.legPriText.textContent = bSpec.shortTag || 'Planner';
-            bentoRefs.legSecText.textContent = '1H';
+            setTxt(bentoRefs.legPriText, bSpec.shortTag || 'Planner');
+            setTxt(bentoRefs.legSecText, '1H');
           } else if (bSpec.compareRatios) {
             bentoRefs.radarLegend.setAttribute('data-show', '1');
-            bentoRefs.legPriText.textContent = bSpec.shortTag || pack.hoverTag;
-            bentoRefs.legSecText.textContent = bSpec.compareTag || pack.activeTag;
+            setTxt(bentoRefs.legPriText, bSpec.shortTag || pack.hoverTag);
+            setTxt(bentoRefs.legSecText, bSpec.compareTag || pack.activeTag);
           } else {
             bentoRefs.radarLegend.setAttribute('data-show', '0');
           }
@@ -2431,11 +2387,11 @@
           if (!br) continue;
           var rItem = rows[ri];
           if (rItem) {
-            br.lbl.textContent = (pack.radarAxes && pack.radarAxes[ri]) || rItem.label;
+            setTxt(br.lbl, (pack.radarAxes && pack.radarAxes[ri]) || rItem.label);
             setStyleVar(br.fill, 'width', Math.max(8, Math.min(100, Number(rItem.fillPct) || 20)) + '%');
-            br.val.textContent = rItem.valText;
+            setTxt(br.val, rItem.valText);
             if (br.delta) {
-              br.delta.textContent = rItem.deltaText || '';
+              setTxt(br.delta, rItem.deltaText || '');
               br.delta.setAttribute('data-dir', rItem.deltaDir || '');
               if (rItem.deltaText) hasAnyDelta = true;
             }
@@ -2446,44 +2402,40 @@
         }
       } else {
         if (bentoRefs.specCard) bentoRefs.specCard.setAttribute('data-comparing', '0');
-        if (bentoRefs.metaKicker) {
-          bentoRefs.metaKicker.textContent = pack.metaKicker;
-        }
-        if (bentoRefs.metaModelKey) bentoRefs.metaModelKey.textContent = pack.metaModel;
-        if (bentoRefs.metaModelVal) bentoRefs.metaModelVal.textContent = bSpec.title || '—';
-        if (bentoRefs.metaEffortKey) bentoRefs.metaEffortKey.textContent = pack.metaEffort;
-        if (bentoRefs.metaEffortVal) {
-          bentoRefs.metaEffortVal.textContent = bSpec.activeEffortLabel || bSpec.activeEffort || pack.metaDefault;
-        }
-        if (bentoRefs.metaIdKey) bentoRefs.metaIdKey.textContent = pack.metaId;
+        setTxt(bentoRefs.metaKicker, pack.metaKicker);
+        setTxt(bentoRefs.metaModelKey, pack.metaModel);
+        setTxt(bentoRefs.metaModelVal, bSpec.title || '—');
+        setTxt(bentoRefs.metaEffortKey, pack.metaEffort);
+        setTxt(bentoRefs.metaEffortVal, bSpec.activeEffortLabel || bSpec.activeEffort || pack.metaDefault);
+        setTxt(bentoRefs.metaIdKey, pack.metaId);
         if (bentoRefs.metaIdVal) {
-          var nativeTagText = bSpec.modelId || (Array.isArray(bSpec.microTags) && bSpec.microTags.length ? bSpec.microTags.join(' · ') : '') || bSpec.badge || '—';
-          bentoRefs.metaIdVal.textContent = nativeTagText;
+          setTxt(bentoRefs.metaIdVal, bSpec.modelId || (Array.isArray(bSpec.microTags) && bSpec.microTags.length ? bSpec.microTags.join(' · ') : '') || bSpec.badge || '—');
         }
-        if (bentoRefs.metaNote) {
-          bentoRefs.metaNote.textContent = pack.metaNote;
-        }
+        setTxt(bentoRefs.metaNote, pack.metaNote);
       }
+
       if (bentoRefs.sourceCiteEl) {
-        bentoRefs.sourceCiteEl.textContent = useShortCite ? BENCHMARK_SOURCE_CITATION_SHORT : BENCHMARK_SOURCE_CITATION;
+        setTxt(bentoRefs.sourceCiteEl, useShortCite ? BENCHMARK_SOURCE_CITATION_SHORT : BENCHMARK_SOURCE_CITATION);
         bentoRefs.sourceCiteEl.title = BENCHMARK_SOURCE_CITATION;
       }
       if (bentoRefs.infoBtn && pack.infoAria) {
         bentoRefs.infoBtn.setAttribute('aria-label', pack.infoAria);
       }
       if (bentoRefs.ttHead && Array.isArray(bentoRefs.ttLines)) {
-        bentoRefs.ttHead.textContent = pack.ttHead;
+        setTxt(bentoRefs.ttHead, pack.ttHead);
         var ttCopy = pack.ttLines;
         for (var tli = 0; tli < bentoRefs.ttLines.length; tli += 1) {
-          bentoRefs.ttLines[tli].textContent = ttCopy[tli] || '';
+          setTxt(bentoRefs.ttLines[tli], ttCopy[tli] || '');
         }
       }
+
       var bentoEffSig =
         bSpec.kind +
         ':' + (bSpec.z !== null && bSpec.z !== undefined ? bSpec.z : bSpec.auxIndex) +
         ':' + (orchLatched ? 'orch' : 'solo') +
         ':' + lang +
         '|' + (bSpec.levels || []).map(function (l) { return l.effort + ':' + (l.active ? '1' : '0') + ':' + l.label; }).join(',');
+
       if (bentoRefs.lastBentoEffSig !== bentoEffSig && doc) {
         bentoRefs.lastBentoEffSig = bentoEffSig;
         if (!Array.isArray(bentoRefs._effortBtnPool)) bentoRefs._effortBtnPool = [];
@@ -2493,16 +2445,18 @@
         bentoRefs._effortTargetSpec.kind = bSpec.kind;
         bentoRefs._effortTargetSpec.z = bSpec.z !== undefined ? bSpec.z : null;
         bentoRefs._effortTargetSpec.auxIndex = bSpec.auxIndex !== undefined ? bSpec.auxIndex : null;
+
         var lockedNoteEl = bentoRefs._effortLockedNoteEl;
         if (!lockedNoteEl) {
           lockedNoteEl = mkEl(doc, 'span', 'ag-pp-bento-eff-note', '');
           bentoRefs._effortLockedNoteEl = lockedNoteEl;
           bentoRefs.effortCapsuleGroup.appendChild(lockedNoteEl);
         }
+
         var btnPool = bentoRefs._effortBtnPool;
         var hasLevels = Boolean(bSpec.isAvailable && bSpec.levels && bSpec.levels.length > 0);
         if (!hasLevels) {
-          lockedNoteEl.textContent = bSpec.stateText || pack.locked;
+          setTxt(lockedNoteEl, bSpec.stateText || pack.locked);
           setStyleVar(lockedNoteEl, 'display', '');
           lockedNoteEl.hidden = false;
           lockedNoteEl.removeAttribute('aria-hidden');
@@ -2543,7 +2497,7 @@
               bentoRefs.effortCapsuleGroup.appendChild(cBtn);
               btnPool.push(cBtn);
             }
-            if (cBtn.textContent !== lvl.label) cBtn.textContent = lvl.label;
+            setTxt(cBtn, lvl.label);
             if (cBtn.getAttribute('data-bento-effort') !== lvl.effort) {
               cBtn.setAttribute('data-bento-effort', lvl.effort);
             }
@@ -2573,62 +2527,59 @@
           }
         }
       }
-      bentoRefs.effortNoteEl.textContent = bSpec.tierNote || '';
-       
-      bentoRefs.teleKicker.textContent = 'MOD-02 // TELEMETRY';
+      setTxt(bentoRefs.effortNoteEl, bSpec.tierNote || '');
+
+      /* Right MOD-02: Real 512K Telemetry or Honest Offline Placeholder */
+      setTxt(bentoRefs.teleKicker, 'MOD-02 // TELEMETRY');
       if (bentoRefs.telePod) bentoRefs.telePod.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
       if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
       if (bentoRefs.compactTeleWrap) bentoRefs.compactTeleWrap.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
+
       if (!teleAvailable) {
         var isDisabled = tele && tele.reason === 'disabled';
         bentoRefs.teleHealth.setAttribute('data-level', 'offline');
-        bentoRefs.teleHealth.textContent = isDisabled ? pack.badgeDisabled : pack.badgeOffline;
-        if (bentoRefs.teleOfflineTitle) {
-          bentoRefs.teleOfflineTitle.textContent = isDisabled ? pack.teleDisabledTitle : pack.teleOffTitle;
-        }
-        if (bentoRefs.teleOfflineSub) {
-          bentoRefs.teleOfflineSub.textContent = pack.teleOffSub;
-        }
-        bentoRefs.bigNumEl.textContent = '—';
-        bentoRefs.capLblEl.textContent = '—';
+        setTxt(bentoRefs.teleHealth, isDisabled ? pack.badgeDisabled : pack.badgeOffline);
+        setTxt(bentoRefs.teleOfflineTitle, isDisabled ? pack.teleDisabledTitle : pack.teleOffTitle);
+        setTxt(bentoRefs.teleOfflineSub, pack.teleOffSub);
+        setTxt(bentoRefs.bigNumEl, '—');
+        setTxt(bentoRefs.capLblEl, '—');
         setStyleVar(bentoRefs.crystalFill, 'width', '0%');
-        bentoRefs.cacheLbl.textContent = pack.kv;
-        bentoRefs.cacheVal.textContent = '—';
-        bentoRefs.freeLbl.textContent = pack.free;
-        bentoRefs.freeVal.textContent = '—';
+        setTxt(bentoRefs.cacheLbl, pack.kv);
+        setTxt(bentoRefs.cacheVal, '—');
+        setTxt(bentoRefs.freeLbl, pack.free);
+        setTxt(bentoRefs.freeVal, '—');
         if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-has-pulse', '0');
         updateTelemetryPulseSvg(bentoRefs.pulseSvgRefs, null, committedAccentHex, committedSecondaryHex);
-        if (bentoRefs.compact512k) bentoRefs.compact512k.textContent = pack.teleOff;
+        setTxt(bentoRefs.compact512k, pack.teleOff);
         if (bentoRefs.compact512kFill) setStyleVar(bentoRefs.compact512kFill, 'width', '0%');
       } else {
         var ratio = tele.maxTokens > 0 ? Math.max(0, Math.min(1, tele.usedTokens / tele.maxTokens)) : 0;
         var healthLevel = tele.healthLevel || (ratio > 0.78 ? 'warn' : 'ok');
         bentoRefs.teleHealth.setAttribute('data-level', healthLevel);
-        bentoRefs.teleHealth.textContent = healthLevel === 'warn' ? pack.badgeTight : pack.badgeOptimal;
+        setTxt(bentoRefs.teleHealth, healthLevel === 'warn' ? pack.badgeTight : pack.badgeOptimal);
         var usedLbl = tele.usedLabel || String(tele.usedTokens);
         var maxLbl = tele.maxLabel || String(tele.maxTokens);
         var pctVal = typeof tele.pct === 'number' && Number.isFinite(tele.pct) ? tele.pct : Math.round(ratio * 1000) / 10;
-        bentoRefs.bigNumEl.textContent = usedLbl + ' / ' + maxLbl;
-        bentoRefs.capLblEl.textContent = tele.percentText || pctVal.toFixed(1) + '%';
+        setTxt(bentoRefs.bigNumEl, usedLbl + ' / ' + maxLbl);
+        setTxt(bentoRefs.capLblEl, tele.percentText || pctVal.toFixed(1) + '%');
         var fillPctStr = Math.max(3, Math.min(100, ratio * 100)).toFixed(1) + '%';
         setStyleVar(bentoRefs.crystalFill, 'width', fillPctStr);
-        bentoRefs.cacheLbl.textContent = pack.kv;
-        bentoRefs.cacheVal.textContent =
-          typeof tele.kvCacheRate === 'number' && Number.isFinite(tele.kvCacheRate)
-            ? Math.round(tele.kvCacheRate) + '%'
-            : (tele.cacheText && tele.cacheText !== '—' ? tele.cacheText : '—');
-        bentoRefs.freeLbl.textContent = pack.free;
-        bentoRefs.freeVal.textContent = tele.freeLabel || '—';
+        setTxt(bentoRefs.cacheLbl, pack.kv);
+        setTxt(bentoRefs.cacheVal, typeof tele.kvCacheRate === 'number' && Number.isFinite(tele.kvCacheRate)
+          ? Math.round(tele.kvCacheRate) + '%'
+          : (tele.cacheText && tele.cacheText !== '—' ? tele.cacheText : '—'));
+        setTxt(bentoRefs.freeLbl, pack.free);
+        setTxt(bentoRefs.freeVal, tele.freeLabel || '—');
+
         var hasRealPulse = Array.isArray(tele.pulsePoints) && tele.pulsePoints.length >= 2;
         if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-has-pulse', hasRealPulse ? '1' : '0');
         updateTelemetryPulseSvg(bentoRefs.pulseSvgRefs, hasRealPulse ? tele.pulsePoints : null, committedAccentHex, committedSecondaryHex);
-        if (bentoRefs.compact512k) bentoRefs.compact512k.textContent = usedLbl + ' / ' + maxLbl;
+        setTxt(bentoRefs.compact512k, usedLbl + ' / ' + maxLbl);
         if (bentoRefs.compact512kFill) setStyleVar(bentoRefs.compact512kFill, 'width', fillPctStr);
       }
-       
-      if (bentoRefs.soloSwitchTitle) {
-        bentoRefs.soloSwitchTitle.textContent = committed.switchSpec || 'High · 0.88U Cobalt Diamond Prism';
-      }
+
+      /* Bottom Sub-Screen */
+      setTxt(bentoRefs.soloSwitchTitle, committed.switchSpec || 'High · 0.88U Cobalt Diamond Prism');
       if (bentoRefs.soloAcousticsRefs) {
         var acEnergy = committed.litDots ? 0.45 + committed.litDots * 0.14 : 0.35;
         updateSoloAcousticsSvg(bentoRefs.soloAcousticsRefs, committedAccentHex, committedSecondaryHex, acEnergy, committed.telemetrySeed);
@@ -2639,19 +2590,19 @@
           bentoRefs.pinholeDots[pd].setAttribute('data-lit', pd < litN ? '1' : '0');
         }
       }
-      if (bentoRefs.orchTopoTitle) {
-        bentoRefs.orchTopoTitle.textContent = pack.orchTopo;
-      }
-      if (bentoRefs.plannerRoleEl) bentoRefs.plannerRoleEl.textContent = pack.planner;
-      if (bentoRefs.runnerRoleEl) bentoRefs.runnerRoleEl.textContent = pack.runner;
-      if (bentoRefs.plannerValEl) bentoRefs.plannerValEl.textContent = bSpec.plannerTopoLabel || '6C High';
-      if (bentoRefs.runnerValEl) bentoRefs.runnerValEl.textContent = '1H High';
-       
+      setTxt(bentoRefs.orchTopoTitle, pack.orchTopo);
+      setTxt(bentoRefs.plannerRoleEl, pack.planner);
+      setTxt(bentoRefs.runnerRoleEl, pack.runner);
+      setTxt(bentoRefs.plannerValEl, bSpec.plannerTopoLabel || '6C High');
+      setTxt(bentoRefs.runnerValEl, '1H High');
+
+      /* Integrated Machined Controls */
       var isFull = stageMode === 'fullscreen';
       var modeBtnText = isFull ? pack.inFlowDock : pack.stage3d;
       var modeTitle = isFull ? pack.dockReturn : pack.stageExpand;
       var modePathD = isFull ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
-      bentoRefs.modeLabelSpan.textContent = modeBtnText;
+
+      setTxt(bentoRefs.modeLabelSpan, modeBtnText);
       bentoRefs.stageModeBtn.setAttribute('data-stage-mode', stageMode);
       bentoRefs.stageModeBtn.setAttribute('aria-pressed', isFull ? 'true' : 'false');
       bentoRefs.stageModeBtn.setAttribute('aria-label', modeTitle);
@@ -2666,6 +2617,7 @@
           bentoRefs.compactModeIcon.path.setAttribute('d', modePathD);
         }
       }
+
       var muteTitleText = muted ? pack.unmute : pack.mute;
       var closeTitleText = pack.closeDock;
       bentoRefs.quickMuteBtn.setAttribute('data-muted', muted ? '1' : '0');
@@ -2673,6 +2625,7 @@
       bentoRefs.quickMuteBtn.setAttribute('aria-label', muteTitleText);
       bentoRefs.quickCloseBtn.title = closeTitleText;
       bentoRefs.quickCloseBtn.setAttribute('aria-label', closeTitleText);
+
       if (bentoRefs.compactMuteBtn) {
         bentoRefs.compactMuteBtn.setAttribute('data-muted', muted ? '1' : '0');
         bentoRefs.compactMuteBtn.title = muteTitleText;
@@ -2683,6 +2636,7 @@
         bentoRefs.compactCloseBtn.setAttribute('aria-label', closeTitleText);
       }
     }
+
     return {
       STYLE_ID: STYLE_ID,
       ROOT_ID: ROOT_ID,

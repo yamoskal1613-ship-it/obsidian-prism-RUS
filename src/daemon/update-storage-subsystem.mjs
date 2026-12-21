@@ -30,12 +30,14 @@ import {
   checkActiveHostIdleState,
   snapshotUsageBeforeArchive,
   resolveCdpQuitTarget,
+  isLocalWatcherAlive,
   handleStorageAction,
 } from './storage-guard-actions.mjs';
 import {
   handleRestoreArchiveAction,
   handleStorageSnoozeAction,
   handleGoMemLimitAction,
+  handleMemoryFlushCacheAction,
   handleAddonsAction,
   resolveStorageGuardLanguage,
   checkStorageGuardAndNotify,
@@ -227,6 +229,7 @@ export class UpdateStorageSubsystem {
       new UpdateService({
         currentVersion: cdp?.PLUGIN_VERSION || PKG_VERSION,
         channel: initialUpdateChannel,
+        targetDir: this.rootDir,
       });
     if (_testUpdateService && typeof _testUpdateService.setChannel === 'function') {
       try {
@@ -412,7 +415,10 @@ export class UpdateStorageSubsystem {
     const execPath = hooks?.execPath || process.execPath;
     const execArgv = Array.isArray(hooks?.execArgv) ? [...hooks.execArgv] : [...process.execArgv];
     const hasEntryArg = typeof rawArgv[1] === 'string' && rawArgv[1].trim().length > 0;
-    const fallbackScript = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
+    const bootCandidate = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'boot.mjs');
+    const fallbackScript = fs.existsSync(bootCandidate)
+      ? bootCandidate
+      : path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
     const scriptAndArgs = hasEntryArg
       ? rawArgv.slice(1)
       : [
@@ -504,7 +510,13 @@ export class UpdateStorageSubsystem {
   extractExplicitUpdateChannel(rawInput) { return extractExplicitUpdateChannel(rawInput); }
   buildCombinedUpdateStatus(opts = {}) { return buildCombinedUpdateStatus(this, opts); }
   runUpdateCheck(opts = {}) { return runUpdateCheck(this, opts); }
-  executeRepoAction(rawInput = {}, secondArg = undefined) { return executeRepoAction(this, rawInput, secondArg); }
+  executeRepoAction(rawInput = {}, secondArg = undefined) {
+    const req = typeof rawInput === 'string' ? { ...(secondArg || {}), action: rawInput } : rawInput;
+    if (req?.action === 'gomemlimit-apply') return this.handleGoMemLimitAction('gomemlimit-apply', req);
+    if (req?.action === 'memory-flush-cache') return this.handleMemoryFlushCacheAction(req);
+    return executeRepoAction(this, rawInput, secondArg);
+  }
+  handleMemoryFlushCacheAction(rawInput = {}) { return handleMemoryFlushCacheAction(this, rawInput); }
 
   getAutoArchiveOnExitSetting() { return getAutoArchiveOnExitSetting(this); }
   readStorageGuardState() { return readStorageGuardState(this); }
@@ -560,25 +572,28 @@ export class UpdateStorageSubsystem {
       const convDir = _testOverrides?.convDir || mod.getDefaultConversationsDir();
       const archiveDir = _testOverrides?.archiveDir || mod.getDefaultArchiveDir();
       this.flushCatalogIndexFromMemory(mod, convDir, archiveDir);
+      const taskPayload = {
+        action: 'auto-exit-archive',
+        ...(_testOverrides?.convDir ? { convDir } : {}),
+        ...(_testOverrides?.archiveDir ? { archiveDir } : {}),
+        gracefulQuit: false,
+        relaunch: false,
+        mode: 'subagents',
+        subagentMaxAgeHours: mod.AUTO_ARCHIVE_SUBAGENT_MAX_AGE_HOURS,
+        settleMs: 4000,
+        waitExitTimeoutMs: 30000,
+      };
+      const targetPlatform = _testOverrides?.platform || process.platform;
+      if (targetPlatform === 'win32' && isLocalWatcherAlive(_testOverrides) && typeof mod.writePendingArchiveTask === 'function') {
+        mod.writePendingArchiveTask(archiveDir, { ...taskPayload, convDir, archiveDir });
+        return true;
+      }
       const scriptPath = path.join(this.rootDir, 'sidecars', 'daemon', 'conversation-archive.mjs');
-      mod.spawnDetachedArchiveTask(
-        {
-          action: 'auto-exit-archive',
-          ...(_testOverrides?.convDir ? { convDir } : {}),
-          ...(_testOverrides?.archiveDir ? { archiveDir } : {}),
-          gracefulQuit: false,
-          relaunch: false,
-          mode: 'subagents',
-          subagentMaxAgeHours: mod.AUTO_ARCHIVE_SUBAGENT_MAX_AGE_HOURS,
-          settleMs: 4000,
-          waitExitTimeoutMs: 30000,
-        },
-        {
-          scriptPath,
-          spawnHook: _testOverrides?.spawnHook,
-          disableWmiBreakaway: Boolean(_testOverrides?.disableWmiBreakaway),
-        }
-      );
+      mod.spawnDetachedArchiveTask(taskPayload, {
+        scriptPath,
+        spawnHook: _testOverrides?.spawnHook,
+        disableWmiBreakaway: Boolean(_testOverrides?.disableWmiBreakaway),
+      });
       return true;
     } catch {
       return false;
@@ -590,14 +605,14 @@ export class UpdateStorageSubsystem {
       this._updateInitialTimer = setTimeout(() => {
         this._updateInitialTimer = null;
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckInitialDelayMs);
       this._updateInitialTimer?.unref?.();
 
       this._updateIntervalTimer = setInterval(() => {
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckIntervalMs);
       this._updateIntervalTimer?.unref?.();

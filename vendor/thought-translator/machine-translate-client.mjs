@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 export const ALLOWED_MT_HOSTS = Object.freeze(
   new Set(['translate.googleapis.com', 'www.bing.com'])
 );
-export const GTX_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW', en: 'en', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr', de: 'de', tr: 'tr' });
-export const BING_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr', de: 'de', tr: 'tr' });
+export const GTX_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW', en: 'en', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr', de: 'de', tr: 'tr', vi: 'vi', 'pt-BR': 'pt' });
+export const BING_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', ko: 'ko', ru: 'ru', fr: 'fr', de: 'de', tr: 'tr', vi: 'vi', 'pt-BR': 'pt' });
 
 const GTX_PROBE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=ok';
 const BING_PAGE = 'https://www.bing.com/translator';
@@ -20,7 +20,7 @@ function normLang(lang) {
   if (!s || s === 'auto' || s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
   if (/^zh-(tw|hk|mo|hant)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
   if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
-  for (const [re, code] of [[/^(ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(ko|kr)(?:\b|-)|^korean$/, 'ko'], [/^ru(?:\b|-)|^russian$|^русский$/, 'ru'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'], [/^tr(?:\b|-)|^turkish$|^türkçe$/, 'tr'], [/^en(?:\b|-)|^english$/, 'en']]) {
+  for (const [re, code] of [[/^(ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(ko|kr)(?:\b|-)|^korean$/, 'ko'], [/^ru(?:\b|-)|^russian$|^русский$/, 'ru'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'], [/^tr(?:\b|-)|^turkish$|^türkçe$/, 'tr'], [/^vi(?:\b|-)|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'], [/^pt(?:-br)?(?:\b|-)|^portuguese$|^portugu(?:e|ê)s$/, 'pt-BR'], [/^en(?:\b|-)|^english$/, 'en']]) {
     if (re.test(s)) return code;
   }
   return 'zh-CN';
@@ -216,12 +216,12 @@ export class MachineTranslateClient {
 
   async planRoutes(override = null) {
     const mode = this._getProxyMode(override) || 'auto';
-    const directs = [{ id: 'google:direct', engine: 'google', channel: 'direct', proxy: null }, { id: 'bing:direct', engine: 'bing', channel: 'direct', proxy: null }];
+    const directs = [{ id: 'google:direct', engine: 'google', channel: 'direct', proxy: null, proxyMode: mode }, { id: 'bing:direct', engine: 'bing', channel: 'direct', proxy: null, proxyMode: mode }];
     if (mode === 'direct') return directs;
     const [gP, bP] = await Promise.all([this._resolveProxy(GTX_PROBE, override), this._resolveProxy(BING_PAGE, override)]);
     const proxied = [];
-    if (gP) proxied.push({ id: 'google:proxy', engine: 'google', channel: 'proxy', proxy: gP });
-    if (bP) proxied.push({ id: 'bing:proxy', engine: 'bing', channel: 'proxy', proxy: bP });
+    if (gP) proxied.push({ id: 'google:proxy', engine: 'google', channel: 'proxy', proxy: gP, proxyMode: mode });
+    if (bP) proxied.push({ id: 'bing:proxy', engine: 'bing', channel: 'proxy', proxy: bP, proxyMode: mode });
     return mode === 'custom' ? proxied : [...proxied, ...directs];
   }
 
@@ -239,7 +239,7 @@ export class MachineTranslateClient {
     if (!this._sendRequest) throw new Error('Machine translate transport unavailable');
     const ab = this._makeAbort(ms, sig);
     try {
-      return await this._sendRequest({ url: safeUrl, init: { ...init, redirect: 'error', signal: ab.signal }, channel: route.channel, proxy: route.proxy, engine: route.engine, routeId: route.id });
+      return await this._sendRequest({ url: safeUrl, init: { ...init, redirect: 'error', signal: ab.signal }, channel: route.channel, proxy: route.proxy, engine: route.engine, routeId: route.id, proxyMode: route.proxyMode });
     } finally { ab.cleanup(); }
   }
 

@@ -642,16 +642,18 @@ test('5) prism-rim-canvas: 0-lag scroll/transitionend/animationend & 64ms rect s
     if (String(tag).toLowerCase() === 'canvas') {
       const log = { radials: [], fills: [], clears: 0 };
       drawsByCanvas.set(el, log);
+      const txStack = [];
+      let tx = 0, ty = 0;
       const ctx = {
         globalAlpha: 1,
         lineWidth: 1,
         fillStyle: null,
         strokeStyle: null,
         clearRect() { log.clears++; },
-        save() {},
-        restore() {},
+        save() { txStack.push([tx, ty]); },
+        restore() { const p = txStack.pop(); if (p) { tx = p[0]; ty = p[1]; } },
         clip() {},
-        translate() {},
+        translate(dx, dy) { tx += dx; ty += dy; },
         beginPath() {},
         roundRect() {},
         moveTo() {},
@@ -659,7 +661,7 @@ test('5) prism-rim-canvas: 0-lag scroll/transitionend/animationend & 64ms rect s
         closePath() {},
         fill() {},
         stroke() {},
-        fillRect(x, y, w, h) { log.fills.push({ x, y, w, h }); },
+        fillRect(x, y, w, h) { log.fills.push({ x: x + tx, y: y + ty, w, h, gx: tx, gy: ty }); },
         createRadialGradient(x0, y0, r0, x1, y1, r1) {
           log.radials.push({ x0, y0, r0, x1, y1, r1 });
           return { addColorStop() {} };
@@ -723,7 +725,7 @@ test('5) prism-rim-canvas: 0-lag scroll/transitionend/animationend & 64ms rect s
   }
 
   try {
-    // 1) Initial hover draw + verify local clipped fillRect on large 900x600 mirror canvas
+    // 1) Initial hover draw + verify cached origin-centered 210px cGrad + translated local clipped fillRect on large 900x600 mirror canvas
     ctl.onPointerMove({ clientX: 220, clientY: 400 });
     env.flushRaf(16);
     const cv = mirrorPanel.querySelector('.ag-cs-prism-rim-cv');
@@ -731,72 +733,71 @@ test('5) prism-rim-canvas: 0-lag scroll/transitionend/animationend & 64ms rect s
     const log = drawsByCanvas.get(cv);
     const glow0 = log.radials.find((r) => r.r1 === 210);
     assert.ok(glow0, 'Mirror 210px ambient glow must draw');
-    assert.equal(glow0.x0, 120);
-    assert.equal(glow0.y0, 320);
+    assert.equal(glow0.x0, 0, 'Cached mirror 210px radial gradient must be centered at origin (0,0) and positioned via ctx.translate');
+    assert.equal(glow0.y0, 0);
     assert.equal(log.fills.length, 1);
-    assert.deepEqual(log.fills[0], { x: 0, y: 110, w: 330, h: 420 }, 'Large mirror canvas must clip fillRect to glow bounding box instead of full 900x600');
+    assert.deepEqual(log.fills[0], { x: 0, y: 110, w: 330, h: 420, gx: 120, gy: 320 }, 'Large mirror canvas must translate & clip fillRect to glow bounding box instead of full 900x600');
     assert.ok(log.fills[0].w * log.fills[0].h < 900 * 600 * 0.4, 'Clipped fillRect area must save >60% over full canvas');
 
-    // 2) Scroll moves panel top by +240px with NO ResizeObserver -> FIRST frame after scroll must align 0px error (no 5000ms wait, no 1-frame async lag)
+    // 2) Scroll moves panel top by +240px with NO ResizeObserver -> FIRST frame after scroll must align 0px error & reuse cached cGrad (0 new radials!)
     log.radials.length = 0;
     log.fills.length = 0;
     mirrorPanel._rect = { left: 100, top: 320, right: 1000, bottom: 920, width: 900, height: 600 };
     env.win.dispatchCapture({ type: 'scroll', target: env.body });
     env.flushRaf(16);
-    const glowScroll = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowScroll, 'Scroll must trigger immediate first-frame redraw while pointer is inside');
-    assert.equal(glowScroll.x0, 120);
-    assert.equal(glowScroll.y0, 80, 'Scroll +240px must align localY = 400 - 320 = 80 on frame 1 (0px misalignment)');
+    assert.equal(log.radials.length, 0, 'Subsequent mirror frames must reuse cached cGrad with 0 new createRadialGradient calls');
+    assert.equal(log.fills.length, 1, 'Scroll must trigger immediate first-frame redraw while pointer is inside');
+    assert.equal(log.fills[0].gx, 120);
+    assert.equal(log.fills[0].gy, 80, 'Scroll +240px must align localY = 400 - 320 = 80 on frame 1 (0px misalignment)');
 
     // 3) 0.5px pointer deadzone (0.8px move must NOT be swallowed by legacy 1.5px deadzone)
-    log.radials.length = 0;
+    log.fills.length = 0;
     ctl.onPointerMove({ clientX: 220.8, clientY: 400 });
     env.flushRaf(16);
-    const glowMicro = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowMicro, '0.8px slow pointer movement must redraw instead of sticking on legacy 1.5px deadzone');
-    assert.ok(Math.abs(glowMicro.x0 - 120.8) < 1e-6);
+    assert.equal(log.fills.length, 1, '0.8px slow pointer movement must redraw instead of sticking on legacy 1.5px deadzone');
+    assert.ok(Math.abs(log.fills[0].gx - 120.8) < 1e-6);
 
     // 4) Event-driven rect cache when dom-bus observeSize is active: pure pointer move past 64ms skips timed getBoundingClientRect reflow; markDirty() immediately realigns on the same frame
-    log.radials.length = 0;
+    log.fills.length = 0;
     let rectReadsDuringHover = 0;
     const origGetRect = mirrorPanel.getBoundingClientRect;
     mirrorPanel.getBoundingClientRect = () => { rectReadsDuringHover++; return origGetRect.call(mirrorPanel); };
     mirrorPanel._rect = { left: 100, top: 180, right: 1000, bottom: 780, width: 900, height: 600 };
     ctl.onPointerMove({ clientX: 222, clientY: 400 });
     env.flushRaf(70);
-    const glowHoverCached = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowHoverCached, 'Hover move after >=64ms must still redraw using cached rect');
+    assert.equal(log.fills.length, 1, 'Hover move after >=64ms must still redraw using cached rect');
     assert.equal(rectReadsDuringHover, 0, 'With observeSize active, pure pointer move past 64ms must perform 0 timed getBoundingClientRect reflows');
-    assert.equal(glowHoverCached.x0, 122);
-    assert.equal(glowHoverCached.y0, 80, 'Cached rect keeps prior top=320 until structural/scroll/resize invalidation');
+    assert.equal(log.fills[0].gx, 122);
+    assert.equal(log.fills[0].gy, 80, 'Cached rect keeps prior top=320 until structural/scroll/resize invalidation');
 
     // Structural change (e.g. chat stream push) signals markDirty() -> next frame synchronously realigns to top=180 (localY=220)
-    log.radials.length = 0;
+    log.fills.length = 0;
     ctl.markDirty();
     ctl.onPointerMove({ clientX: 224, clientY: 400 });
     env.flushRaf(16);
     mirrorPanel.getBoundingClientRect = origGetRect;
-    const glowDirty = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowDirty, 'Move after markDirty() must redraw');
-    assert.equal(glowDirty.x0, 124);
-    assert.equal(glowDirty.y0, 220, 'markDirty() invalidation must apply new rect.top=180 on the exact same frame (localY=220)');
+    assert.equal(log.fills.length, 1, 'Move after markDirty() must redraw');
+    assert.equal(log.fills[0].gx, 124);
+    assert.equal(log.fills[0].gy, 220, 'markDirty() invalidation must apply new rect.top=180 on the exact same frame (localY=220)');
 
-    // 5) Entrance transform transitionend (on child) & animationend (on ancestor wrapper) realign on first frame without moving pointer
-    log.radials.length = 0;
+    // 5) P0-3: Descendant transitionend (innerChild) is blocked (0 reflow), while panel self transitionend & ancestor animationend realign on frame 1
+    log.fills.length = 0;
+    const rafBeforeChild = env.rafs.length;
+    env.doc.dispatchCapture({ type: 'transitionend', target: innerChild, propertyName: 'transform' });
+    assert.equal(env.rafs.length, rafBeforeChild, 'Child descendant transitionend inside panel must NOT wake rim canvas');
+
     mirrorPanel._rect = { left: 100, top: 80, right: 1000, bottom: 680, width: 900, height: 600 };
-    env.doc.dispatchCapture({ type: 'transitionend', target: innerChild });
+    env.doc.dispatchCapture({ type: 'transitionend', target: mirrorPanel, propertyName: 'transform' });
     env.flushRaf(16);
-    const glowTrans = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowTrans, 'transitionend inside floating panel must schedule immediate realignment');
-    assert.equal(glowTrans.y0, 320, 'transitionend must realign localY = 400 - 80 = 320 on frame 1');
+    assert.equal(log.fills.length, 1, 'Geometric transitionend on panel itself must schedule immediate realignment');
+    assert.equal(log.fills[0].gy, 320, 'transitionend must realign localY = 400 - 80 = 320 on frame 1');
 
-    log.radials.length = 0;
+    log.fills.length = 0;
     mirrorPanel._rect = { left: 100, top: 140, right: 1000, bottom: 740, width: 900, height: 600 };
     env.doc.dispatchCapture({ type: 'animationend', target: outerWrap });
     env.flushRaf(16);
-    const glowAnim = log.radials.find((r) => r.r1 === 210);
-    assert.ok(glowAnim, 'animationend on ancestor wrapping floating panel must schedule immediate realignment');
-    assert.equal(glowAnim.y0, 260, 'animationend must realign localY = 400 - 140 = 260 on frame 1');
+    assert.equal(log.fills.length, 1, 'animationend on ancestor wrapping floating panel must schedule immediate realignment');
+    assert.equal(log.fills[0].gy, 260, 'animationend must realign localY = 400 - 140 = 260 on frame 1');
 
     // 6) Medium mirror panel (<=120,000 area) also clips 26px cursor reflection halo fillRect
     const smallMirror = env.mkEl(

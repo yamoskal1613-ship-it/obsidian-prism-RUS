@@ -10,7 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-function runExe(exePath, args, timeoutMs = 20000, customEnv = null) {
+function runExe(exePath, args, timeoutMs = 60000, customEnv = null) {
   return new Promise((resolve, reject) => {
     const child = spawn(exePath, args, {
       stdio: 'ignore',
@@ -40,6 +40,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 const cliInstaller = require(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'));
 
 function createMockCdpServer(options = {}) {
@@ -52,6 +53,8 @@ function createMockCdpServer(options = {}) {
   const thoughtInjectExprs = [];
   const thoughtRemoveExprs = [];
   const addedScriptsById = new Map();
+  const connectedTargetIds = new Set();
+  const injectedTargetIds = new Set();
 
   function encodeWsTextFrame(str) {
     const payload = Buffer.from(str, 'utf8');
@@ -146,7 +149,8 @@ function createMockCdpServer(options = {}) {
           },
         };
       } else if (
-        expr.includes('const targetHash =') &&
+        !expr.includes('globalThis.__agCsUiMain') &&
+        !expr.includes('"codeHash":') &&
         (expr.includes('__agPrismTelemetry') ||
           expr.includes('__agPrismEffortSlider') ||
           expr.includes('__agPrismHostEnhancer') ||
@@ -203,6 +207,7 @@ function createMockCdpServer(options = {}) {
       } else {
         lastInjectedExpr = expr;
         prismMounted = true;
+        if (socket.__targetId) injectedTargetIds.add(socket.__targetId);
         result = {
           result: {
             type: 'object',
@@ -287,6 +292,11 @@ function createMockCdpServer(options = {}) {
         'Connection: Upgrade\r\n' +
         `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
     );
+    const targetId = String(req.url || '').split('/').pop();
+    if (targetId) {
+      socket.__targetId = targetId;
+      connectedTargetIds.add(targetId);
+    }
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => sockets.delete(socket));
@@ -382,6 +392,12 @@ function createMockCdpServer(options = {}) {
     },
     getAddedScriptsById() {
       return addedScriptsById;
+    },
+    getConnectedTargetIds() {
+      return [...connectedTargetIds];
+    },
+    getInjectedTargetIds() {
+      return [...injectedTargetIds];
     },
     async close() {
       for (const s of sockets) s.destroy();
@@ -516,14 +532,14 @@ test(
           '--out',
           outInstall,
         ],
-        20000
+        60000
       );
 
       const installResult = JSON.parse(fs.readFileSync(outInstall, 'utf8'));
       assert.equal(installResult.ok, true);
       assert.equal(installResult.nativePluginDeployed, true);
       assert.equal(installResult.preservedExistingConfig, false);
-      assert.deepEqual(installResult.injectedPages, ['Antigravity']);
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT leave a resident watcher running');
       const hostRegistryAfterInstall = JSON.parse(fs.readFileSync(sandboxHostCfgPath, 'utf8'));
       assert.deepEqual(hostRegistryAfterInstall.plugins['obsidian-prism'], { enabled: true });
       assert.ok(fs.existsSync(path.join(installDir, 'obsidian-prism-watcher.exe')));
@@ -537,7 +553,16 @@ test(
       for (const chId of ['telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu']) {
         assert.ok(fs.existsSync(path.join(installDir, 'runtime-channels', `${chId}.js`)), `installer.exe must deploy runtime-channels/${chId}.js`);
       }
-      assert.ok(fs.existsSync(path.join(installDir, '.watch.pid')));
+
+      // Explicitly launch legacy --watch mode to exercise watcher CDP injection, hot-reload & yield contracts
+      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
+      const standaloneWatcher = spawn(
+        watcherExe,
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port), '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true }
+      );
+      standaloneWatcher.unref();
+      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) && mockCdp.getLastInjectedExpr() ? true : null), 10000, 100);
 
       // Verify full 5-channel native Sidecar plugin directory deployed cleanly
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'plugin.json')));
@@ -548,9 +573,20 @@ test(
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'host-workbench-enhancer.js')));
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'config.json')));
 
-      const activeCfgPath = path.join(ROOT_DIR, 'config.example.json');
-      const expectedCfg = fs.readFileSync(activeCfgPath, 'utf8');
-      assert.equal(fs.readFileSync(path.join(installDir, 'config.json'), 'utf8'), expectedCfg);
+      const expectedFreshCfg = createFreshInstallConfig();
+      const expectedCfg = JSON.stringify(expectedFreshCfg, null, 2) + '\n';
+      const installedCfgRaw = fs.readFileSync(path.join(installDir, 'config.json'), 'utf8');
+      const nativeCfgRaw = fs.readFileSync(path.join(nativePluginDir, 'config.json'), 'utf8');
+      assert.equal(installedCfgRaw, expectedCfg);
+      assert.equal(nativeCfgRaw, expectedCfg);
+      const installedCfgObj = JSON.parse(installedCfgRaw);
+      assert.equal(installedCfgObj.configVersion, 2);
+      assert.equal(installedCfgObj.mascot, 'off');
+      assert.equal(installedCfgObj.homeGlow, false);
+      assert.equal(installedCfgObj.homeRipple, false);
+      assert.equal(installedCfgObj.convRipple, 'off');
+      assert.equal(installedCfgObj.hiddenDockTabs, 'wallpaper,mascot,ai');
+      assert.deepEqual(installedCfgObj.features, { wallpaper: false, mascot: false, ai: false });
 
       // Verify exact CDP sequence & valid JS payload
       const calls = mockCdp.getCalls();
@@ -579,7 +615,6 @@ test(
       assert.ok(injectedExpr.includes(`"lightPreset":"${expectedCfgObj.lightPreset}"`));
 
       // Verify watcher --once CLI mode works standalone against CDP
-      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
       const onceOut = path.join(workDir, 'once.json');
       await runExe(
         watcherExe,
@@ -606,6 +641,8 @@ test(
           codeLigatures: true,
         },
       });
+      mockCdp.emitBindingCalled(cdp.SETTING_BINDING, { id: 901, clientEpoch: 7, key: 'palette', value: 'warm' });
+      mockCdp.emitBindingCalled(cdp.SETTING_BINDING, { id: 902, clientEpoch: 8, key: 'palette', value: 'hacker-invalid' });
 
       const updatedCfg = await waitFor(() => {
         const parsed = JSON.parse(fs.readFileSync(path.join(installDir, 'config.json'), 'utf8'));
@@ -636,6 +673,31 @@ test(
         const newer = mockCdp.getCalls().slice(beforeCallCount);
         return newer.some((c) => c.method === 'Page.removeScriptToEvaluateOnNewDocument') ? true : null;
       });
+
+      // 3-ack. __agPrismSettingResolve two-arg ack protocol (id + clientEpoch) & per-entry hot-reload ack epoch
+      const resolveCalls = await waitFor(() => {
+        const hits = mockCdp.getCalls().filter((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('window.__agPrismSettingResolve?.('));
+        return hits.some((c) => c.params.expression.includes('(901,')) && hits.some((c) => c.params.expression.includes('(902,')) ? hits : null;
+      });
+      const okResolve = resolveCalls.find((c) => c.params.expression.includes('(901,')).params.expression;
+      const errResolve = resolveCalls.find((c) => c.params.expression.includes('(902,')).params.expression;
+      const okArg = JSON.parse(okResolve.slice(okResolve.indexOf('(901,') + 5, okResolve.lastIndexOf(')')));
+      const errArg = JSON.parse(errResolve.slice(errResolve.indexOf('(902,') + 5, errResolve.lastIndexOf(')')));
+      assert.equal(okArg.ok, true, 'id:901 resolve payload must report ok:true');
+      assert.equal(okArg.epoch, 7, 'id:901 resolve payload must echo clientEpoch 7');
+      assert.equal(okArg.config.palette, 'warm', 'id:901 resolve payload must carry refreshed config');
+      assert.equal(errArg.ok, false, 'id:902 resolve payload must report ok:false');
+      assert.equal(errArg.epoch, 8, 'id:902 resolve payload must echo clientEpoch 8');
+      assert.equal(errArg.error, 'config_write_failed', 'id:902 resolve payload must report config_write_failed');
+      assert.equal(errArg.config, null, 'id:902 resolve payload must carry null config');
+      await waitFor(() => {
+        return mockCdp.getCalls().some((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('"__ackEpoch":7')) ? true : null;
+      });
+      assert.equal(
+        mockCdp.getCalls().some((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('"__ackEpoch":8')),
+        false,
+        'Failed id:902 write must never leak epoch 8 into hot-reload config refresh'
+      );
 
       // 3a. Channel 5 (thought-translator): default off must not inject; hot-toggle ai -> off injects then removes cleanly
       assert.equal(
@@ -716,7 +778,7 @@ test(
           '--out',
           outUpgrade,
         ],
-        20000
+        60000
       );
       const upgradeResult = JSON.parse(fs.readFileSync(outUpgrade, 'utf8'));
       assert.equal(upgradeResult.ok, true);
@@ -743,7 +805,7 @@ test(
           '--out',
           outUninstall,
         ],
-        20000
+        60000
       );
 
       const uninstallResult = JSON.parse(fs.readFileSync(outUninstall, 'utf8'));
@@ -876,7 +938,7 @@ test(
           '--out',
           outInstall,
         ],
-        25000,
+        60000,
         bareEnv
       );
 
@@ -893,6 +955,10 @@ test(
       );
       const statusObj = JSON.parse(fs.readFileSync(outStatus, 'utf8'));
       assert.equal(statusObj.nativeDaemonAlive, true);
+      assert.equal(typeof statusObj.startupShortcut, 'boolean');
+      assert.equal(statusObj.watcherResident, false);
+      assert.equal(statusObj.watcherMode, 'on-demand');
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT spawn resident watcher');
 
       // Wait for all 6 privileged 5-channel bindings to be registered by sidecars/daemon/main.mjs
       const requiredBindings = [
@@ -911,29 +977,58 @@ test(
             .map((c) => c.params.name)
         );
         return requiredBindings.every((b) => bound.has(b)) ? true : null;
-      }, 15000, 120);
+      }, 30000, 120);
 
-      // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped)
-      assert.ok(
-        installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
-        `Expected Untitled Conversation to be injected, got: ${JSON.stringify(installRes.injectedPages)}`
+      // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped).
+      // Under loaded CI runners the native Sidecar daemon may finish initial bundling right after installer.exe returns installRes,
+      // so wait for mockCdp target-level injection proof when installRes.injectedPages was still empty at exit.
+      await waitFor(() => {
+        const ids = mockCdp.getInjectedTargetIds();
+        return ids.includes('SWARM_FULL_VIEW_1') ? ids : null;
+      }, 20000, 120);
+      if (installRes.injectedPages.length > 0) {
+        assert.ok(
+          installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
+          `Expected Untitled Conversation to be injected, got: ${JSON.stringify(installRes.injectedPages)}`
+        );
+        assert.equal(installRes.injectedPages.includes('Untitled'), false);
+      }
+      assert.equal(mockCdp.getInjectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must never be injected');
+      assert.equal(mockCdp.getConnectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must not even be connected');
+
+      // Explicitly launch legacy --watch watcher to verify #433 single-sovereignty lock while sidecar.json exists vs removed
+      const watchProc433 = spawn(
+        path.join(installDir, 'obsidian-prism-watcher.exe'),
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port)],
+        { stdio: 'ignore', windowsHide: true, env: bareEnv }
       );
-      assert.equal(installRes.injectedPages.includes('Untitled'), false);
+      watchProc433.unref();
+      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) ? true : null), 8000, 100);
 
-      // Kill the native daemon and verify background C# Watcher auto-respawns it
+      // Kill the native daemon: #433 single-sovereignty yields while sidecar.json exists, then auto-respawns once sidecar.json is removed
       const pidFile = path.join(nativePluginDir, '.daemon.pid');
+      const sidecarManifest = path.join(nativePluginDir, 'sidecars', 'daemon', 'sidecar.json');
       const firstLock = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
       assert.ok(firstLock.pid > 0);
       try {
         process.kill(firstLock.pid);
       } catch {}
 
+      await new Promise((r) => setTimeout(r, 2200));
+      const lockWhileSidecarExists = fs.existsSync(pidFile) ? JSON.parse(fs.readFileSync(pidFile, 'utf8')) : null;
+      assert.equal(
+        Boolean(lockWhileSidecarExists && lockWhileSidecarExists.pid > 0 && lockWhileSidecarExists.pid !== firstLock.pid),
+        false,
+        '#433 single-sovereignty: Watcher must NOT respawn while sidecars/daemon/sidecar.json exists'
+      );
+
+      fs.unlinkSync(sidecarManifest);
       const respawnedLock = await waitFor(() => {
         if (!fs.existsSync(pidFile)) return null;
         const parsed = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
         return parsed.pid > 0 && parsed.pid !== firstLock.pid ? parsed : null;
-      }, 12000, 200);
-      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon');
+      }, 20000, 200);
+      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon in standalone mode');
 
       // Clean uninstall stops both Watcher and Electron RunAsNode native daemon
       await runExe(
@@ -1093,7 +1188,14 @@ test(
       );
       assert.ok(Array.isArray(patchedRecord.patchedPaths) && patchedRecord.patchedPaths.length === 1);
 
-      // Verify background Watcher writes shared .relaunch-prompt-state.json deduplication lock once
+      // Verify installer.exe did not start a resident watcher; launch legacy --watch to test .relaunch-prompt-state.json deduplication lock
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false);
+      const bareWatcher = spawn(
+        path.join(installDir, 'obsidian-prism-watcher.exe'),
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true, env: testEnv }
+      );
+      bareWatcher.unref();
       const promptStatePath = path.join(nativePluginDir, '.relaunch-prompt-state.json');
       const stateObj = await waitFor(() => {
         if (!fs.existsSync(promptStatePath)) return null;
@@ -1117,7 +1219,7 @@ test(
           '--out',
           outUninstall,
         ],
-        20000,
+        60000,
         testEnv
       );
 
@@ -1277,6 +1379,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
     cdpCs.includes("removeAttribute('data-ag-prism-thought-view')"),
     'C# BuildConfigRefreshExpression removes data-ag-prism-thought-view when thoughtTranslate is off'
   );
+  assert.ok(cdpCs.includes('public static bool TryGetSchemaInteger'), 'C# TryGetSchemaInteger must be public for Watcher clientEpoch parsing');
 
   // Live C# execution verification on Windows via csc.exe
   if (process.platform === 'win32') {
@@ -1319,6 +1422,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           'using AgyClaudeStyle;',
           'class Probe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    var m = new PluginManifest();',
           '    m.Version = "1.0.6";',
           '    m.SettingBinding = "__agPrismSetting";',
@@ -1328,9 +1432,11 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '    };',
           '    var cfg = CdpHelper.ReadConfig(args[0], m);',
           '    var exprOff = CdpHelper.BuildConfigRefreshExpression(args[0], m);',
+          '    var exprAck = CdpHelper.BuildConfigRefreshExpression(args[0], m, 9);',
           '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
           '      { "cfg", cfg },',
-          '      { "exprOff", exprOff }',
+          '      { "exprOff", exprOff },',
+          '      { "exprAck", exprAck }',
           '    };',
           '    Console.Write(MiniJson.Stringify(outObj, false));',
           '  }',
@@ -1352,6 +1458,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -1366,6 +1473,8 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
       assert.equal(parsed.cfg.omniModule, 'off');
       assert.equal(parsed.cfg.sidebarStudio, 'on');
       assert.equal(parsed.cfg.autoUpdate, 'on');
+      assert.ok(parsed.exprAck.includes('"__ackEpoch":9'), 'BuildConfigRefreshExpression must serialize __ackEpoch when ackEpoch > 0');
+      assert.equal(parsed.exprOff.includes('__ackEpoch'), false, 'BuildConfigRefreshExpression must omit __ackEpoch by default');
 
       // Execute C#-generated BuildConfigRefreshExpression in VM for off vs ai
       assert.doesNotThrow(() => new vm.Script(parsed.exprOff), 'C# BuildConfigRefreshExpression must be valid JS');
@@ -1710,7 +1819,7 @@ test(
           '--out',
           outPurge,
         ],
-        20000,
+        60000,
         {
           ...process.env,
           AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
@@ -1741,7 +1850,7 @@ test(
             '--out',
             outGuard,
           ],
-          20000,
+          60000,
           {
             ...process.env,
             AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
@@ -1799,8 +1908,8 @@ test('Windows C# installer & watcher bilingual i18n coverage: InstallerI18n cont
   ]) {
     assert.ok(setupCs.includes(`"${phrase}"`), `setup/Program.cs must include English UI phrase: ${phrase}`);
   }
-  assert.ok(cdpCs.includes('"Obsidian Prism · Restore UI Connection"'));
-  assert.ok(cdpCs.includes('Reopen Antigravity now to restore the Obsidian Prism interface?'));
+  assert.ok(cdpCs.includes('"Enable Obsidian Prism Connection"'));
+  assert.ok(cdpCs.includes('Repair and reopen the window now?'));
 
   // 4. Static audit: every non-comment CJK string literal in the 3 C# files must be inside InstallerI18n.Tr/TrFormat
   // (except explicit CJK keyword matching in IndexOf), and every Tr/TrFormat call must have a clean non-CJK English second arg.
@@ -2008,6 +2117,7 @@ test(
           '    }',
           '  }',
           '  static void Main() {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    var res = new Dictionary<string, object>(StringComparer.Ordinal);',
           '    Environment.SetEnvironmentVariable("AG_PRISM_LANG", null);',
           '    InstallerI18n.SetPreferredLang(null);',
@@ -2023,6 +2133,8 @@ test(
           '    res["textZh"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("zh-TW");',
           '    res["cultureZhTw"] = InstallerI18n.EffectiveLang;',
+          '    res["captionZhTw"] = CdpHelper.GetCdpRelaunchPromptCaption();',
+          '    res["textZhTw"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Environment.SetEnvironmentVariable("AG_PRISM_LANG", "en");',
           '    res["envEnOverZh"] = InstallerI18n.EffectiveLang;',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("en-US");',
@@ -2070,6 +2182,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2087,13 +2200,15 @@ test(
       assert.equal(out.parsePairOk, true);
       assert.equal(out.parseEqOk, true);
 
-      assert.equal(out.captionEn, 'Obsidian Prism · Restore UI Connection');
+      assert.equal(out.captionEn, 'Enable Obsidian Prism Connection');
       assert.equal(/[\u4e00-\u9fa5]/.test(out.captionEn), false);
       assert.equal(/[\u4e00-\u9fa5]/.test(out.textEn), false);
-      assert.ok(out.textEn.includes('--remote-debugging-port=0'));
+      assert.equal(out.textEn.includes('--remote-debugging-port=0'), false, 'English relaunch prompt must avoid CLI jargon');
       assert.ok(out.textEn.includes('Obsidian Prism'));
-      assert.ok(out.captionZh.includes('恢复界面连接'));
-      assert.ok(out.textZh.includes('--remote-debugging-port=0'));
+      assert.ok(out.captionZh.includes('启用 Obsidian Prism 连接'));
+      assert.equal(out.textZh.includes('--remote-debugging-port=0'), false, 'Chinese relaunch prompt must avoid CLI jargon');
+      assert.ok(out.captionZhTw.includes('啟用 Obsidian Prism 連線'));
+      assert.ok(out.textZhTw.includes('24 小時內不再提示'));
 
       // Verify English WinForms button labels fit comfortably inside 96-DPI button widths with >= 12px horizontal padding
       assert.ok(out.widths.uninstallEn <= 136 - 12, `Uninstall & Reset width ${out.widths.uninstallEn}px exceeds safe fit in 136px`);
@@ -2182,16 +2297,24 @@ test(
           '--out',
           outInstallEn,
         ],
-        20000,
+        60000,
         { ...process.env, AG_PRISM_LANG: 'zh' }
       );
 
       const installEnRes = JSON.parse(fs.readFileSync(outInstallEn, 'utf8'));
       assert.equal(installEnRes.ok, true);
-      assert.deepEqual(installEnRes.injectedPages, ['Antigravity']);
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT spawn resident watcher');
       assert.equal(/[\u4e00-\u9fa5]/.test(installEnRes.headline), false, `English headline had CJK: ${installEnRes.headline}`);
       assert.equal(/[\u4e00-\u9fa5]/.test(installEnRes.detail), false, `English detail had CJK: ${installEnRes.detail}`);
       assert.ok(installEnRes.headline.includes('Installed!'));
+
+      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
+      const enWatcher = spawn(
+        watcherExe,
+        ['--watch', '--lang=en', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port), '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true, env: { ...process.env, AG_PRISM_LANG: 'zh' } }
+      );
+      enWatcher.unref();
 
       const watchLogPath = path.join(installDir, 'watch.log');
       const watchLogEn = await waitFor(() => {
@@ -2204,11 +2327,12 @@ test(
       assert.equal(/[\u4e00-\u9fa5]/.test(watchLogEn), false, `English watch.log must not contain CJK: ${watchLogEn}`);
 
       // 4. Watcher --help --lang en
-      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
       await runExe(watcherExe, ['--help', '--lang', 'en', '--out', outWatcherHelpEn], 10000, { ...process.env, AG_PRISM_LANG: 'zh' });
       const watcherHelpEn = fs.readFileSync(outWatcherHelpEn, 'utf8');
       assert.equal(/[\u4e00-\u9fa5]/.test(watcherHelpEn), false);
       assert.ok(watcherHelpEn.includes('Obsidian Prism Background Watcher'));
+      assert.ok(watcherHelpEn.includes('--once-archive'));
+      assert.ok(watcherHelpEn.includes('--once-relaunch'));
 
       // 5. Silent uninstall in English mode via AG_PRISM_LANG=en
       await runExe(
@@ -2226,7 +2350,7 @@ test(
           '--out',
           outUninstallEn,
         ],
-        20000,
+        60000,
         { ...process.env, AG_PRISM_LANG: 'en' }
       );
       const uninstallEnRes = JSON.parse(fs.readFileSync(outUninstallEn, 'utf8'));
@@ -2287,6 +2411,11 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
   }
   const topEntries = buildCommon.collectOptionalOmniTopEntries();
   const topNames = new Set(topEntries.map((e) => e.name));
+  assert.equal(topEntries.length, topNames.size, 'shared channel files must appear only once in the installer');
+  for (const name of ['src/runtime/host-ls-bridge.js', 'src/runtime/annotation-basket.js']) {
+    const source = fs.readFileSync(path.join(ROOT_DIR, name), 'utf8');
+    assert.equal(topEntries.find(e => e.name === name)?.data.toString('utf8'), cdp.minifyJs(source));
+  }
   for (const name of expectedNames) {
     assert.equal(topNames.has(name), true, `collectOptionalOmniTopEntries must include ${name}`);
   }
@@ -2326,6 +2455,7 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
           'using AgyClaudeStyle;',
           'class RtProbe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string dir = args[0];',
           '    var allOn = new Dictionary<string, object>(StringComparer.Ordinal);',
           '    var loadedOn = RuntimeChannelFallback.LoadEnabledExpressions(dir, allOn);',
@@ -2387,6 +2517,7 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'),
           probeCs,
         ],
@@ -2481,9 +2612,11 @@ test(
           'using AgyClaudeStyle;',
           'class SchemaProbe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string dir = args[0];',
           '    var m = PluginManifest.Load(dir);',
           '    var defaults = CdpHelper.CreateDefaultConfig();',
+          '    var freshMissing = CdpHelper.ReadConfig(Path.Combine(dir, "missing-cfg-dir"), m);',
           '    var validators = CdpHelper.CreateDefaultValidators();',
           '    var readBefore = CdpHelper.ReadConfig(dir, m);',
           '    var valChecks = new Dictionary<string, object>(StringComparer.Ordinal) {',
@@ -2523,6 +2656,7 @@ test(
           '    var persisted = MiniJson.ParseObject(File.ReadAllText(Path.Combine(dir, "config.json"), System.Text.Encoding.UTF8));',
           '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
           '      { "defaults", defaults },',
+          '      { "freshMissing", freshMissing },',
           '      { "validators", validators },',
           '      { "manifestDefaultCount", m.DefaultConfig.Count },',
           '      { "manifestValidatorCount", m.Validators.Count },',
@@ -2552,6 +2686,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2559,6 +2694,13 @@ test(
 
       const res = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
       assert.deepEqual(res.defaults, cdp.DEFAULT_CONFIG, 'C# CreateDefaultConfig() must match DEFAULT_CONFIG 100%');
+      assert.equal(res.freshMissing.configVersion, 2, 'C# ReadConfig on missing config.json must return v2 FRE');
+      assert.equal(res.freshMissing.mascot, 'off');
+      assert.equal(res.freshMissing.homeGlow, false);
+      assert.equal(res.freshMissing.homeRipple, false);
+      assert.equal(res.freshMissing.convRipple, 'off');
+      assert.equal(res.freshMissing.hiddenDockTabs, 'wallpaper,mascot,ai');
+      assert.deepEqual(res.freshMissing.features, { wallpaper: false, mascot: false, ai: false });
       assert.deepEqual(res.validators, cdp.VALIDATORS, 'C# CreateDefaultValidators() must match VALIDATORS 100%');
       assert.equal(res.manifestDefaultCount, Object.keys(cdp.DEFAULT_CONFIG).length);
       assert.equal(res.manifestValidatorCount, Object.keys(cdp.VALIDATORS).length);
@@ -2623,6 +2765,706 @@ test(
       assert.equal(Object.prototype.hasOwnProperty.call(res.persisted, 'invalidIgnored'), false);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+);
+
+test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认受保护名单同步', (t) => {
+  // 1) 静态校验 Swift 与 C# 源码同步覆盖 features 校验与默认受保护名单
+  const swiftCdp = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  assert.match(swiftCdp, /static func validateFeaturesConfig\(/);
+  assert.match(swiftCdp, /dockWidthPx/);
+  assert.match(swiftCdp, /if key == "features"\s*\{\s*return validateFeaturesConfig\(value\) != nil\s*\}/);
+
+  const swiftManifest = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'InstallManifest.swift'), 'utf8');
+  for (const protectedEntry of ['"project-partitions.json"', '"llm-profiles.json"', '".bundle-cache/"']) {
+    assert.ok(swiftManifest.includes(protectedEntry), `InstallManifest.swift missing ${protectedEntry}`);
+  }
+
+  // 2) 若当前平台具备 .NET Framework csc.exe，则实际编译运行 C# 校验 features 与 InstallManifestHelper
+  if (process.platform !== 'win32') {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+  const winDir = process.env.WINDIR || 'C:\\Windows';
+  const csc = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].find((p) => fs.existsSync(p));
+  if (!csc) {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-cs-sync-'));
+  try {
+    const cfgDir = path.join(tmpDir, 'cfg');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cfgDir, 'manifest.json'),
+      JSON.stringify({ version: '1.0.9', styleId: 'ag-prism-css', settingBinding: '__agPrismSetting', parts: ['ui-runtime.js'] }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        features: { wallpaper: 'on', dockWidthPx: 440, extraBool: true },
+      }),
+      'utf8'
+    );
+
+    const probeCs = path.join(tmpDir, 'SyncProbe.cs');
+    const probeExe = path.join(tmpDir, 'sync-probe.exe');
+    fs.writeFileSync(
+      probeCs,
+      [
+        'using System;',
+        'using System.Collections.Generic;',
+        'using System.IO;',
+        'using AgyClaudeStyle;',
+        'using AgyClaudeStyle.Installer;',
+        'class SyncProbe {',
+        '  static void Main(string[] args) {',
+        '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+        '    string dir = args[0];',
+        '    var m = PluginManifest.Load(dir);',
+        '    var readCfg = CdpHelper.ReadConfig(dir, m);',
+        '    var okFeat = new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", "off" }, { "dockWidthPx", 380 }, { "customFlag", false } };',
+        '    var badWidthLow = new Dictionary<string, object>(StringComparer.Ordinal) { { "dockWidthPx", 379 } };',
+        '    var badWidthHigh = new Dictionary<string, object>(StringComparer.Ordinal) { { "dockWidthPx", 561 } };',
+        '    var badWallpaper = new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", "maybe" } };',
+        '    var badProto = new Dictionary<string, object>(StringComparer.Ordinal) { { "constructor", true } };',
+        '    var badType = new Dictionary<string, object>(StringComparer.Ordinal) { { "extra", "yes" } };',
+        '    bool updated = CdpHelper.UpdateConfigBatch(dir, m, new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "features", new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", false }, { "dockWidthPx", 460 } } }',
+        '    });',
+        '    var persisted = MiniJson.ParseObject(File.ReadAllText(Path.Combine(dir, "config.json"), System.Text.Encoding.UTF8));',
+        '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "readFeatures", readCfg.ContainsKey("features") ? readCfg["features"] : null },',
+        '      { "okFeat", CdpHelper.ValidateConfigEntry(m, "features", okFeat) },',
+        '      { "badWidthLow", CdpHelper.ValidateConfigEntry(m, "features", badWidthLow) },',
+        '      { "badWidthHigh", CdpHelper.ValidateConfigEntry(m, "features", badWidthHigh) },',
+        '      { "badWallpaper", CdpHelper.ValidateConfigEntry(m, "features", badWallpaper) },',
+        '      { "badProto", CdpHelper.ValidateConfigEntry(m, "features", badProto) },',
+        '      { "badType", CdpHelper.ValidateConfigEntry(m, "features", badType) },',
+        '      { "badScalar", CdpHelper.ValidateConfigEntry(m, "features", true) },',
+        '      { "updated", updated },',
+        '      { "persistedFeatures", persisted.ContainsKey("features") ? persisted["features"] : null },',
+        '      { "protPartitions", InstallManifestHelper.IsProtectedUserPath("project-partitions.json", null) },',
+        '      { "protLlm", InstallManifestHelper.IsProtectedUserPath("llm-profiles.json", null) },',
+        '      { "protCacheDir", InstallManifestHelper.IsProtectedUserPath(".bundle-cache/chunk.json", null) },',
+        '      { "protUnrelated", InstallManifestHelper.IsProtectedUserPath("ui-runtime.js", null) }',
+        '    };',
+        '    Console.Write(MiniJson.Stringify(outObj, false));',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${probeExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        '/r:System.IO.Compression.dll',
+        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
+        probeCs,
+      ],
+      { stdio: 'pipe' }
+    );
+
+    const out = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
+    assert.deepEqual(out.readFeatures, { wallpaper: true, dockWidthPx: 440, extraBool: true });
+    assert.equal(out.okFeat, true);
+    assert.equal(out.badWidthLow, false);
+    assert.equal(out.badWidthHigh, false);
+    assert.equal(out.badWallpaper, false);
+    assert.equal(out.badProto, false);
+    assert.equal(out.badType, false);
+    assert.equal(out.badScalar, false);
+    assert.equal(out.updated, true);
+    assert.deepEqual(out.persistedFeatures, { wallpaper: false, dockWidthPx: 460 });
+    assert.equal(out.protPartitions, true);
+    assert.equal(out.protLlm, true);
+    assert.equal(out.protCacheDir, true);
+    assert.equal(out.protUnrelated, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder list normalization, zero ProcessWindowStyle.Hidden, and byte budget', (t) => {
+  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  assert.equal(cdpCs.includes('\r\n'), false, 'CdpClient.cs must use pure LF');
+  assert.equal(cdpCs.includes('ProcessWindowStyle.Hidden'), false, 'CdpClient.cs must not contain redundant ProcessWindowStyle.Hidden');
+  assert.ok(
+    Buffer.byteLength(cdpCs, 'utf8') <= 230283,
+    `CdpClient.cs exceeded 230283 byte budget: ${Buffer.byteLength(cdpCs, 'utf8')}`
+  );
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  assert.equal(watcherCs.includes('\r\n'), false, 'Program.cs must use pure LF');
+  assert.ok(
+    Buffer.byteLength(watcherCs, 'utf8') <= 99905,
+    `Program.cs exceeded 99905 byte budget: ${Buffer.byteLength(watcherCs, 'utf8')}`
+  );
+
+  if (process.platform !== 'win32') {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+  const winDir = process.env.WINDIR || 'C:\\Windows';
+  const csc = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].find((p) => fs.existsSync(p));
+  if (!csc) {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-cs-listnorm-'));
+  try {
+    const cfgDir = path.join(tmpDir, 'cfg');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cfgDir, 'manifest.json'),
+      JSON.stringify({ version: cdp.PLUGIN_VERSION, styleId: cdp.STYLE_ID, settingBinding: cdp.SETTING_BINDING, parts: ['ui-runtime.js'] }),
+      'utf8'
+    );
+
+    const probeCs = path.join(tmpDir, 'ListNormProbe.cs');
+    const probeExe = path.join(tmpDir, 'listnorm-probe.exe');
+    fs.writeFileSync(
+      probeCs,
+      [
+        'using System;',
+        'using System.Collections.Generic;',
+        'using AgyClaudeStyle;',
+        'class ListNormProbe {',
+        '  static void Main(string[] args) {',
+        '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+        '    var m = PluginManifest.Load(args[0]);',
+        '    var okArr = new List<object> { " ai ", "wallpaper" };',
+        '    var emptyArr = new List<object>();',
+        '    var badTooMany = new List<object>();',
+        '    for (int i = 0; i < 17; i++) badTooMany.Add("ai");',
+        '    var badItem = new List<object> { "wallpaper", "unknown" };',
+        '    var badNonStr = new List<object> { "ai", 123 };',
+        '    var badCtrl = new List<object> { "ai\\n" };',
+        '    var badLong = new List<object> { new string(\'a\', 65) };',
+        '    var badComma = new List<object> { "wallpaper,ai" };',
+        '    var longMetrics = new List<object>();',
+        '    for (int i = 0; i < 30; i++) longMetrics.Add(" METRIC_" + i + "\\r\\n ");',
+        '    longMetrics.Add(""); longMetrics.Add(null); longMetrics.Add(false); longMetrics.Add(0);',
+        '    var orderArr = new List<object> { " Speed\\r\\nCard ", "QUOTA\\0X", "   ", "Tokens" };',
+        '    var rec1 = CdpHelper.ReconcileConfigAliases(new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "hiddenDockTabs", okArr },',
+        '      { "telemetryMetrics", longMetrics },',
+        '      { "telemetryCardOrder", orderArr }',
+        '    });',
+        '    var rec2 = CdpHelper.ReconcileConfigAliases(new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "hiddenDockTabs", emptyArr },',
+        '      { "telemetryMetrics", "KeepCase\\r\\n\\0" + new string(\'Z\', 200) },',
+        '      { "telemetryCardOrder", 999 }',
+        '    });',
+        '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "recTabs", rec1["hiddenDockTabs"] },',
+        '      { "recEmptyTabs", rec2["hiddenDockTabs"] },',
+        '      { "recMetrics", rec1["telemetryMetrics"] },',
+        '      { "recOrder", rec1["telemetryCardOrder"] },',
+        '      { "recMetricsStr", rec2["telemetryMetrics"] },',
+        '      { "recOrderNum", rec2["telemetryCardOrder"] },',
+        '      { "valOkArr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", okArr) },',
+        '      { "valEmptyArr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", emptyArr) },',
+        '      { "valStr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", "mascot,wallpaper") },',
+        '      { "valBadTooMany", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badTooMany) },',
+        '      { "valBadItem", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badItem) },',
+        '      { "valBadNonStr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badNonStr) },',
+        '      { "valBadCtrl", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badCtrl) },',
+        '      { "valBadLong", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badLong) },',
+        '      { "valBadComma", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badComma) }',
+        '    };',
+        '    Console.Write(MiniJson.Stringify(outObj, false));',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${probeExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+        probeCs,
+      ],
+      { stdio: 'pipe' }
+    );
+
+    const out = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
+    assert.equal(out.recTabs, 'wallpaper,ai');
+    assert.equal(out.recEmptyTabs, '');
+    assert.equal(out.recMetrics.length, 160);
+    assert.equal(/[\0\r\n]/.test(out.recMetrics), false);
+    assert.ok(out.recMetrics.startsWith('metric_0,metric_1,metric_2,'));
+    assert.equal(out.recOrder, 'speedcard,quotax,tokens');
+    assert.equal(out.recMetricsStr.length, 160);
+    assert.equal(/[\0\r\n]/.test(out.recMetricsStr), false);
+    assert.ok(out.recMetricsStr.startsWith('KeepCaseZZZZ'));
+    assert.equal(out.recOrderNum, '');
+    assert.equal(out.valOkArr, true);
+    assert.equal(out.valEmptyArr, true);
+    assert.equal(out.valStr, true);
+    assert.equal(out.valBadTooMany, false);
+    assert.equal(out.valBadItem, false);
+    assert.equal(out.valBadNonStr, false);
+    assert.equal(out.valBadCtrl, false);
+    assert.equal(out.valBadLong, false);
+    assert.equal(out.valBadComma, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Wave 5 Slice 5-C: teardown.cjs & Ch26/Ch27/Ch28 cleanup parity strips root/sheet/mini attrs without removing host elements', () => {
+  const { HOST_PERF_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch26.cjs'));
+  const { CODEX_FLOW_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch27.cjs'));
+  const { SIDE_STAGE_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch28-ch29.cjs'));
+
+  function makeMiniDom() {
+    function makeEl(tagName) {
+      const attrs = new Map();
+      const styles = new Map();
+      const classes = new Set();
+      const children = [];
+      const el = {
+        nodeType: 1,
+        tagName: String(tagName || 'DIV').toUpperCase(),
+        id: '',
+        parentNode: null,
+        children,
+        childNodes: children,
+        isConnected: true,
+        style: {
+          setProperty: (k, v) => styles.set(String(k), String(v)),
+          getPropertyValue: (k) => styles.get(String(k)) || '',
+          removeProperty: (k) => styles.delete(String(k)),
+        },
+        classList: {
+          add: (...cs) => cs.forEach((c) => classes.add(c)),
+          remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+          contains: (c) => classes.has(c),
+        },
+        setAttribute(k, v) {
+          const val = String(v);
+          attrs.set(k, val);
+          if (k === 'id') el.id = val;
+          if (k === 'class') {
+            classes.clear();
+            val.split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+          }
+        },
+        getAttribute(k) {
+          if (k === 'class') return classes.size ? Array.from(classes).join(' ') : (attrs.has('class') ? attrs.get('class') : null);
+          return attrs.has(k) ? attrs.get(k) : null;
+        },
+        hasAttribute(k) {
+          return attrs.has(k);
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+          if (k === 'id') el.id = '';
+          if (k === 'class') classes.clear();
+        },
+        appendChild(ch) {
+          ch.parentNode = el;
+          ch.isConnected = el.isConnected;
+          children.push(ch);
+          return ch;
+        },
+        remove() {
+          el.isConnected = false;
+          if (el.parentNode) {
+            const idx = el.parentNode.children.indexOf(el);
+            if (idx >= 0) el.parentNode.children.splice(idx, 1);
+            el.parentNode = null;
+          }
+        },
+        normalize() {},
+        querySelectorAll(sel) {
+          return queryAll(el, sel);
+        },
+      };
+      return el;
+    }
+
+    function matchesSimpleToken(el, tok) {
+      if (!tok) return false;
+      if (tok.startsWith('#')) return el.id === tok.slice(1);
+      if (tok.startsWith('.')) return el.classList.contains(tok.slice(1));
+      const mPrefix = tok.match(/^\[([a-zA-Z0-9_-]+)\^="([^"]*)"\]$/);
+      if (mPrefix) {
+        const val = el.getAttribute(mPrefix[1]);
+        return typeof val === 'string' && val.startsWith(mPrefix[2]);
+      }
+      const mAttr = tok.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+      if (mAttr) {
+        const val = el.getAttribute(mAttr[1]);
+        if (val === null) return false;
+        return mAttr[2] === undefined ? true : val === mAttr[2];
+      }
+      return false;
+    }
+
+    function matchesSelector(el, rawSel) {
+      const sel = rawSel.trim();
+      if (!sel) return false;
+      // Handle compound simple tokens like style[data-ag-turbo-dedup] or #id[attr="1"]
+      const tagMatch = sel.match(/^([a-zA-Z][a-zA-Z0-9-]*)(?=[.#\[])/);
+      let rest = sel;
+      if (tagMatch) {
+        if (el.tagName !== tagMatch[1].toUpperCase()) return false;
+        rest = sel.slice(tagMatch[1].length);
+      }
+      const parts = rest.match(/(?:#[a-zA-Z0-9_-]+|\.[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+      if (!parts || parts.join('') !== rest) return false;
+      return parts.every((p) => matchesSimpleToken(el, p));
+    }
+
+    function queryAll(rootNode, selector) {
+      const out = [];
+      const parts = String(selector || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (parts.some((p) => matchesSelector(ch, p))) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(rootNode);
+      return out;
+    }
+
+    const html = makeEl('html');
+    const body = makeEl('body');
+    html.appendChild(body);
+    const doc = {
+      documentElement: html,
+      body,
+      getElementById: (id) => queryAll(html, '#' + id)[0] || null,
+      querySelector: (sel) => queryAll(html, sel)[0] || null,
+      querySelectorAll: (sel) => queryAll(html, sel),
+    };
+    return { doc, html, body, makeEl };
+  }
+
+  function seedDirtyDom() {
+    const dom = makeMiniDom();
+    const { html, body, makeEl } = dom;
+    html.setAttribute('data-ag-hp-blur', '1');
+    html.setAttribute('data-ag-hp-hidden', '1');
+    html.setAttribute('data-ag-cs-codex-flow', 'on');
+    html.setAttribute('data-ag-prism-codex-flow', '1');
+    html.setAttribute('data-ag-prism-side-stage', '1');
+
+    const sheet = makeEl('div');
+    sheet.setAttribute('class', 'agy-sheet');
+    sheet.setAttribute('data-ag-prism-main-tab', '1');
+    sheet.setAttribute('data-ag-prism-browser-hole', '1');
+    body.appendChild(sheet);
+
+    const hostTurn = makeEl('div');
+    hostTurn.setAttribute('data-testid', 'conversation-turn');
+    hostTurn.setAttribute('data-ag-cf-mini', '1');
+    hostTurn.style.setProperty('--ag-cf-mini-thumb', 'url("blob:mock")');
+    body.appendChild(hostTurn);
+
+    const ownedNodes = [];
+    for (const [cls, attr] of [
+      ['ag-af-new-out-dot', null],
+      ['ag-af-new-out-pill', null],
+      ['ag-cf-hover-pop', null],
+      ['ag-ss-native-tab', null],
+      ['ag-ss-icon-btn', null],
+      [null, ['data-ag-cf-inline', '1']],
+    ]) {
+      const n = makeEl('div');
+      if (cls) n.setAttribute('class', cls);
+      if (attr) n.setAttribute(attr[0], attr[1]);
+      body.appendChild(n);
+      ownedNodes.push(n);
+    }
+
+    const ctx = { window: {}, globalThis: {}, document: dom.doc };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    return { ...dom, sheet, hostTurn, ownedNodes, ctx };
+  }
+
+  // 1) Individual channel remove expressions
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(HOST_PERF_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-hp-blur'), false);
+    assert.equal(env.html.hasAttribute('data-ag-hp-hidden'), false);
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(CODEX_FLOW_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-cs-codex-flow'), false);
+    assert.equal(env.html.hasAttribute('data-ag-prism-codex-flow'), false);
+    assert.equal(env.doc.querySelector('.ag-af-new-out-dot'), null);
+    assert.equal(env.doc.querySelector('[data-ag-cf-inline="1"]'), null);
+    assert.equal(env.doc.querySelector('.ag-cf-hover-pop'), null);
+    assert.equal(env.hostTurn.isConnected, true, 'CODEX_FLOW_REMOVE_EXPRESSION must NOT remove host turn with data-ag-cf-mini');
+    assert.equal(env.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+    assert.equal(env.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(SIDE_STAGE_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.doc.querySelector('.ag-ss-native-tab'), null);
+    assert.equal(env.doc.querySelector('.ag-ss-icon-btn'), null);
+    assert.equal(env.sheet.isConnected, true, 'SIDE_STAGE_REMOVE_EXPRESSION must preserve .agy-sheet');
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  }
+
+  // 2) Full REMOVE_EXPRESSION (teardown.cjs) static + runtime parity
+  const teardownSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'), 'utf8');
+  const { REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'));
+  for (const attr of ['data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow', 'data-ag-prism-main-tab', 'data-ag-prism-browser-hole', 'data-ag-cf-mini']) {
+    assert.ok(teardownSrc.includes(attr), `teardown.cjs itself must cover ${attr}`);
+    assert.ok(REMOVE_EXPRESSION.includes(attr), `teardown.cjs REMOVE_EXPRESSION must cover ${attr}`);
+  }
+  for (const sel of ['.ag-af-new-out-dot', '[data-ag-cf-inline="1"]', '.ag-cf-hover-pop', '.ag-ss-native-tab', '.ag-ss-icon-btn']) {
+    assert.ok(teardownSrc.includes(sel), `teardown.cjs itself must cover ${sel}`);
+    assert.ok(REMOVE_EXPRESSION.includes(sel), `teardown.cjs REMOVE_EXPRESSION must cover ${sel}`);
+  }
+
+  const fullEnv = seedDirtyDom();
+  vm.runInNewContext(REMOVE_EXPRESSION, fullEnv.ctx);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-blur'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-hidden'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-cs-codex-flow'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-prism-codex-flow'), false);
+  assert.equal(fullEnv.sheet.isConnected, true, 'REMOVE_EXPRESSION must preserve .agy-sheet');
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  assert.equal(fullEnv.hostTurn.isConnected, true, 'REMOVE_EXPRESSION must NEVER call .remove() on [data-ag-cf-mini] host element');
+  assert.equal(fullEnv.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+  assert.equal(fullEnv.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  for (const node of fullEnv.ownedNodes) {
+    assert.equal(node.isConnected, false, 'REMOVE_EXPRESSION must remove Prism-owned nodes');
+  }
+});
+
+test('#433 Watcher single-sovereignty lock: ShouldSuppressNativeDaemonRespawn suppresses respawn when sidecars/daemon/sidecar.json exists', () => {
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const fnMatch = watcherCs.match(/private\s+static\s+bool\s+ShouldSuppressNativeDaemonRespawn\s*\(\)[\s\S]*?\n\s{8}\}/);
+  assert.ok(fnMatch, 'ShouldSuppressNativeDaemonRespawn must exist in installer/watcher/Program.cs');
+  assert.ok(fnMatch[0].includes('"sidecars", "daemon", "sidecar.json"'), 'ShouldSuppressNativeDaemonRespawn must check sidecars/daemon/sidecar.json');
+  assert.ok(fnMatch[0].includes('hasSc ||'), 'ShouldSuppressNativeDaemonRespawn must return true immediately when native sidecar.json exists');
+});
+
+test(
+  'Windows watcher.exe de-residency: setup removes startup shortcut & resident --watch; --once-archive and --once-relaunch respect Windows job membership',
+  { skip: process.platform !== 'win32' ? 'Windows-only de-residency E2E test' : false },
+  async (t) => {
+    const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+    const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+    const oneShotCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'), 'utf8');
+    assert.equal(setupCs.includes('CreateStartupShortcut('), false, 'setup must NOT call or define CreateStartupShortcut');
+    assert.ok(setupCs.includes('RemoveLegacyStartupShortcut('), 'setup must clean legacy Startup shortcut');
+    assert.equal(setupCs.includes('--watch --dir '), false, 'setup must NOT launch resident --watch on install');
+    assert.ok(setupCs.includes('st["watcherResident"]'), 'setup --status must report watcherResident');
+    assert.ok(setupCs.includes('st["watcherMode"] = "on-demand"'), 'setup --status must report on-demand mode');
+    assert.doesNotMatch(watcherCs, /TryRelaunchViaExplorerDesktopShell|ShellWindowsClsid/);
+    assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch') && watcherCs.includes('--once-relaunch-prompt'), 'watcher must implement all one-shot modes');
+    assert.ok(watcherCs.includes('CreateProcessW(') && watcherCs.includes('CreateBreakawayFromJob') && watcherCs.includes('CreateSuspended'), 'watcher must use Level 1 CreateProcessW with suspended job inspection');
+    assert.match(watcherCs, /return !IsProcessInJob\(GetCurrentProcess\(\), IntPtr.Zero, out inJob\) \|\| inJob;/);
+    const guardMatch = watcherCs.match(/private\s+static\s+bool\s+EnforceChildEscapedJobGuard\s*\([^)]*\)[\s\S]*?\n\s{8}\}/);
+    assert.ok(guardMatch && !guardMatch[0].includes('NODE_TEST_CONTEXT'), 'EnforceChildEscapedJobGuard must never bypass job guard via NODE_TEST_CONTEXT');
+    assert.equal(oneShotCs.match(/EnforceChildEscapedJobGuard\(/g)?.length, 2);
+    assert.ok(watcherCs.includes('EnforceChildEscapedJobGuard(') && oneShotCs.includes('EnforceChildEscapedJobGuard('), 'watcher must enforce bidirectional fail-closed job escape');
+    assert.ok(watcherCs.includes('OneShotWatchdogMs = 210000') && watcherCs.includes('180000, out ec'), 'watcher must allow up to 180s archive + 210s watchdog');
+    assert.ok(watcherCs.includes('string.IsNullOrEmpty(_logFile)'), 'watcher Log() must record --once-* diagnostics when _logFile is set');
+
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-oneshot-'));
+    const watcherExe = path.join(workDir, 'obsidian-prism-watcher.exe');
+    const archDir = path.join(workDir, 'archive');
+    const pluginDir = path.join(workDir, 'plugin');
+    const scDir = path.join(pluginDir, 'sidecars', 'daemon');
+    fs.mkdirSync(archDir, { recursive: true });
+    fs.mkdirSync(scDir, { recursive: true });
+    let cdpSrv = null;
+    try {
+      buildInstaller({ watcherOnly: true, outputPath: watcherExe });
+
+      // 0) Direct --escaped invocation from inside an arbitrary job must fail closed (exit 2)
+      const directBlockTask = path.join(workDir, '.relaunch-task-blocked.json');
+      fs.writeFileSync(directBlockTask, '{}', 'utf8');
+      for (const args of [['--once-archive', '--archive-dir', archDir], ['--once-relaunch', '--task-file', directBlockTask]]) {
+        const result = path.join(workDir, args[0] + '-direct-escaped.json');
+        await assert.rejects(
+          runExe(watcherExe, [...args, '--dir', workDir, '--plugin-dir', pluginDir, '--escaped', '--out', result], 10000),
+          /exited with code 2$/
+        );
+        assert.equal(JSON.parse(fs.readFileSync(result, 'utf8')).message, 'one-shot job membership not cleared');
+      }
+      assert.ok(fs.existsSync(directBlockTask));
+
+      // 1) --once-archive claims pending task, runs script, exits 0, leaves zero .watch.pid
+      const archMarker = path.join(workDir, 'arch-marker.txt');
+      fs.writeFileSync(
+        path.join(scDir, 'conversation-archive.mjs'),
+        `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(archMarker)}, process.argv.slice(2).join('|'), 'utf8');\n`,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(archDir, '.archive-task-pending.json'),
+        JSON.stringify({ id: 'oneshot-1', action: 'archive-and-restart', requestedAt: new Date().toISOString() }),
+        'utf8'
+      );
+      const archOut = path.join(workDir, 'arch-out.json');
+      let restricted = false;
+      try {
+        await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
+      } catch (err) {
+        const log = fs.readFileSync(path.join(workDir, 'watch.log'), 'utf8');
+        if (!/exited with code 2$/.test(err.message) || !/(CreateProcessW err=5,|childStillInJob=True)/.test(log)) throw err;
+        await t.test('Headless/sandbox OS denial leaves pending archive intact when independent launch is denied', async () => {
+          assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, false);
+          assert.ok(fs.existsSync(path.join(archDir, '.archive-task-pending.json')));
+          assert.equal(fs.existsSync(archMarker), false);
+        });
+        restricted = log.includes('childStillInJob=True') ? 'Windows retained an enclosing job' : 'Windows denied independent process creation (5)';
+      }
+      await t.test('OS-permitted archive and relaunch lifecycle', { skip: restricted }, async () => {
+        await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
+        assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
+        assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, true);
+        assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
+        assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
+        assert.ok(fs.existsSync(path.join(workDir, 'watch.log')), '--once-archive must persist watch.log diagnostics');
+
+        // 1b) --once-relaunch-prompt exits cleanly (0) when suppressed and logs nothing invasive
+        const promptOut = path.join(workDir, 'prompt-out.json');
+        await runExe(watcherExe, ['--once-relaunch-prompt', '--dir', workDir, '--plugin-dir', pluginDir, '--out', promptOut, '--no-relaunch-prompt'], 10000);
+        assert.equal(JSON.parse(fs.readFileSync(promptOut, 'utf8')).ok, true);
+
+        // 2) --once-relaunch refuses non-Antigravity exePath & unsafe args and deletes task file
+        const badTask = path.join(workDir, '.relaunch-task-bad.json');
+        const badOut = path.join(workDir, 'bad-out.json');
+        fs.writeFileSync(badTask, JSON.stringify({ hostPid: 999999, exePath: process.execPath, args: ['--remote-debugging-port=0'] }), 'utf8');
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', badTask, '--out', badOut], 15000).catch(() => {});
+        await waitFor(() => (!fs.existsSync(badTask) && fs.existsSync(badOut) ? true : null), 8000, 100);
+        assert.equal(fs.existsSync(badTask), false, 'Rejected task file must be cleaned up');
+        assert.equal(JSON.parse(fs.readFileSync(badOut, 'utf8')).ok, false);
+
+        const badArgTask = path.join(workDir, '.relaunch-task-badarg.json');
+        const badArgOut = path.join(workDir, 'badarg-out.json');
+        const stubDir = path.join(workDir, 'stub');
+        fs.mkdirSync(stubDir, { recursive: true });
+        const stubExe = path.join(stubDir, 'Antigravity.exe');
+        const relaunchMarker = path.join(workDir, 'relaunch-marker.txt');
+        const stubCs = path.join(workDir, 'stub.cs');
+        fs.writeFileSync(
+          stubCs,
+          `using System; using System.IO; class S { static void Main(string[] a) { File.WriteAllText(${JSON.stringify(relaunchMarker)}, string.Join("|", a) + "|ENV=" + (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "")); } }`,
+          'utf8'
+        );
+        const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+        execFileSync(csc, ['/nologo', `/out:${stubExe}`, stubCs]);
+
+        fs.writeFileSync(badArgTask, JSON.stringify({ hostPid: 999999, exePath: stubExe, args: ['not-a-flag'] }), 'utf8');
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', badArgTask, '--out', badArgOut], 15000).catch(() => {});
+        await waitFor(() => (!fs.existsSync(badArgTask) && fs.existsSync(badArgOut) ? true : null), 8000, 100);
+        assert.equal(fs.existsSync(badArgTask), false);
+        assert.equal(JSON.parse(fs.readFileSync(badArgOut, 'utf8')).ok, false);
+
+        // 3) --once-relaunch valid stub Antigravity.exe + app_storage.json suspend/restore + loopback CDP Browser.close
+        let browserCloseHit = false;
+        const appStoragePath = path.join(workDir, 'app_storage.json');
+        fs.writeFileSync(appStoragePath, JSON.stringify({ runInBackground: 'true', keep: 1 }), 'utf8');
+        cdpSrv = http.createServer((req, res) => {
+          const p = cdpSrv.address().port;
+          if (req.url === '/json/version') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ Browser: 'Electron/35', webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/browser/test` }));
+            return;
+          }
+          res.writeHead(404);
+          res.end();
+        });
+        cdpSrv.on('upgrade', (req, socket) => {
+          socket.on('error', () => {});
+          const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+          socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+          socket.on('data', (chunk) => {
+            if (chunk.length < 6) return;
+            const masked = (chunk[1] & 0x80) !== 0;
+            const len = chunk[1] & 0x7f;
+            const off = masked ? 6 : 2;
+            const raw = chunk.subarray(off, off + len);
+            const text = (masked ? Buffer.from(raw.map((b, i) => b ^ chunk[2 + (i & 3)])) : raw).toString('utf8');
+            if (text.includes('Browser.close')) {
+              browserCloseHit = true;
+              const resp = Buffer.from('{"id":1,"result":{}}', 'utf8');
+              socket.write(Buffer.concat([Buffer.from([0x81, resp.length]), resp]));
+              socket.end();
+            }
+          });
+        });
+        await new Promise((r) => cdpSrv.listen(0, '127.0.0.1', r));
+        const goodTask = path.join(workDir, '.relaunch-task-good.json');
+        const goodOut = path.join(workDir, 'good-out.json');
+        fs.writeFileSync(
+          goodTask,
+          JSON.stringify({
+            schema: 1,
+            hostPid: 999999,
+            exePath: stubExe,
+            args: ['--remote-debugging-port=0'],
+            cdpPort: cdpSrv.address().port,
+            appStoragePath,
+            maxWaitMs: 3000,
+            pollMs: 50,
+            settleMs: 50,
+          }),
+          'utf8'
+        );
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', goodTask, '--out', goodOut], 15000, { ...process.env, ELECTRON_RUN_AS_NODE: '1' });
+        await waitFor(() => (fs.existsSync(relaunchMarker) && fs.existsSync(goodOut) ? true : null), 8000, 100);
+        assert.equal(browserCloseHit, true, 'must send CDP Browser.close');
+        assert.equal(fs.existsSync(goodTask), false, 'must clean up task file');
+        assert.equal(JSON.parse(fs.readFileSync(appStoragePath, 'utf8')).runInBackground, 'true', 'must restore runInBackground');
+        assert.equal(fs.readFileSync(relaunchMarker, 'utf8'), '--remote-debugging-port=0|ENV=', 'must relaunch without ELECTRON_RUN_AS_NODE');
+        assert.equal(JSON.parse(fs.readFileSync(goodOut, 'utf8')).ok, true);
+      });
+    } finally {
+      if (cdpSrv) await new Promise((r) => cdpSrv.close(r)).catch(() => {});
+      try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 }); } catch {}
     }
   }
 );

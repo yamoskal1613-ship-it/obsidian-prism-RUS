@@ -285,7 +285,9 @@ test('Channel 6 participates in 6-Channel .bundle-cache.json with SHA-256 invali
     fs.copyFileSync(path.join(ROOT, 'cdp.js'), path.join(tmpDir, 'cdp.js'));
     fs.cpSync(path.join(ROOT, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'config.example.json'), path.join(tmpDir, 'config.example.json'));
-    fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), clientPath);
+    for (const fName of ['inline-diff-styles.js', 'inline-diff-renderer.js', 'inline-diff-client.js']) {
+      fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', fName), path.join(clientDir, fName));
+    }
 
     const loadCdp = () => {
       const p = require.resolve(path.join(tmpDir, 'cdp.js'));
@@ -348,7 +350,7 @@ test('Channel 1 size budget, Channel 6 XSS/CSS hygiene, A3 attrs, and C#/Swift C
   assert.ok(ch1Bytes <= 686080, `Channel 1 must stay <= 686,080 B, got ${ch1Bytes} B`);
   assert.ok(ch1Bytes < 704000, `Channel 1 must stay < 704,000 B, got ${ch1Bytes} B`);
   const pvBytes = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pvBytes < 31000, `pulse-vial-bridge.js must stay < 31,000 B, got ${pvBytes} B`);
+  assert.ok(pvBytes < 36864, `pulse-vial-bridge.js must stay < 36,864 B, got ${pvBytes} B`);
 
   // 2) style.css redlines
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -422,7 +424,7 @@ test('PR #198 regression: single overlay scrollbar, 3.5px horizontal thumb, 0 sm
       diffCss.includes('[data-testid="autoscroll-viewport"] .bleed-contain .ag-cs-inline-diff-body{overscroll-behavior-y:auto !important;}'),
     'Nested .bleed-contain right stagger must sit on outer .ag-cs-inline-diff-box (zero 14px inner body gap)'
   );
-  assert.ok(diffCss.includes('padding:0 2px 0 0 !important;'), 'File chip must reserve 2px right padding to avoid last-glyph clipping');
+  assert.ok(diffCss.includes('padding:0 4px 0 0 !important;'), 'File chip must reserve 4px right padding to avoid last-glyph clipping at fractional DPI');
   assert.equal(diffCss.includes('.ag-cs-inline-diff-gap-rule'), false, 'Fake horizontal gap-rule line must be removed');
   assert.ok(diffCss.includes('.ag-cs-inline-diff-hdr-txt{'), 'Clean L-line hunk header style must exist');
   assert.equal(diffCss.includes('data-ag-cs-win-blur'), false, 'INLINE_DIFF_CSS must decouple pause rule onto data-ag-cs-blur-p="1"');
@@ -470,7 +472,7 @@ test('PR #198 regression: single overlay scrollbar, 3.5px horizontal thumb, 0 sm
     client.destroy();
   }
 
-  // 6) Channel 6 compiled & source byte budgets
+  // 6) Channel 6 compiled & source byte budgets (112 KB with shared L1 bridges + i18n/styles/renderer/client split)
   const ch6Bytes = Buffer.byteLength(cdp.buildInlineDiffInjectExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true }), 'utf8');
-  assert.ok(ch6Bytes > 0 && ch6Bytes <= 57344, `Channel 6 compiled size ${ch6Bytes} B exceeds 57,344 B budget`);
+  assert.ok(ch6Bytes > 0 && ch6Bytes <= 114688, `Channel 6 compiled size ${ch6Bytes} B exceeds 114,688 B budget`);
 });

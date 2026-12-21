@@ -11,9 +11,11 @@ const SUPPORTED_SERVICE_LOCALES = Object.freeze([
   'fr',
   'de',
   'tr',
+  'vi',
+  'pt-BR',
 ]);
 
-const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'ru', 'fr', 'de', 'tr']);
+const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'ru', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 
 function normalizeServiceLocale(raw, fallback = 'en') {
   const s = String(raw || '')
@@ -29,6 +31,8 @@ function normalizeServiceLocale(raw, fallback = 'en') {
   if (s === 'fr' || s.startsWith('fr-')) return 'fr';
   if (s === 'de' || s.startsWith('de-')) return 'de';
   if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
+  if (s === 'vi' || s.startsWith('vi-') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+  if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue') return 'zh-CN';
   if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return 'zh-TW';
   if (s === 'zh' || s.startsWith('zh-')) return 'zh-CN';
@@ -36,27 +40,28 @@ function normalizeServiceLocale(raw, fallback = 'en') {
 }
 
 function detectSystemServiceLocale(opts = {}) {
+  const normalize = typeof opts?.normalizeFn === 'function' ? opts.normalizeFn : normalizeServiceLocale;
   const env = opts && opts.env && typeof opts.env === 'object' ? opts.env : process.env;
   if (typeof opts?.systemLocale === 'string' && opts.systemLocale.trim()) {
-    return normalizeServiceLocale(opts.systemLocale, opts.fallback ?? 'en');
+    return normalize(opts.systemLocale, opts.fallback ?? 'en');
   }
   const envKeys = ['AG_PRISM_LANG', 'AG_PRISM_UI_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG'];
   for (let i = 0; i < envKeys.length; i += 1) {
     const val = String((env && env[envKeys[i]]) || '').trim();
     if (!val || /^(?:c|posix)(?:[.@]|$)/i.test(val)) continue;
-    const norm = normalizeServiceLocale(val, '');
+    const norm = normalize(val, '');
     if (norm) return norm;
   }
   if (opts?.skipIntl !== true) {
     try {
       const intlLoc = Intl.DateTimeFormat().resolvedOptions().locale || '';
       if (intlLoc) {
-        const norm = normalizeServiceLocale(intlLoc, '');
+        const norm = normalize(intlLoc, '');
         if (norm) return norm;
       }
     } catch {}
   }
-  return normalizeServiceLocale(opts?.fallback || 'en', 'en');
+  return normalize(opts?.fallback || 'en', 'en');
 }
 
 function readCandidateString(val) {

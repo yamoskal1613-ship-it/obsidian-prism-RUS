@@ -263,9 +263,8 @@ test('Wallpaper conversation scrim (convOverlay): default preserves 52%/66% them
   const css = wallpaperClientMod.WALLPAPER_CSS;
   assert.equal(/[^\x00-\x7f]/.test(css), false, 'WALLPAPER_CSS must stay pure ASCII');
   assert.equal(css.includes(':has('), false, 'WALLPAPER_CSS must stay 0 :has(');
-  assert.equal(/@property\s+--ag-prism-wp-conv-scrim\b/.test(css), false, 'Do not register @property on --ag-prism-wp-conv-scrim so dark 52%/light 66% fallbacks both work');
+  assert.equal(/@property\s+--ag-prism-wp-conv-scrim\b/.test(css), false, 'Do not register @property on --ag-prism-wp-conv-scrim so dark 52% fallback works');
   assert.ok(css.includes('var(--ag-prism-wp-conv-scrim,52%)'));
-  assert.ok(css.includes('var(--ag-prism-wp-conv-scrim,66%)'));
 
   const env = createMiniDom();
   const client = wallpaperClientMod.createWallpaperClient({ window: env.win, document: env.doc });
@@ -282,7 +281,7 @@ test('Wallpaper conversation scrim (convOverlay): default preserves 52%/66% them
     rev: 1,
   });
   assert.equal(env.html.style.getPropertyValue('--ag-prism-wp-conv-scrim'), '', 'Must NEVER write --ag-prism-wp-conv-scrim onto html.style');
-  assert.equal(env.body.style.getPropertyValue('--ag-prism-wp-conv-scrim'), '', 'Default null convOverlay must leave --ag-prism-wp-conv-scrim unset so CSS defaults 52%/66% apply');
+  assert.equal(env.body.style.getPropertyValue('--ag-prism-wp-conv-scrim'), '', 'Default null convOverlay must leave --ag-prism-wp-conv-scrim unset so CSS default 52% applies');
 
   client.previewVisualVars({ convOverlay: 0 });
   assert.equal(env.body.style.getPropertyValue('--ag-prism-wp-conv-scrim'), '0%', 'Setting convOverlay=0 must set --ag-prism-wp-conv-scrim to 0%');
@@ -329,4 +328,94 @@ test('Wallpaper conversation scrim (convOverlay): default preserves 52%/66% them
   ui.destroy();
   client.destroy();
   assert.equal(env.body.style.getPropertyValue('--ag-prism-wp-conv-scrim'), '', 'destroy() must remove --ag-prism-wp-conv-scrim from body.style');
+});
+
+test('wallpaper-runtime loadeddata dark-frame triggers fast rAF resample + timeupdate >= 0.08 guard (no 820ms stall)', () => {
+  const runtimeMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-runtime.js'));
+  const curatorMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'runtime-curator.js'));
+  curatorMod.clearDnaCache();
+  const env = createMiniDom();
+  const vidEvents = new Map();
+  let vidEl = null;
+  let lumaByte = 2;
+  let sampleCalls = 0;
+  const origCe = env.doc.createElement.bind(env.doc);
+  env.doc.createElement = (t) => {
+    const el = origCe(t);
+    if (String(t).toLowerCase() === 'video') {
+      vidEl = el;
+      el.currentTime = 0;
+      el.readyState = 2;
+      el.videoWidth = 1280;
+      el.videoHeight = 720;
+      el.play = () => Promise.resolve();
+      el.pause = () => {};
+      el.addEventListener = (ev, fn) => { vidEvents.set(ev, fn); };
+      el.removeEventListener = () => {};
+    } else if (String(t).toLowerCase() === 'canvas') {
+      el.getContext = (kind) => (kind === '2d' ? {
+        clearRect() {},
+        drawImage() {},
+        getImageData: (_x, _y, w, h) => {
+          sampleCalls += 1;
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < data.length; i += 4) { data[i] = data[i + 1] = data[i + 2] = lumaByte; data[i + 3] = 255; }
+          return { data, width: w, height: h };
+        },
+      } : null);
+    }
+    return el;
+  };
+  const rafs = [];
+  env.win.requestAnimationFrame = (fn) => { rafs.push(fn); return rafs.length; };
+  env.win.cancelAnimationFrame = () => {};
+  const rt = runtimeMod.createWallpaperRuntime({
+    window: env.win,
+    document: env.doc,
+    bridge: { isOnline: () => false, call: () => Promise.resolve({ ok: false }) },
+    normalizeWallpaperConfig: wallpaperClientMod.normalizeWallpaperConfig,
+  });
+  try {
+    rt.applyConfig({
+      schemaVersion: 2,
+      enabled: true,
+      slots: { dark: { source: { kind: 'local', assetId: 'v-dark-1', path: 'C:/v-dark-1.mp4' }, mediaType: 'video' } },
+      slotMediaUrls: { dark: 'http://127.0.0.1:45555/wallpaper/v1/1' },
+      slotMediaTypes: { dark: 'video' },
+      rev: 1,
+    });
+    assert.ok(vidEl && vidEvents.has('loadeddata'));
+    lumaByte = 2;
+    sampleCalls = 0;
+    vidEvents.get('loadeddata')();
+    assert.equal(sampleCalls, 1);
+    assert.equal(rafs.length, 1, 'Dark loadeddata must schedule immediate rAF resample');
+    lumaByte = 140;
+    rafs.shift()();
+    assert.equal(sampleCalls, 2, 'rAF callback must immediately resample bright frame DNA');
+    assert.equal(rt.getEnvironmentTone().swatches[0]?.hex, '#8c8c8c');
+
+    // Also verify timeupdate >= 0.08 triggers resample on fresh uncached dark video
+    lumaByte = 2;
+    rt.applyConfig({
+      schemaVersion: 2,
+      enabled: true,
+      slots: { dark: { source: { kind: 'local', assetId: 'v-dark-2', path: 'C:/v-dark-2.mp4' }, mediaType: 'video' } },
+      slotMediaUrls: { dark: 'http://127.0.0.1:45555/wallpaper/v2/2' },
+      slotMediaTypes: { dark: 'video' },
+      rev: 2,
+    });
+    sampleCalls = 0;
+    vidEvents.get('loadeddata')();
+    assert.equal(rt.getEnvironmentTone().swatches[0]?.hex, '#020202');
+    vidEl.currentTime = 0.09;
+    lumaByte = 150;
+    const beforeTu = sampleCalls;
+    vidEvents.get('timeupdate')();
+    assert.equal(sampleCalls, beforeTu + 1, 'timeupdate >= 0.08 must resample bright frame DNA');
+    assert.equal(rt.getEnvironmentTone().swatches[0]?.hex, '#969696');
+  } finally {
+    rt.destroy();
+    curatorMod.clearDnaCache();
+  }
 });

@@ -2,23 +2,43 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const vm = require('vm');
+const crypto = require('crypto');
 const {
+  assertSafeRegularFileSync,
   getFileSig,
-  sha256Text,
   computeHash,
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
 const { reconcileConfigAliases } = require('../config/schema.cjs');
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
-const { minifyEmbeddedCssTemplate } = require('../compiler/js-serializer.cjs');
-const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
+const { minifyCss } = require('../compiler/css-pack.cjs');
+const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
+const { mangleSafeLocals } = require('../compiler/js-mangler.cjs');
+const { minifyEmbeddedCssTemplate, decodeSimpleJsString } = require('../compiler/js-serializer.cjs');
+const { desugarInterpolatedTemplateTokens } = require('../compiler/part-preprocess.cjs');
+const {
+  minifyJs,
+  minifySingleSource,
+  scanModulePoolCandidates,
+  applyModulePoolReplacements,
+} = require('../compiler/js-string-pool.cjs');
+const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
+const { tagChannelExpressionHash, normalizeChannelLocale } = require('./channel-spec.cjs');
 const {
   PERIODIC_PICKER_MODULE_FILES,
   PERIODIC_PICKER_2D_MODULE_FILES,
   resolvePeriodicPickerMode,
 } = require('./registry.cjs');
+const {
+  PERIODIC_3D_MIN_VERSION,
+  PERIODIC_3D_TRUSTED_FILES,
+  isTrustedFileDigest,
+} = require('../config/dlc-trust-roots.cjs');
+const { createWallpaperChannelBuilders } = require('./builders-wallpaper.cjs');
 
 const PERIODIC_PICKER_ALL_GLOBALS_STR =
   '__agPrismPeriodicPicker,__agPrismPeriodicPickerFactory,__prismPickerMode,' +
@@ -27,200 +47,102 @@ const PERIODIC_PICKER_ALL_GLOBALS_STR =
   '__agPeriodicAudioFx,__agPeriodicModelCatalog,__agPeriodicHostBridge,__agPeriodicOrchLiveBadge,__agPeriodicBentoUi,' +
   '__agPeriodicPbrGrainAssets,__agPeriodicOledScreen,__agPeriodicKeyboard3D';
 
-function normalizeChannelLocale9(raw, detectSystemUiLocale) {
-  const s0 = String(raw || 'auto').trim().toLowerCase().replace(/_/g, '-');
-  const eff =
-    !s0 || s0 === 'auto'
-      ? String((typeof detectSystemUiLocale === 'function' ? detectSystemUiLocale() : '') || '')
-          .trim()
-          .split(/[.@]/)[0]
-          .toLowerCase()
-          .replace(/_/g, '-')
-      : s0;
-  if (eff === 'yue' || eff.startsWith('yue-') || eff === 'zh-yue' || eff.includes('cantonese')) return 'zh-CN';
-  if (/^zh-(?:tw|hant|hk|mo)/.test(eff)) return 'zh-TW';
-  if (/^zh(?:$|-)/.test(eff)) return 'zh-CN';
-  if (/^(?:ja|jp)(?:$|-)/.test(eff)) return 'ja';
-  if (/^(?:ko|kr)(?:$|-)/.test(eff)) return 'ko';
-  if (/^ru(?:$|-)/.test(eff) || eff === 'russian' || eff === 'русский') return 'ru';
-  if (/^fr(?:$|-)/.test(eff)) return 'fr';
-  if (/^de(?:$|-)/.test(eff)) return 'de';
-  if (/^tr(?:$|-)/.test(eff) || eff === 'turkish' || eff === 'türkçe' || eff === 'turkce') return 'tr';
-  return 'en';
+const PERIODIC_3D_ONLY_FILES = Object.freeze(
+  PERIODIC_PICKER_MODULE_FILES.filter((name) => !PERIODIC_PICKER_2D_MODULE_FILES.includes(name))
+);
+const PERIODIC_3D_DLC_ID = 'periodic-keyboard-3d';
+const MAX_PERIODIC_DLC_BYTES = 64 * 1024 * 1024;
+const MAX_PERIODIC_METADATA_BYTES = 64 * 1024;
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+const parseSemverCore = (raw) => {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(raw || '').trim());
+  if (!m) return null;
+  const nums = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return nums.every(Number.isSafeInteger) ? nums : null;
+};
+const compareSemver = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+
+function readVerifiedPeriodic3d({ homeDir = os.homedir(), dlcDir, rootDir = path.resolve(__dirname, '..', '..') } = {}) {
+  const dlcRoot = dlcDir || path.join(homeDir, '.gemini', 'antigravity', 'sidecar_data', 'obsidian-prism', 'dlc');
+  const dir = path.resolve(dlcRoot, PERIODIC_3D_DLC_ID);
+  function readFile(file, maxBytes) {
+    const { stat } = assertSafeRegularFileSync(file, maxBytes);
+    if (stat.nlink > 1 || stat.size <= 0) throw new Error('invalid_dlc_file');
+    return fs.readFileSync(file);
+  }
+  try {
+    const rootStat = fs.lstatSync(dlcRoot);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return null;
+    const dirStat = fs.lstatSync(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return null;
+    const realRoot = fs.realpathSync(dlcRoot);
+    const realDir = fs.realpathSync(dir);
+    const expectedRealDir = path.join(realRoot, PERIODIC_3D_DLC_ID);
+    if (path.relative(expectedRealDir, realDir)) return null;
+    if (rootDir) {
+      const lifecyclePath = path.join(rootDir, 'backups', 'snapshots', 'module-memory.json');
+      try {
+        const lifecycle = JSON.parse(readFile(lifecyclePath, MAX_PERIODIC_METADATA_BYTES));
+        if (lifecycle?.sleepingDlcs?.[PERIODIC_3D_DLC_ID] || lifecycle?.disabledDlcs?.[PERIODIC_3D_DLC_ID]) return null;
+      } catch (error) {
+        if (error.code !== 'ENOENT') return null;
+      }
+    }
+    let manifestData = null;
+    for (const manifestName of ['dlc.manifest.json', 'manifest.json']) {
+      try {
+        manifestData = readFile(path.join(dir, manifestName), MAX_PERIODIC_METADATA_BYTES);
+        break;
+      } catch (error) {
+        if (error?.code !== 'ENOENT') return null;
+      }
+    }
+    if (!manifestData) return null;
+    const manifestHash = sha256(manifestData);
+    const manifest = JSON.parse(manifestData.toString('utf8').replace(/^\uFEFF/, ''));
+    let meta = null;
+    try {
+      meta = JSON.parse(readFile(path.join(dir, '.dlc-meta.json'), MAX_PERIODIC_METADATA_BYTES));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return null;
+    }
+    if (meta !== null) {
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+      if (meta.id !== PERIODIC_3D_DLC_ID || meta.sleeping === true) return null;
+      if (meta.version && meta.version !== manifest?.version) return null;
+      if (meta.manifestSha256 && meta.manifestSha256 !== manifestHash) return null;
+    }
+    const manifestCore = parseSemverCore(manifest?.version);
+    const minCore = parseSemverCore(PERIODIC_3D_MIN_VERSION);
+    if (!manifestCore || !minCore || compareSemver(manifestCore, minCore) < 0) return null;
+    const files = manifest?.integrity?.files;
+    if (manifest?.id !== PERIODIC_3D_DLC_ID || manifest.kind !== 'ui-addon' || manifest.parentModule !== 'periodicModelPicker'
+      || manifest.sleeping === true || manifest.integrity?.algorithm !== 'sha256'
+      || !files || Object.keys(files).length !== PERIODIC_3D_ONLY_FILES.length) return null;
+    let remaining = MAX_PERIODIC_DLC_BYTES;
+    const contents = new Map();
+    for (const name of PERIODIC_3D_ONLY_FILES) {
+      if (remaining <= 0) return null;
+      const file = readFile(path.join(dir, name), remaining);
+      remaining -= file.length;
+      const digest = sha256(file);
+      if (remaining < 0 || digest !== files[name] || !isTrustedFileDigest(PERIODIC_3D_TRUSTED_FILES, name, digest)) {
+        return null;
+      }
+      contents.set(name, file);
+    }
+    return { dir, manifestHash, contents };
+  } catch {
+    return null;
+  }
+}
+
+function resolveVerifiedPeriodic3dDir(opts) {
+  return readVerifiedPeriodic3d(opts)?.dir ?? null;
 }
 
 function createStudioChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, bundleCache }) {
-  function readCompiledWallpaperAssets(opts = null) {
-    const clientPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-client.js');
-    const settingsUiPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-settings-ui.js');
-    if (!fs.existsSync(clientPath) || !fs.existsSync(settingsUiPath)) {
-      return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
-    }
-    const sig = `${getFileSig(clientPath)}|${getFileSig(settingsUiPath)}`;
-    const cachePath = resolveBundleCachePathOption(opts);
-    const curMem = bundleCache.getChannelMemCache('wallpaper');
-    if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
-      return curMem;
-    }
-    return bundleCache.resolveChannelAssetsWithDiskCache({
-      channelName: 'wallpaper',
-      sig,
-      fileEntries: [
-        { rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath },
-        { rel: 'vendor/wallpaper/wallpaper-settings-ui.js', fullPath: settingsUiPath },
-      ],
-      opts,
-      compileFn: () => {
-        const minClient = minifySingleSource(fs.readFileSync(clientPath, 'utf8'), { allowMemberProps: false });
-        const minSettingsUi = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'), { allowMemberProps: false });
-        const codeHash = computeHash(`${minClient}\n${minSettingsUi}`);
-        return { minClient, minSettingsUi, codeHash };
-      },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minClient: assets.minClient,
-        minSettingsUi: assets.minSettingsUi,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minClient}\0${assets.minSettingsUi}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minClient: entry.minClient,
-        minSettingsUi: entry.minSettingsUi,
-        codeHash: entry.codeHash,
-      }),
-    });
-  }
-
-  // 第七通道独立注入（本地静态/动态背景壁纸引擎 + 5 语种设置卡片）：完全独立于 Channel 1，缺文件时安全返回 ''，支持 codeHash 幂等复用与零泄漏热卸载
-  function buildWallpaperExpression(config = null, opts = null) {
-    let minClient = '';
-    let minSettingsUi = '';
-    let codeHash = '';
-    if (opts && typeof opts.customClientSource === 'string' && typeof opts.customSettingsUiSource === 'string') {
-      minClient = opts.customClientSource ? minifySingleSource(opts.customClientSource, { allowMemberProps: false }) : '';
-      minSettingsUi = opts.customSettingsUiSource ? minifySingleSource(opts.customSettingsUiSource, { allowMemberProps: false }) : '';
-      codeHash = minClient && minSettingsUi ? computeHash(`${minClient}\n${minSettingsUi}`) : '';
-    } else {
-      const compiled = readCompiledWallpaperAssets(opts);
-      minClient = compiled.minClient;
-      minSettingsUi = compiled.minSettingsUi;
-      codeHash = compiled.codeHash;
-    }
-    if (!minClient || !minSettingsUi || !codeHash) {
-      return '';
-    }
-
-    const hashJson = serializeJsonForEval(codeHash);
-
-    return `(() => {
-  try {
-${CHANNEL_MAIN_FRAME_HOST_GUARD}
-
-    const mountSettingsSlot = () => {
-      try {
-        const sec = document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec');
-        if (sec && typeof sec.__prismMountWp === 'function') {
-          sec.__prismMountWp();
-          return;
-        }
-        const slot = document.querySelector?.('[data-testid="prism-wallpaper-slot"]');
-        const fn = window.__prismMountWallpaperUi || globalThis.__prismMountWallpaperUi;
-        if (slot && typeof fn === 'function') fn(slot, {});
-      } catch {}
-    };
-
-    const cleanupWallpaper = () => {
-      try {
-        document.querySelectorAll?.('#ag-prism-wallpaper-root video')?.forEach?.((v) => {
-          try { v.pause?.(); } catch {}
-          try { v.removeAttribute?.('src'); } catch {}
-          try { v.src = ''; } catch {}
-          try { v.load?.(); } catch {}
-        });
-      } catch {}
-      try { (window.__agPrismWallpaper || globalThis.__agPrismWallpaper)?.destroy?.(); } catch {}
-      try { (window.__agPrismWallpaperBridge || globalThis.__agPrismWallpaperBridge)?.dispose?.(); } catch {}
-      try { document.getElementById?.('ag-prism-wallpaper-root')?.remove?.(); } catch {}
-      try { document.getElementById?.('ag-prism-wallpaper-css')?.remove?.(); } catch {}
-      try {
-        const slot = document.querySelector?.('[data-testid="prism-wallpaper-slot"]');
-        if (slot) {
-          try { slot.__agPrismWpUiHandle?.destroy?.(); } catch {}
-          slot.__agPrismWpUiHandle = null;
-          while (slot.firstChild) slot.removeChild(slot.firstChild);
-        }
-      } catch {}
-      try { delete window.__agPrismWallpaper; } catch {}
-      try { delete globalThis.__agPrismWallpaper; } catch {}
-      try { delete window.__agPrismWallpaperFactory; } catch {}
-      try { delete globalThis.__agPrismWallpaperFactory; } catch {}
-      try { delete window.__agPrismWallpaperSettingsUi; } catch {}
-      try { delete globalThis.__agPrismWallpaperSettingsUi; } catch {}
-      try { delete window.__prismMountWallpaperUi; } catch {}
-      try { delete globalThis.__prismMountWallpaperUi; } catch {}
-      try { delete window.__agPrismWallpaperBridge; } catch {}
-      try { delete globalThis.__agPrismWallpaperBridge; } catch {}
-      try { delete window.__agPrismWallpaperResolve; } catch {}
-      try { delete globalThis.__agPrismWallpaperResolve; } catch {}
-    };
-
-    const targetHash = ${hashJson};
-    const mountOrReuse = () => {
-      if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
-        return { ok: false, status: 'skipped-non-host' };
-      }
-      const existing = window.__agPrismWallpaper || globalThis.__agPrismWallpaper;
-      const existingUi = window.__agPrismWallpaperSettingsUi || globalThis.__agPrismWallpaperSettingsUi;
-      if (
-        existing &&
-        !existing.getDebugState?.()?.destroyed &&
-        existing.__prismCodeHash === targetHash &&
-        existingUi &&
-        existingUi.__prismCodeHash === targetHash
-      ) {
-        try { existing.sync?.(); } catch {}
-        mountSettingsSlot();
-        return { ok: true, reused: true, codeHash: targetHash };
-      }
-
-      cleanupWallpaper();
-      ;${minClient};
-      ;${minSettingsUi};
-
-      let mounted = window.__agPrismWallpaper || globalThis.__agPrismWallpaper;
-      const factory = window.__agPrismWallpaperFactory || globalThis.__agPrismWallpaperFactory;
-      if (!mounted && typeof factory === 'function') {
-        try {
-          mounted = factory({ window, document });
-        } catch {}
-      }
-      if (mounted && typeof mounted === 'object') {
-        mounted.__prismCodeHash = targetHash;
-        try { window.__agPrismWallpaper = mounted; } catch {}
-        try { globalThis.__agPrismWallpaper = mounted; } catch {}
-      }
-      const mountedUi = window.__agPrismWallpaperSettingsUi || globalThis.__agPrismWallpaperSettingsUi;
-      if (mountedUi && typeof mountedUi === 'object') {
-        mountedUi.__prismCodeHash = targetHash;
-        try { window.__agPrismWallpaperSettingsUi = mountedUi; } catch {}
-        try { globalThis.__agPrismWallpaperSettingsUi = mountedUi; } catch {}
-      }
-      try { mounted?.sync?.(); } catch {}
-      mountSettingsSlot();
-      return { ok: true, status: 'mounted', codeHash: targetHash };
-    };
-
-    if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {
-      document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });
-      return { ok: true, status: 'deferred', codeHash: targetHash };
-    }
-    return mountOrReuse();
-  } catch (err) {
-    return { ok: false, status: 'error', channel: 'wallpaper', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
-  }
-  })()`;
-  }
+  const wallpaperBuilders = createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache });
 
   function shouldEnablePeriodicPicker(config) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
@@ -229,6 +151,14 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
   // 纯数据表模块（非热渲染循环）保留属性键池化，给 Ch8 820 KB 预算留足充裕安全余量，其余热交互/渲染模块恢复原生 V8 .prop IC
   const PERIODIC_PICKER_DATA_ONLY_MODULES = new Set(['pbr-grain-assets.js', 'model-catalog.js']);
+  function hasPeriodicPicker3dAssets(opts = {}) {
+    return Boolean(resolveVerifiedPeriodic3dDir({ ...opts, rootDir }));
+  }
+
+  function resolveEffectivePeriodicPickerMode(cfg, opts = {}) {
+    const requested = resolvePeriodicPickerMode(cfg);
+    return requested === 'keyboard3d' && !hasPeriodicPicker3dAssets(opts) ? 'standard' : requested;
+  }
 
   function readCompiledPeriodicPickerStubAssets(opts = null) {
     const stubPath = path.join(rootDir, 'vendor', 'periodic-picker', 'periodic-picker-stub.js');
@@ -253,24 +183,13 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const codeHash = minRuntime ? computeHash(minRuntime) : '';
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
-  // 第八通道首帧轻触发桩（<2 KB）：三态识别（standard/keyboard3d 启轻桩，off 零注入）；若页面已挂载模式与目标模式不一致则先对称拆旧再挂桩
+  // 第八通道首帧轻触发桩（<2 KB）：三态识别（standard/keyboard3d 启轻桩，off 零注入）；3D 资源缺失时自动平滑降级为 standard；若页面已挂载模式与目标模式不一致则先对称拆旧再挂桩
   function buildPeriodicPickerStubExpression(config = null, opts = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
-    const targetMode = resolvePeriodicPickerMode(cfg);
+    const targetMode = resolveEffectivePeriodicPickerMode(cfg, opts || {});
     if (targetMode === 'off') {
       return '';
     }
@@ -281,7 +200,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const hashJson = serializeJsonForEval(codeHash);
     const modeJson = serializeJsonForEval(targetMode);
 
-    return `(() => {
+    return tagChannelExpressionHash(`(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const targetMode=${modeJson};
@@ -301,7 +220,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       if(!f||typeof f.mountPeriodicPickerStub!=='function')return{ok:false,status:'stub-factory-missing'};
       const sb=f.mountPeriodicPickerStub({root:window,doc:document});
       if(sb&&typeof sb==='object'){sb.__prismCodeHash=targetHash;sb.__prismPickerMode=targetMode;if(!window.__agPrismPeriodicStub)window.__agPrismPeriodicStub=sb}
-      try{if(!document.getElementById?.('ag-prism-periodic-stub-css')&&!document.getElementById?.('ag-prism-periodic-picker-css')&&document.createElement){const p=document.head||document.documentElement;if(p&&typeof p.appendChild==='function'){const st=document.createElement('style');st.id='ag-prism-periodic-stub-css';st.textContent='.ag-pp-mini-keycap{display:inline-flex;align-items:center;justify-content:center;gap:.5px;height:16px;padding:0 5px;margin:0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,.19));font:600 9.5px/1 var(--ag-cs-mono-stack,ui-monospace,monospace);pointer-events:none;user-select:none}.ag-pp-mk-z{font-size:7.5px;opacity:.78}';p.appendChild(st)}}}catch{}
+      try{if(!document.getElementById?.('ag-prism-periodic-stub-css')&&!document.getElementById?.('ag-prism-periodic-picker-css')&&document.createElement){const p=document.head||document.documentElement;if(p&&typeof p.appendChild==='function'){const st=document.createElement('style');st.id='ag-prism-periodic-stub-css';st.textContent='.ag-pp-mini-keycap{display:inline-flex;align-items:center;justify-content:center;gap:.5px;height:16px;padding:0 5px;margin:0 3px 0 0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,.19));font:600 9.5px/1 var(--ag-cs-mono-stack,ui-monospace,monospace);pointer-events:none;user-select:none}.ag-pp-mk-z{font-size:8.5px;opacity:.78}html[data-ag-cs-theme="light"] .ag-pp-mini-keycap,html[data-theme="light"] .ag-pp-mini-keycap,html.light .ag-pp-mini-keycap{background:var(--mk-bg,rgba(15,23,42,.07));color:var(--mk-fg,var(--secondary-foreground,var(--foreground,#1A2434)));border-color:var(--mk-border,rgba(15,23,42,.2))}body.theme-light .ag-pp-mini-keycap,body.light-theme .ag-pp-mini-keycap,body.light .ag-pp-mini-keycap{background:var(--mk-bg,rgba(15,23,42,.07));color:var(--mk-fg,var(--secondary-foreground,var(--foreground,#1A2434)));border-color:var(--mk-border,rgba(15,23,42,.2))}';p.appendChild(st)}}}catch{}
       try{window.__agPeriodicStubHash=targetHash}catch{}
       return{ok:true,status:'stub',mode:targetMode,codeHash:targetHash};
     };
@@ -310,19 +229,20 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   } catch (err) {
     return { ok: false, status: 'error', channel: 'periodicPicker', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
   }
-  })()`;
+  })()`, codeHash);
   }
 
-  function readCompiledPeriodicPickerAssets(opts = null, mode = 'standard', targetLang = 'en') {
-    const resolvedMode = mode === 'keyboard3d' || mode === '3d' ? 'keyboard3d' : 'standard';
-    const is3d = resolvedMode === 'keyboard3d';
-    const resolvedLang = is3d ? normalizeChannelLocale9(targetLang, detectSystemUiLocale) : '';
+  function readCompiledPeriodicPickerAssets(opts, periodic3d, targetLang) {
+    const is3d = Boolean(periodic3d);
+    const resolvedMode = is3d ? 'keyboard3d' : 'standard';
+    const resolvedLang = is3d ? normalizeChannelLocale(targetLang, detectSystemUiLocale) : '';
     const moduleList = is3d ? PERIODIC_PICKER_MODULE_FILES : PERIODIC_PICKER_2D_MODULE_FILES;
     const entryFile = is3d ? 'periodic-picker.js' : 'periodic-2d-picker.js';
     const cacheChannelName = is3d ? 'periodicPicker' : 'periodicPicker2d';
 
     const baseDir = path.join(rootDir, 'vendor', 'periodic-picker');
-    const rtPath = path.join(baseDir, entryFile);
+    const sourceDir = is3d ? periodic3d.dir : baseDir;
+    const rtPath = path.join(sourceDir, entryFile);
     if (!fs.existsSync(rtPath)) {
       return { sig: '', minRuntime: '', codeHash: '', mode: resolvedMode };
     }
@@ -331,13 +251,20 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const presentModules = [];
     const sigParts = [`mode:${resolvedMode}`];
     if (is3d) {
-      sigParts.push(`lang:${resolvedLang}`);
+      sigParts.push(`dlc:${periodic3d.manifestHash}`, `lang:${resolvedLang}`);
       sigParts.push(`i18n9:${hasI18n9Loc ? getFileSig(i18n9LocPath) : 'none'}`);
     }
     for (const name of moduleList) {
+      if (is3d && PERIODIC_3D_ONLY_FILES.includes(name)) {
+        presentModules.push({
+          name, content: periodic3d.contents.get(name),
+          fullPath: path.join(periodic3d.dir, name), rel: `dlc/${PERIODIC_3D_DLC_ID}/${name}`,
+        });
+        continue;
+      }
       const filePath = path.join(baseDir, name);
       if (fs.existsSync(filePath)) {
-        presentModules.push({ name, filePath, rel: `vendor/periodic-picker/${name}` });
+        presentModules.push({ name, fullPath: filePath, rel: `vendor/periodic-picker/${name}` });
         sigParts.push(`${name}:${getFileSig(filePath)}`);
       } else {
         sigParts.push(`${name}:none`);
@@ -349,11 +276,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
       return curMem;
     }
-    const fileEntries = presentModules.map((mod) => ({
-      rel: mod.rel,
-      fullPath: mod.filePath,
-      name: mod.name,
-    }));
+    const fileEntries = [...presentModules];
     if (hasI18n9Loc) {
       fileEntries.push({
         rel: 'vendor/periodic-picker/periodic-i18n-9loc.js',
@@ -361,7 +284,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         name: 'periodic-i18n-9loc.js',
       });
     }
-    const extraTag = `${resolvedMode}:${resolvedLang}:${presentModules.map((mod) => mod.name).join(',')}`;
+    const extraTag = `${resolvedMode}:${resolvedLang}:${presentModules.map((mod) => mod.name).join(',')}${is3d ? `:${periodic3d.manifestHash}` : ''}`;
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: cacheChannelName,
       sig,
@@ -390,13 +313,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const codeHash = minRuntime ? computeHash(minRuntime) : '';
         return { minRuntime, codeHash, mode: resolvedMode };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
       fromCacheEntry: (entry) => ({
         minRuntime: entry.minRuntime,
         codeHash: entry.codeHash,
@@ -405,21 +321,26 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     });
   }
 
-  // 第八通道按模式条件编译按需注入：standard 仅打 5 个轻量 2D 模块，keyboard3d 打完整 9 模块 3D 包，off 返回 ''；支持跨模式无缝对称热切
+  // 第八通道按模式条件编译按需注入：standard 仅打 2D 模块，keyboard3d 打完整 3D 包（3D 核心资源缺失/不可读时自动平滑降级回 standard 2D），off 返回 ''；支持跨模式无缝对称热切
   function buildPeriodicPickerExpression(config = null, opts = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
-    const targetMode = resolvePeriodicPickerMode(cfg);
-    if (targetMode === 'off') {
-      return '';
+    const requested = resolvePeriodicPickerMode(cfg);
+    if (requested === 'off') return '';
+    const periodic3d = requested === 'keyboard3d' ? readVerifiedPeriodic3d({ ...opts, rootDir }) : null;
+    const language = cfg.language || cfg.lang || 'auto';
+    let assets = readCompiledPeriodicPickerAssets(opts, periodic3d, language);
+    if (periodic3d && (!assets.minRuntime || !assets.codeHash)) {
+      assets = readCompiledPeriodicPickerAssets(opts, null, language);
     }
-    const { minRuntime, codeHash } = readCompiledPeriodicPickerAssets(opts, targetMode, cfg.language || cfg.lang || 'auto');
+    const targetMode = assets.mode;
+    const { minRuntime, codeHash } = assets;
     if (!minRuntime || !codeHash) {
       return '';
     }
     const hashJson = serializeJsonForEval(codeHash);
     const modeJson = serializeJsonForEval(targetMode);
 
-    return `(() => {
+    return tagChannelExpressionHash(`(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
@@ -431,7 +352,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         document.documentElement?.removeAttribute?.('data-ag-prism-periodic-picker');
         document.documentElement?.removeAttribute?.('data-ag-pp-open');
         document.documentElement?.removeAttribute?.('data-ag-pp-holding');
-        document.querySelectorAll?.(includeStub ? '#ag-prism-periodic-stub-css, #ag-prism-periodic-picker-css, #ag-prism-periodic-picker-root, .ag-pp-hold-ring, .ag-pp-mini-keycap' : '#ag-prism-periodic-picker-css, #ag-prism-periodic-picker-root, .ag-pp-hold-ring, .ag-pp-mini-keycap').forEach((n) => n.remove());
+        document.querySelectorAll?.(includeStub ? '#ag-prism-periodic-stub-css, #ag-prism-periodic-picker-css, #ag-prism-periodic-picker-root, .ag-pp-hold-ring, .ag-pp-mini-keycap' : '#ag-prism-periodic-picker-css, #ag-prism-periodic-picker-root, .ag-pp-hold-ring').forEach((n) => n.remove());
         for (const k of '${PERIODIC_PICKER_ALL_GLOBALS_STR}'.split(',')) {
           try { delete window[k]; } catch {}
           try { delete globalThis[k]; } catch {}
@@ -547,7 +468,31 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   } catch (err) {
     return { ok: false, status: 'error', channel: 'periodicPicker', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
   }
-  })()`;
+  })()`, codeHash);
+  }
+
+  let _hsLocalesCache = { sig: '', mod: null };
+  const CH12_UI_KEYS = [
+    'cacheRead', 'cacheShort', 'fiveHourLabel', 'kpiCacheHit', 'kpiCalls', 'kpiDays', 'kpiFavModel', 'kpiSessions', 'kpiTokens',
+    'noModelUsage', 'quotaEmptyHint', 'quotaLoading', 'quotaPoolsTitle', 'refreshBtnTitle', 'sessionsUnit',
+    'tabModels', 'tabOverview', 'tabQuotas', 'weeklyLabel', 'workspaceAll', 'workspaceFilterAria',
+    'homeLocalOnlyTag', 'homeLocalScopeNote', 'homeScopeActive', 'homeScopeActiveCount', 'homeScopeAll', 'homeScopeArchivedCount',
+  ];
+  const CH12_ALL_UI_KEYS = [...CH12_UI_KEYS, 'swarmSplitFmt', 'showMoreFmt'];
+
+  // Ch12 Home Studio does not call telemetry conversation helpers (durSec/tsSec/chooseQuotaGroup/groupQuotaPace/fmtSec/fmtResetTime);
+  // strip them only inside Ch12 and Object.assign onto any pre-existing __agCsUsageCore so telemetry shares cleanly.
+  function stripTelemetryOnlyUsageCoreForCh12(ucSrc) {
+    return ucSrc
+      .replace(/\r?\n\s*const L8_T = `[\s\S]*?`\.split\('\\n'\)\.map\(\(s\) => s\.split\('\|'\)\);/, (m) => {
+        const inner = m.slice(m.indexOf('`') + 1, m.lastIndexOf('`')).split('\n');
+        const kept = inner.map((line, i) => (i === 0 || i === 3 || i === 4 || i === 9 ? line : ''));
+        return `\n  const L8_T = \`${kept.join('\n')}\`.split('\\n').map((s) => s.split('|'));`;
+      })
+      .replace(/\r?\n\s*const durSec = [^\n]+\r?\n\s*const tsSec = [^\n]+\r?\n\s*const Q_IDX = [^\n]+;/, '')
+      .replace(/, durSec, tsSec,/g, ',')
+      .replace(/\r?\n\s*chooseQuotaGroup:\s*\([\s\S]*?\r?\n\s*groupQuotaPace:\s*\([\s\S]*?return \{ status, label:[^\n]+\r?\n\s*\},/, '')
+      .replace(/\r?\n\s*fmtSec:[^\n]+\r?\n\s*fmtResetTime:[^\n]+,/, '');
   }
 
   function shouldEnableHomeStudio(config = null) {
@@ -558,12 +503,16 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   function readCompiledHomeStudioAssets(opts = null) {
     const studioPath = path.join(rootDir, 'home-studio-panel.js');
     const storagePath = path.join(rootDir, 'src', 'runtime', 'home-studio-storage.js');
+    const expandPath = path.join(rootDir, 'src', 'runtime', 'home-studio-expand.js');
+    const modelsChartPath = path.join(rootDir, 'src', 'runtime', 'home-studio-models-chart.js');
     const usagePath = path.join(rootDir, 'usage-core.js');
     if (!fs.existsSync(studioPath)) {
       return { sig: '', minRuntime: '', codeHash: '' };
     }
     const hasUsage = fs.existsSync(usagePath);
     const hasStorage = fs.existsSync(storagePath);
+    const hasExpand = fs.existsSync(expandPath);
+    const hasModelsChart = fs.existsSync(modelsChartPath);
     const sigParts = [];
     const fileEntries = [];
     if (hasUsage) {
@@ -573,6 +522,14 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (hasStorage) {
       sigParts.push(getFileSig(storagePath));
       fileEntries.push({ rel: 'src/runtime/home-studio-storage.js', fullPath: storagePath });
+    }
+    if (hasExpand) {
+      sigParts.push(getFileSig(expandPath));
+      fileEntries.push({ rel: 'src/runtime/home-studio-expand.js', fullPath: expandPath });
+    }
+    if (hasModelsChart) {
+      sigParts.push(getFileSig(modelsChartPath));
+      fileEntries.push({ rel: 'src/runtime/home-studio-models-chart.js', fullPath: modelsChartPath });
     }
     sigParts.push(getFileSig(studioPath));
     fileEntries.push({ rel: 'home-studio-panel.js', fullPath: studioPath });
@@ -586,6 +543,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       channelName: 'homeStudio',
       sig,
       fileEntries,
+      extraTag: 'hs-v5',
       opts,
       compileFn: () => {
         const stripNodeCjs = (src) =>
@@ -596,57 +554,112 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const parts = [];
         if (hasUsage) {
           parts.push(
-            fs
-              .readFileSync(usagePath, 'utf8')
-              .replace(
-                /\(function \(root, factory\) \{\r?\n  if \(typeof module === 'object' && module\.exports\) module\.exports = factory\(\);\r?\n  else root\.__agCsUsageCore = factory\(\);\r?\n\}\)\(typeof globalThis < 'u' \? globalThis : window,/,
-                'G.__agCsUsageCore = ('
-              )
-              .replace(/\);\s*$/, ')();')
+            stripTelemetryOnlyUsageCoreForCh12(
+              fs
+                .readFileSync(usagePath, 'utf8')
+                .replace(
+                  /\(function \(root, factory\) \{\r?\n  if \(typeof module === 'object' && module\.exports\) module\.exports = factory\(\);\r?\n  else root\.__agCsUsageCore = factory\(\);\r?\n\}\)\(typeof globalThis < 'u' \? globalThis : window,/,
+                  'G.__agCsUsageCore = Object.assign(G.__agCsUsageCore || {}, ('
+                )
+                .replace(/\);\s*$/, ')());')
+            )
           );
         }
         if (hasStorage) parts.push(stripNodeCjs(fs.readFileSync(storagePath, 'utf8')));
-        parts.push(
-          stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(studioPath, 'utf8'))).replace(
-            "const getStoreApi = () => G.__agPrismHomeStorage || (typeof require === 'function' ? (() => { try { return require('./src/runtime/home-studio-storage.js'); } catch { return null; } })() : null);",
-            'const getStoreApi = () => G.__agPrismHomeStorage || null;'
-          )
-        );
-        const rawWrapped = `'use strict';return (() => {
+        if (hasExpand) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(expandPath, 'utf8'))));
+        if (hasModelsChart) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(modelsChartPath, 'utf8'))));
+        let studioSrc = stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(studioPath, 'utf8')))
+          .replace(
+            "const loadRuntimeMod = (key, relPath) => G[key] || (typeof require === 'function' ? (() => { try { return require(relPath); } catch { return null; } })() : null);",
+            'const loadRuntimeMod = (key) => G[key] || null;'
+          );
+        parts.push(studioSrc);
+        const combinedParts = parts.join('\n;\n').replace(/(?:^|[;\n])\s*(['"])use strict\1\s*;?/g, '\n');
+        const wrapRaw = (body) => `'use strict';return (() => {
           const R = (ok, status, x) => ({ ok, status, ...x });
           const W = window, G = globalThis, D = document, T = (f) => { try { f(); } catch {} }, K = '__agPrismHomeStudioPanel', L = '__agHomeStudioPanel';
           let sf = 1;
           try { sf = W.self !== W.top; } catch {}
-          if (sf) return R(false, 'skipped-subframe');
-          if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin):)/i.test(String(W.location?.href || ''))) return R(false, 'skipped-non-host');
-          const a = W.__agPrism || W.__agClaudeStyle, getM = () => G[K] || W[K] || G[L] || W[L], syncA = () => T(() => (a?.syncHomeStudio || a?.sync)?.call(a)), lc = a?.getState?.()?.cfg;
-          if (lc && (lc.homeLayout || lc.homeMode || 'studio') !== 'studio') {
-            T(() => { const p = '.ag-cs-home-'; a?.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.(); D.querySelectorAll?.(p + 'panel-seat,' + p + 'panel')?.forEach?.((n) => n.remove()); D.documentElement?.removeAttribute?.('data-ag-prism-scope'); for (const o of [W, G]) { delete o[K]; delete o[L]; delete o.__agPrismHomeStorage; } });
-            return R(true, 'off', { skippedByLiveCfg: true });
+          if (sf) return R(!1, 'skipped-subframe');
+          if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin):)/i.test(String(W.location?.href || ''))) return R(!1, 'skipped-non-host');
+          const a = W.__agPrism || W.__agClaudeStyle, M = () => G[K] || W[K] || G[L] || W[L], S = (f) => T(() => (a?.syncHomeStudio || (f && a?.sync))?.call(a)), lc = a?.getState?.()?.cfg;
+          if (lc && typeof lc === 'object' && (lc.homeLayout || lc.homeMode || 'studio') !== 'studio') {
+            T(() => { const p = '.ag-cs-home-'; a?.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.(); D.querySelectorAll?.(p + 'panel-seat,' + p + 'panel')?.forEach?.((n) => n.remove()); D.documentElement?.removeAttribute?.('data-ag-prism-scope'); for (const o of [W, G]) { delete o[K]; delete o[L]; delete o.__agPrismHomeStorage; delete o.__agPrismHomeExpand; delete o.__agPrismHomeModelsChart; delete o.__agPrismHomeI18n; } });
+            return R(!0, 'off', { skippedByLiveCfg: !0 });
           }
-          if (getM()?.__prismCodeHash === targetHash) { syncA(); return { ok: true, reused: true, codeHash: targetHash }; }
+          if (typeof targetI18n < 'u' && targetI18n) W.__agPrismHomeI18n = G.__agPrismHomeI18n = targetI18n;
+          if (M()?.__prismCodeHash === targetHash) { S(); return { ok: !0, reused: !0, codeHash: targetHash }; }
           T(() => a?.detachHomeStudio?.());
-          ${parts.join('\n;\n')};
-          T(() => { const m = getM(); if (m) { m.__prismCodeHash = targetHash; W[K] = G[K] = W[L] = G[L] = m; } });
-          syncA();
-          return R(true, 'mounted', { codeHash: targetHash });
+          ${body};
+          T(() => { const m = M(); if (m && typeof m === 'object') { m.__prismCodeHash = targetHash; W[K] = G[K] = W[L] = G[L] = m; } });
+          S(1);
+          return R(!0, 'mounted', { codeHash: targetHash });
         })()`;
-        const minRuntime = minifySingleSource(rawWrapped);
+        const rawWrapped = wrapRaw(combinedParts);
+        const baseline = minifySingleSource(rawWrapped);
+        let pooledMin = '';
+        try {
+          const tokens = mangleSafeLocals(desugarInterpolatedTemplateTokens(tokenizeJs(rawWrapped)));
+          const occurrences = scanModulePoolCandidates(tokens, true);
+          const selected = [];
+          for (const [strVal, list] of occurrences.entries()) {
+            const valBytes = Buffer.byteLength(strVal, 'utf8');
+            const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
+            const hasStrLit = list.some((x) => x.kind === 'str');
+            if ((list.length >= 2 && totalOrig > valBytes * 0.6 + 6 + list.length * 2) || (hasStrLit && valBytes >= 17)) {
+              selected.push({ strVal, list, totalOrig });
+            }
+          }
+          if (selected.length > 0) {
+            selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+            const candidate = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
+              const varNames = activeItems.map((x) => x.varName);
+              const joined = activeItems.map((x) => x.strVal).join('\x7f');
+              const poolExpr = packDeflateBase91Expr(joined, { lzThreshold: 760, sharedGlobal: true });
+              return `{const[${varNames.join(',')}]=${poolExpr}.split("\\x7f");${bodyCode}}`;
+            });
+            if (candidate) {
+              new vm.Script(`(()=>{'use strict';${candidate}})()`, { filename: 'home-studio-bundle.js' });
+              pooledMin = candidate;
+            }
+          }
+        } catch {}
+        const minRuntime = pooledMin && Buffer.byteLength(pooledMin, 'utf8') + 20 < Buffer.byteLength(baseline, 'utf8') ? pooledMin : baseline;
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
+  }
+
+  function buildHomeStudioUiSliceJson(cfg) {
+    const locPath = path.join(rootDir, 'i18n-locales.js');
+    if (!fs.existsSync(locPath)) return 'null';
+    let loc = null;
+    try {
+      const sig = getFileSig(locPath);
+      if (_hsLocalesCache.sig === sig && _hsLocalesCache.mod) loc = _hsLocalesCache.mod;
+      else {
+        try { delete require.cache[require.resolve(locPath)]; } catch {}
+        loc = require(locPath);
+        _hsLocalesCache = { sig, mod: loc };
+      }
+    } catch { return 'null'; }
+    if (!loc || typeof loc.getUiStrings !== 'function') return 'null';
+    const pickSlice = (l) => {
+      const u = loc.getUiStrings(l) || {};
+      const slice = {};
+      for (const k of CH12_UI_KEYS) if (typeof u[k] === 'string' && u[k]) slice[k] = u[k];
+      if (typeof u.swarmSplitSub === 'function') slice.swarmSplitFmt = u.swarmSplitSub('{0}', '{1}');
+      if (typeof u.showMoreN === 'function') slice.showMoreFmt = u.showMoreN('{0}');
+      return slice;
+    };
+    const rawLang = String(cfg?.language || cfg?.lang || 'auto').trim().toLowerCase();
+    const lang = normalizeChannelLocale(rawLang, detectSystemUiLocale);
+    const prim = pickSlice(lang);
+    if ((!rawLang || rawLang === 'auto') && lang !== 'en') {
+      return serializeJsonForEval({ [lang]: prim, en: pickSlice('en') });
+    }
+    return serializeJsonForEval({ [lang]: prim });
   }
 
   // 第十二通道独立注入（Studio 首页用量仪表盘与分层缓存控制器）：完全独立于 Channel 1，接入磁盘缓存，支持幂等复用、热替换旧实例与零泄漏卸载
@@ -672,15 +685,19 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (!minRuntime || !codeHash) {
       return '';
     }
-    const hashJson = serializeJsonForEval(codeHash);
-    return `(()=>{try{const targetHash = ${hashJson};${minRuntime}}catch(e){return { ok: false, status: 'error', channel: 'homeStudio', error: String(e&&e.message||e).slice(0,300), stack: String(e&&e.stack||'').slice(0,600) };}})()`;
+    const i18nJson = buildHomeStudioUiSliceJson(cfg);
+    const exprHash = computeHash(`${codeHash}\0${i18nJson}`);
+    const hashJson = serializeJsonForEval(exprHash);
+    return tagChannelExpressionHash(`(()=>{try{const targetHash = ${hashJson}, targetI18n = ${i18nJson};${minRuntime}}catch(e){return{ok:!1,status: 'error', channel: 'homeStudio',error:String(e?.message||e).slice(0,300),stack:String(e?.stack||'').slice(0,600)}}})()`, exprHash);
   }
 
   return {
     PERIODIC_PICKER_MODULE_FILES,
     PERIODIC_PICKER_2D_MODULE_FILES,
-    buildWallpaperExpression,
+    ...wallpaperBuilders,
     shouldEnablePeriodicPicker,
+    hasPeriodicPicker3dAssets,
+    resolveEffectivePeriodicPickerMode,
     buildPeriodicPickerStubExpression,
     buildPeriodicPickerExpression,
     shouldEnableHomeStudio,
@@ -692,4 +709,6 @@ module.exports = {
   PERIODIC_PICKER_MODULE_FILES,
   PERIODIC_PICKER_2D_MODULE_FILES,
   createStudioChannelBuilders,
+  PERIODIC_3D_ONLY_FILES,
+  resolveVerifiedPeriodic3dDir,
 };
